@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { canStartHand } from '../../engine';
+import { canStartHand, getVariant } from '../../engine';
+import { RulesDialog } from '../components/RulesDialog';
+import { getPeekAlways, setPeekAlways } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { ChatConfig, ChatMode, ChatService, checkLocalChat, LocalChatStatus } from '../../chat/chat';
@@ -29,13 +31,19 @@ interface Props {
 export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig, onChatChange, profile, onProfile }: Props) {
   const g = useGame(initial, store, chat, profile, onProfile);
   const { session, legal, humanTurn } = g;
-  const [dialog, setDialog] = useState<null | 'save' | 'settings'>(null);
+  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules'>(null);
   const [toast, setToast] = useState<string | null>(null);
   const hand = session.game.hand;
   const me = session.game.seats[HUMAN_SEAT];
   const handOver = !hand || hand.phase === 'complete';
   const net = sessionNet(session);
-  const showInsight = hand && hand.phase !== 'complete' && (me.status === 'active' || me.status === 'allin');
+  const inHand = !!hand && me.holeCards.length > 0 && (me.status === 'active' || me.status === 'allin');
+  const insightIdle = !hand ? 'Waiting for the deal' : me.status === 'folded' ? 'You folded this hand' : !inHand ? 'Sitting out' : undefined;
+  // After everyone folds you can choose to see what the winner had.
+  const [peekHand, setPeekHand] = useState<number | null>(null);
+  const uncontestedWinner =
+    hand?.phase === 'complete' && hand.result && hand.result.hands.length === 0 ? hand.result.pots[0]?.winners[0] ?? null : null;
+  const peekSeat = uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && (peekHand === hand?.number || getPeekAlways()) ? uncontestedWinner : null;
   const canDeal = handOver && session.status === 'playing' && canStartHand(session.game);
 
   // Deal the first hand straight away for a brand-new game.
@@ -72,7 +80,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         <button className="btn btn-small" onClick={onExit}>☰ Menu</button>
         <div className="topbar-info">
           {hand ? `Hand #${hand.number}` : 'New table'} · Blinds {money(session.game.config.smallBlind)}/{money(session.game.config.bigBlind)}
-          {level && ` · Level ${level.level}`} · {session.settings.bettingId.replace('-', ' ')}
+          {level && ` · Level ${level.level}`} · {session.settings.bettingId.replace('-', ' ')}{session.game.config.variantId !== 'holdem' && ` ${getVariant(session.game.config.variantId).name}`}
         </div>
         <div className="topbar-btns">
           <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
@@ -82,21 +90,30 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             Session {net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
           <button className="btn btn-small" onClick={() => setDialog('save')}>Save</button>
+          <button className="btn btn-small" onClick={() => setDialog('rules')} title="Hand rankings and rules">?</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
         </div>
       </header>
 
       <main className="game-main">
         <div className="table-area">
-          <Table session={session} thinking={g.thinking} />
-          {showInsight && <HandInsight hole={me.holeCards} board={hand!.board} />}
+          <Table session={session} thinking={g.thinking} peekSeat={peekSeat} />
+          <HandInsight hole={me.holeCards} board={hand?.board ?? []} variantId={session.game.config.variantId} idle={insightIdle} />
           <div className="controls">
             {session.status !== 'playing' ? (
               <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} />
             ) : humanTurn && legal ? (
               <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} />
             ) : hand?.phase === 'complete' && hand.result ? (
-              <ResultPanel game={session.game} result={hand.result} onNext={g.deal} canDeal={canDeal} autoDeal={session.settings.autoDeal} ratingDelta={g.ratingDelta} />
+              <ResultPanel
+                game={session.game}
+                result={hand.result}
+                onNext={g.deal}
+                canDeal={canDeal}
+                autoDeal={session.settings.autoDeal}
+                ratingDelta={g.ratingDelta}
+                onPeek={uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
+              />
             ) : (
               <div className="waiting">
                 {g.thinking !== null
@@ -114,6 +131,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} />
       </main>
 
+      {dialog === 'rules' && <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} />}
       {dialog === 'save' && (
         <Modal title="Save game" onClose={() => setDialog(null)}>
           <p className="muted">Your game also autosaves after every hand. Pick a slot to keep a copy.</p>
@@ -209,6 +227,7 @@ function SettingsDialog({
   const [key, setKey] = useState(chatConfig.apiKey);
   const [local, setLocal] = useState<LocalChatStatus | null>(null);
   const [deck, setDeck] = useState<DeckStyle>(getDeckStyle);
+  const [peekAlways, setPeekAlwaysState] = useState(getPeekAlways);
   useEffect(() => {
     if (mode === 'local' && !local) void checkLocalChat().then(setLocal);
   }, [mode, local]);
@@ -231,6 +250,10 @@ function SettingsDialog({
       <label className="field field-check">
         <input type="checkbox" checked={session.settings.autoDeal} onChange={(e) => onChange({ autoDeal: e.target.checked })} />
         <span>Deal the next hand automatically</span>
+      </label>
+      <label className="field field-check">
+        <input type="checkbox" checked={peekAlways} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />
+        <span>When everyone folds, always show the winner's cards</span>
       </label>
       <div className="field">
         <span>Card colors</span>

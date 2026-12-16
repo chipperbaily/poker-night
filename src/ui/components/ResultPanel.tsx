@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { GameState, HandResult } from '../../engine';
 import { describeShowdown, MARGIN_LABEL } from '../../lingo';
 import { HUMAN_SEAT } from '../../session';
@@ -11,10 +12,19 @@ interface Props {
   canDeal: boolean;
   autoDeal: boolean;
   ratingDelta: number | null;
+  /** Offered when everyone folded to a bot: reveal what it had. */
+  onPeek?: () => void;
 }
 
 /** Shows who won, with what, and why: each shown hand and how it compared. */
-export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta }: Props) {
+const COMPARE_KEY = 'holdem.showCompare';
+
+export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek }: Props) {
+  const [compare, setCompare] = useState(() => localStorage.getItem(COMPARE_KEY) === '1');
+  const toggleCompare = () => {
+    localStorage.setItem(COMPARE_KEY, compare ? '0' : '1');
+    setCompare(!compare);
+  };
   const seats = game.seats;
   const net = result.netChange[HUMAN_SEAT];
   const ranked = [...result.hands].sort((a, b) => b.hand.score - a.hand.score);
@@ -34,11 +44,15 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
       </div>
       {drama && (
         <div className={`result-drama banner-${drama.tag}`}>
-          <strong>{youify(drama.headline)}</strong> {youify(drama.subline)}
+          <div className="result-big">{youify(drama.headline)}</div>
+          {youify(drama.subline)}
         </div>
       )}
       {drama && drama.margin && (
-        <div className="margin-row">
+        <div
+          className="margin-row"
+          title="How close the losing hand came to winning. Left end: a tie or decided by the last kicker. Right end: a completely different class of hand."
+        >
           <span className="muted">How close:</span>
           <div className="margin-bar"><div style={{ width: `${drama.closeness}%` }} /></div>
           <strong>{MARGIN_LABEL[drama.margin]}</strong>
@@ -47,14 +61,14 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
       {result.pots.map((p, i) => (
         <div key={i} className="result-pot">
           <div className="result-summary">{youify(result.summary[i])}</div>
-          {p.explanation.map((line, j) => (
+          {compare && p.explanation.map((line, j) => (
             <div key={j} className="result-why">
               {youify(line)}
             </div>
           ))}
         </div>
       ))}
-      {ranked.length > 0 && (
+      {ranked.length > 0 && compare && (
         <table className="result-hands">
           <thead>
             <tr>
@@ -88,11 +102,23 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
           </tbody>
         </table>
       )}
-      {canDeal && (
-        <button className="btn btn-raise btn-next" onClick={onNext} autoFocus>
-          {autoDeal ? 'Next hand (dealing soon…)' : 'Next hand'}
-        </button>
-      )}
+      <div className="result-actions">
+        {ranked.length > 0 && (
+          <button className="btn btn-small" onClick={toggleCompare}>
+            {compare ? 'Hide hands ▴' : 'Compare hands ▾'}
+          </button>
+        )}
+        {onPeek && (
+          <button className="btn btn-small" onClick={onPeek}>
+            👀 Show their cards
+          </button>
+        )}
+        {canDeal && (
+          <button className="btn btn-raise btn-next" onClick={onNext} autoFocus>
+            {autoDeal ? 'Next hand (dealing soon…)' : 'Next hand'}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

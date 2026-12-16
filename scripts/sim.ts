@@ -2,9 +2,9 @@
 import { advanceAll, applyAction, createGame, GameState, Rng, startHand } from '../src/engine';
 import { BotMeta, Difficulty, emptyModel, getBotAction, observeHand, tendencies } from '../src/bots';
 
-async function run(spec: [string, Difficulty][], hands: number, seed: number) {
+async function run(spec: [string, Difficulty][], hands: number, seed: number, variantId = 'holdem', bettingId = 'no-limit') {
   let s: GameState = createGame(
-    { variantId: 'holdem', bettingId: 'no-limit', smallBlind: 5, bigBlind: 10, ante: 0, startingStack: 1000 },
+    { variantId, bettingId, smallBlind: 5, bigBlind: 10, ante: 0, startingStack: 1000 },
     spec.map(([p, d], i) => ({ id: `${p}-${d}-${i}`, name: `${p}/${d}`, isHuman: false, meta: { strategyId: 'heuristic', personalityId: p, difficulty: d } as BotMeta })),
     seed,
   );
@@ -26,6 +26,12 @@ async function run(spec: [string, Difficulty][], hands: number, seed: number) {
 }
 
 const H = Number(process.argv[2] ?? 3000);
+if (process.argv[3] === 'omaha') {
+  console.log('Omaha, pot limit');
+  await run([['professor', 'hard'], ['professor', 'easy']], H, 1, 'omaha', 'pot-limit');
+  await run([['shark', 'hard'], ['station', 'medium'], ['maniac', 'medium'], ['rock', 'easy'], ['gambler', 'easy'], ['professor', 'medium']], H, 2, 'omaha', 'pot-limit');
+  process.exit(0);
+}
 await run([['professor', 'hard'], ['professor', 'easy']], H, 1);
 await run([['shark', 'hard'], ['station', 'medium'], ['maniac', 'medium'], ['rock', 'easy'], ['gambler', 'easy'], ['professor', 'medium']], H, 2);
 await run([['shark', 'hard'], ['shark', 'medium'], ['shark', 'easy']], H, 3);

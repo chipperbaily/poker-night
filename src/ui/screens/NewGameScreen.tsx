@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { listBettingStructures } from '../../engine';
+import { listBettingStructures, listVariants } from '../../engine';
 import { BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings } from '../../session';
 
 interface Props {
@@ -77,6 +77,16 @@ export function NewGameScreen({ initial, onStart, onBack }: Props) {
             ? 'Blinds stay the same. Play as long as you like; rebuy if you go broke.'
             : 'Blinds rise over time, no rebuys. Last player with chips wins.'}
         </small>
+      </div>
+      <div className="field">
+        <span>Game</span>
+        <Choice
+          value={s.variantId}
+          options={listVariants().map((v) => ({ v: v.id, label: v.name }))}
+          // Omaha is almost always played pot-limit, so switch to that by default.
+          onChange={(v) => setS({ ...s, variantId: v, bettingId: v === 'omaha' ? 'pot-limit' : s.bettingId === 'pot-limit' ? 'no-limit' : s.bettingId })}
+        />
+        {s.variantId === 'omaha' && <small className="muted">4 hole cards each. Your hand must use exactly 2 of them plus 3 from the board.</small>}
       </div>
       <div className="field">
         <span>Betting</span>

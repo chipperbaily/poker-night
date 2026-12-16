@@ -12,7 +12,7 @@ export interface Pos {
   top: number;
 }
 
-export const POT_POS: Pos = { left: 50, top: 62 };
+export const POT_POS: Pos = { left: 50, top: 64 };
 
 const DENOMS = [
   { v: 1000, cls: 'chip-1000' },

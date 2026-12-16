@@ -8,6 +8,10 @@ import type Anthropic from '@anthropic-ai/sdk';
 export interface TalkRequest {
   speaker: string;
   personality: string; // e.g. "Shark: tight and aggressive"
+  /** How the character talks. */
+  voice?: string;
+  /** What the table has learned about each player's style, e.g. "Ava: plays lots of hands, bluffs often". */
+  tableReads?: string[];
   /** Plain-English public description of what just happened. */
   situation: string;
   /** Recent chat lines, oldest first, "Name: text". */
@@ -60,14 +64,16 @@ export function createChat(c: ChatConfig): ChatService {
 }
 
 const SYSTEM = `You voice a character at a friendly home Texas Hold'em game.
-Reply with ONE short line of table talk (under 18 words), in character, as plain text with no quotes or name prefix.
+Reply with ONE short line of table talk (at most 12 words), in character, as plain text with no quotes or name prefix.
+Often comment on another player's style or bluffing using the table reads (e.g. tease the maniac, respect the rock, call out a bluff that was shown).
 Keep it light and good-natured. Never reveal or guess specific hidden cards, and never give the human strategy advice unless they ask.`;
 
 /** The user-turn prompt; only public information goes in. */
 export function buildTalkPrompt(req: TalkRequest): string {
   return [
-    `You are ${req.speaker} (${req.personality}).`,
+    `You are ${req.speaker} (${req.personality}${req.voice ? `; you talk like this: ${req.voice}` : ''}).`,
     `What just happened: ${req.situation}`,
+    req.tableReads?.length ? `Table reads:\n${req.tableReads.join('\n')}` : '',
     req.recent.length ? `Recent table chat:\n${req.recent.join('\n')}` : '',
     req.humanSaid ? `The human player just said to the table: "${req.humanSaid}". Respond to them.` : 'Say something about it.',
   ]
@@ -83,7 +89,10 @@ export function cleanLine(text: string): string | null {
     .find(Boolean)
     ?.replace(/^["'“]|["'”]$/g, '')
     .trim();
-  return line ? line.slice(0, 200) : null;
+  if (!line) return null;
+  // Keep bubbles short: cut at about 16 words.
+  const words = line.split(/\s+/);
+  return words.length > 16 ? words.slice(0, 16).join(' ') + '…' : line;
 }
 
 export interface LocalChatStatus {

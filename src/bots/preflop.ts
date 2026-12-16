@@ -50,3 +50,65 @@ export function preflopPercentile(c1: number, c2: number): number {
   if (!built) build();
   return percentileTable[c1 * 52 + c2];
 }
+
+/**
+ * Omaha starting-hand strength (4 cards) as a percentile. Omaha hands are
+ * about how well the cards work TOGETHER: several good two-card combos,
+ * suits (double-suited is best) and connected ranks. Duplicate ranks beyond
+ * a pair are bad because you can only use two hole cards.
+ */
+function omahaRaw(cards: number[]): number {
+  const ps: number[] = [];
+  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) ps.push(preflopPercentile(cards[i], cards[j]));
+  ps.sort((x, y) => y - x);
+  let s = 0.4 * ps[0] + 0.3 * ps[1] + 0.18 * ps[2] + 0.12 * ps[3];
+  const rankCount = new Map<number, number>();
+  const suitCount = [0, 0, 0, 0];
+  for (const c of cards) {
+    rankCount.set(c >> 2, (rankCount.get(c >> 2) ?? 0) + 1);
+    suitCount[c & 3]++;
+  }
+  for (const n of rankCount.values()) if (n >= 3) s -= 0.12 * (n - 2);
+  const suitedPairs = suitCount.filter((n) => n >= 2).length;
+  if (suitedPairs === 2) s += 0.06; // double-suited
+  if (suitCount.some((n) => n >= 3)) s -= 0.03; // three of a suit wastes a card
+  const ranks = [...rankCount.keys()].sort((a, b) => a - b);
+  if (ranks.length === 4 && ranks[3] - ranks[0] <= 4) s += 0.04; // four connected cards
+  return s;
+}
+
+let omahaTable: Float64Array | null = null;
+function buildOmaha() {
+  // Calibrate against a fixed sample of random hands (deterministic, so bots behave the same every run).
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const N = 12000;
+  const t = new Float64Array(N);
+  for (let n = 0; n < N; n++) {
+    const hand: number[] = [];
+    while (hand.length < 4) {
+      const c = Math.floor(rnd() * 52);
+      if (!hand.includes(c)) hand.push(c);
+    }
+    t[n] = omahaRaw(hand);
+  }
+  omahaTable = t.sort();
+}
+
+export function omahaPercentile(cards: number[]): number {
+  if (!omahaTable) buildOmaha();
+  const t = omahaTable!;
+  const v = omahaRaw(cards);
+  let lo = 0, hi = t.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (t[mid] < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo / t.length;
+}
+
+/** Starting-hand percentile for any variant (2 or 4 hole cards). */
+export function startingPercentile(cards: number[]): number {
+  return cards.length === 4 ? omahaPercentile(cards) : preflopPercentile(cards[0], cards[1]);
+}

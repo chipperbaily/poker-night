@@ -1,5 +1,5 @@
-import { fastScore } from '../engine';
-import { preflopPercentile } from './preflop';
+import { fastScore, omahaFastScore } from '../engine';
+import { startingPercentile } from './preflop';
 
 export interface EquityInput {
   hole: number[];
@@ -14,6 +14,8 @@ export interface EquityInput {
   opponentConnect?: number[];
   iterations: number;
   random: () => number;
+  /** Omaha rules: 4 hole cards each, hands use exactly 2 of them. */
+  omaha?: boolean;
 }
 
 /**
@@ -39,13 +41,27 @@ function connects(a: number, b: number, board: number[], boardCat: number): bool
   return (a & 3) === (b & 3) ? sa >= 2 : sa >= 3 || sb >= 3;
 }
 
-export function estimateEquity({ hole, board, opponentFloors, opponentConnect, iterations, random }: EquityInput): number {
+/** Omaha version of `connects`: two pair or better, a hole card pairing the board, or a flush draw. */
+function connectsOmaha(cards: number[], board: number[]): boolean {
+  if (Math.floor(omahaFastScore(cards, board) / CAT) >= 2) return true;
+  for (const c of cards) for (const b of board) if (c >> 2 === b >> 2) return true;
+  for (let s = 0; s < 4; s++) {
+    let h = 0, bd = 0;
+    for (const c of cards) if ((c & 3) === s) h++;
+    for (const c of board) if ((c & 3) === s) bd++;
+    if (h >= 2 && bd >= 2) return true;
+  }
+  return false;
+}
+
+export function estimateEquity({ hole, board, opponentFloors, opponentConnect, iterations, random, omaha }: EquityInput): number {
   const boardCat = board.length ? Math.floor(fastScore(board) / CAT) : 0;
   const known = new Set([...hole, ...board]);
   const deck: number[] = [];
   for (let c = 0; c < 52; c++) if (!known.has(c)) deck.push(c);
   const nOpp = opponentFloors.length;
   if (nOpp === 0) return 1;
+  const holeCount = omaha ? 4 : 2;
   const need = 5 - board.length;
   const mine = new Int32Array(7);
   const theirs = new Int32Array(7);
@@ -62,42 +78,47 @@ export function estimateEquity({ hole, board, opponentFloors, opponentConnect, i
       }
     }
   };
+  const dealHole = (): number[] => {
+    const h: number[] = [];
+    for (let k = 0; k < holeCount; k++) h.push(draw());
+    return h;
+  };
+  const score = (cards: number[] | ArrayLike<number>, out: Int32Array): number => {
+    if (omaha) return omahaFastScore(cards, fullBoard, 5);
+    out[0] = cards[0];
+    out[1] = cards[1];
+    for (let i = 0; i < 5; i++) out[i + 2] = fullBoard[i];
+    return fastScore(out);
+  };
+  const connected = (cards: number[]) =>
+    omaha ? connectsOmaha(cards, board) : connects(cards[0], cards[1], board, boardCat);
 
   for (let it = 0; it < iterations; it++) {
     used.fill(0);
     for (let i = 0; i < board.length; i++) fullBoard[i] = board[i];
     // Opponent hands first (with range filtering), then the rest of the board.
-    const oppCards: number[] = [];
+    const opp: number[][] = [];
     for (let o = 0; o < nOpp; o++) {
       const floor = opponentFloors[o];
-      let a = draw();
-      let b = draw();
+      let cards = dealHole();
       const wantConnect = board.length >= 3 && (opponentConnect?.[o] ?? 0) > random();
       for (
         let tries = 0;
-        tries < 30 && ((floor > 0 && preflopPercentile(a, b) < floor) || (wantConnect && !connects(a, b, board, boardCat)));
+        tries < 30 && ((floor > 0 && startingPercentile(cards) < floor) || (wantConnect && !connected(cards)));
         tries++
       ) {
-        used[a] = 0;
-        used[b] = 0;
-        a = draw();
-        b = draw();
+        for (const c of cards) used[c] = 0;
+        cards = dealHole();
       }
-      oppCards.push(a, b);
+      opp.push(cards);
     }
     for (let i = 0; i < need; i++) fullBoard[board.length + i] = draw();
 
-    mine[0] = hole[0];
-    mine[1] = hole[1];
-    for (let i = 0; i < 5; i++) mine[i + 2] = fullBoard[i];
-    const my = fastScore(mine);
+    const my = score(hole, mine);
     let best = true;
     let ties = 0;
     for (let o = 0; o < nOpp && best; o++) {
-      theirs[0] = oppCards[o * 2];
-      theirs[1] = oppCards[o * 2 + 1];
-      for (let i = 0; i < 5; i++) theirs[i + 2] = fullBoard[i];
-      const s = fastScore(theirs);
+      const s = score(opp[o], theirs);
       if (s > my) best = false;
       else if (s === my) ties++;
     }

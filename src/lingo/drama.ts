@@ -3,7 +3,7 @@
  * what won, why (kicker, higher pair, better category), how close it was,
  * and whether it was a suck-out or a cooler.
  */
-import { bestHand, Card, CATEGORY_NAMES, GameState, HandCategory, rankChar, rankName, SUIT_SYMBOLS } from '../engine';
+import { Card, getVariant, CATEGORY_NAMES, GameState, HandCategory, rankChar, rankName, SUIT_SYMBOLS } from '../engine';
 
 const cardText = (c: Card) => `${rankChar(c.rank).replace('T', '10')}${SUIT_SYMBOLS[c.suit]}`;
 
@@ -19,7 +19,7 @@ export interface Drama {
 }
 
 export const MARGIN_LABEL: Record<Margin, string> = {
-  tie: 'Dead even',
+  tie: 'Split pot: identical hands',
   razor: 'Razor-thin',
   close: 'Close',
   clear: 'Clear edge',
@@ -65,9 +65,10 @@ export function describeShowdown(game: GameState): Drama | null {
   const lName = name(loser.seat);
 
   // Was the loser ahead before the last card(s)? That's a suck-out.
+  const variant = getVariant(game.config.variantId);
   const boardAt = (n: number) => h.board.slice(0, n);
   const aheadOn = (n: number) =>
-    h.board.length >= n && n >= 3 && bestHand([...loser.holeCards, ...boardAt(n)]).score > bestHand([...winner.holeCards, ...boardAt(n)]).score;
+    h.board.length >= n && n >= 3 && variant.bestHand(loser.holeCards, boardAt(n)).score > variant.bestHand(winner.holeCards, boardAt(n)).score;
   const lastCard = h.board[h.board.length - 1];
 
   const catGap = W.category - L.category;

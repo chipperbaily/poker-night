@@ -10,7 +10,7 @@ import { cardToInt, GameState, PlayerAction } from '../engine';
 import { estimateEquity } from './equity';
 import { tendencies } from './opponentModel';
 import { getPersonality } from './personalities';
-import { preflopPercentile } from './preflop';
+import { startingPercentile } from './preflop';
 import { BotContext, BotStrategy, Difficulty } from './types';
 
 interface Skill {
@@ -85,6 +85,7 @@ export const heuristicBot: BotStrategy = {
       .map((s, i) => ({ s, i }))
       .filter(({ s, i }) => i !== seat && (s.status === 'active' || s.status === 'allin'));
     const hole = me.holeCards.map(cardToInt);
+    const omaha = hole.length === 4;
     const { vpip, raised } = preflopActions(view);
 
     const check = (): PlayerAction => (legal.canCheck ? { type: 'check' } : { type: 'fold' });
@@ -103,7 +104,7 @@ export const heuristicBot: BotStrategy = {
 
     // ---------------- Preflop: starting-hand chart
     if (h.streetIndex === 0) {
-      const pf = clamp(preflopPercentile(hole[0], hole[1]) + (random() - 0.5) * skill.noise, 0, 1);
+      const pf = clamp(startingPercentile(hole) + (random() - 0.5) * skill.noise, 0, 1);
       // Share of hands this personality plays at a full table; more when short-handed.
       const playFraction = clamp((1 - p.tightness) * 0.6 * (1 + (5 - opponents.length) * 0.25), 0.05, 0.9);
       const playable = 1 - playFraction;
@@ -165,8 +166,10 @@ export const heuristicBot: BotStrategy = {
       board: h.board.map(cardToInt),
       opponentFloors: floors,
       opponentConnect: connect,
-      iterations: skill.iterations,
+      // Omaha hands take ~60 evaluations each, so fewer samples keep bots quick.
+      iterations: omaha ? Math.ceil(skill.iterations / 3) : skill.iterations,
       random,
+      omaha,
     });
     equity = clamp(equity + (random() - 0.5) * skill.noise, 0, 1);
 

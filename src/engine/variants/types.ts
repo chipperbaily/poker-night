@@ -11,13 +11,21 @@ export interface StreetDef {
 /**
  * A poker variant describes WHAT is dealt and HOW hands are made.
  * Betting flow (blinds, rounds, pots) is shared by every variant.
- * To add Omaha, for example: holeCards 4, same streets, and a bestHand
- * that uses exactly 2 hole + 3 board cards.
+ * Omaha (variants/omaha.ts) is an example: 4 hole cards, same streets, and a
+ * bestHand that uses exactly 2 hole + 3 board cards.
  */
 export interface PokerVariant {
   id: string;
   name: string;
+  /** One line for menus. */
+  summary: string;
+  /** How to play, shown on the rules page. */
+  rules: string[];
   holeCards: number;
+  /** Omaha-style rule: a hand uses exactly two hole cards and three board cards. */
+  usesExactlyTwoHoleCards?: boolean;
   streets: StreetDef[];
   bestHand(hole: Card[], board: Card[]): EvaluatedHand;
+  /** The deck used, if not the standard 52 cards (e.g. Short Deck). */
+  deck?: () => Card[];
 }

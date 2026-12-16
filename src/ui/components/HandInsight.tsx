@@ -1,10 +1,22 @@
+import { useMemo } from 'react';
 import { Card } from '../../engine';
 import { readHand } from '../../lingo';
 
-/** A running commentary on your own hand: what you have and what you're drawing to. */
-export function HandInsight({ hole, board }: { hole: Card[]; board: Card[] }) {
-  if (hole.length < 2) return null;
-  const r = readHand(hole, board);
+/**
+ * A running commentary on your own hand: what you have and what you're drawing to.
+ * Always takes the same space (even between hands) so the table doesn't jump around.
+ */
+export function HandInsight({ hole, board, variantId, idle }: { hole: Card[]; board: Card[]; variantId: string; idle?: string }) {
+  const key = hole.map((c) => c.rank + c.suit).join() + '|' + board.map((c) => c.rank + c.suit).join();
+  const r = useMemo(() => (idle || hole.length < 2 ? null : readHand(hole, board, variantId)), [key, variantId, idle]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!r) {
+    return (
+      <div className="insight insight-idle">
+        <span className="insight-label">Your hand</span>
+        <span>{idle ?? 'Waiting for the deal'}</span>
+      </div>
+    );
+  }
   return (
     <div className={`insight insight-${r.tier}`}>
       <span className="insight-label">Your hand</span>

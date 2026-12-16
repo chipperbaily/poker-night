@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { RulesDialog } from '../components/RulesDialog';
 import { SaveStore, SaveSummary, SlotId } from '../../storage/saves';
 import { money } from '../describe';
 import { bestSession, PlayerProfile, ratingTitle } from '../../session';
@@ -15,6 +17,7 @@ interface Props {
 export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onLoad, onDelete }: Props) {
   const auto = saves.find((s) => s.slot === 'auto');
   const slots = saves.filter((s) => s.slot !== 'auto');
+  const [rules, setRules] = useState(false);
   return (
     <div className="home">
       <h1 className="logo">♠ Hold'em Table ♥</h1>
@@ -35,9 +38,13 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onLoad, on
         </button>
         <button className="btn btn-call btn-big" onClick={onNewGame}>
           New custom game
-          <span className="btn-sub">Choose opponents, stakes, limits, mode</span>
+          <span className="btn-sub">Choose the game, opponents, stakes, limits, mode</span>
+        </button>
+        <button className="btn btn-small" onClick={() => setRules(true)}>
+          📖 Hand rankings & rules
         </button>
       </div>
+      {rules && <RulesDialog onClose={() => setRules(false)} />}
       {slots.length > 0 && (
         <div className="save-list">
           <h3>Saved games</h3>

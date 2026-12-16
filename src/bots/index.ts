@@ -7,7 +7,7 @@ export * from './types';
 export * from './personalities';
 export * from './opponentModel';
 export { estimateEquity } from './equity';
-export { preflopPercentile } from './preflop';
+export { preflopPercentile, omahaPercentile, startingPercentile } from './preflop';
 
 const strategies = new Map<string, BotStrategy>([[heuristicBot.id, heuristicBot]]);
 

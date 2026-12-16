@@ -4,11 +4,22 @@ import { GameSession, HUMAN_SEAT, visibleSeats } from '../../session';
 import { actionBadge, money, streetLabel, youify } from '../describe';
 import { CardView, EmptyCardSlot } from './CardView';
 import { BetStack, ChipStack, FlightLayer, Pos, POT_POS, PotCounter, useTableEffects } from './Chips';
-import { boardTexture, describeShowdown, streetSplash } from '../../lingo';
+import { boardTexture, readHand, streetSplash } from '../../lingo';
+import { getVariant } from '../../engine';
 
 interface Props {
   session: GameSession;
   thinking: number | null;
+  /** A seat whose cards you chose to see after everyone else folded. */
+  peekSeat?: number | null;
+}
+
+type Corner = 'tl' | 'tr' | 'bl' | 'br';
+/** Chat bubbles live in the empty corners around the oval, on the speaker's side, so they never cover cards. */
+function cornerFor(p: Pos): Corner {
+  const top = p.top < 55;
+  if (p.left < 50) return top ? 'tl' : 'bl';
+  return top ? 'tr' : 'br';
 }
 
 /** Position seats around an oval, human at the bottom centre. */
@@ -17,12 +28,15 @@ function seatPosition(index: number, count: number) {
   return { left: 50 + 45 * Math.cos(angle), top: 50 + 41 * Math.sin(angle) };
 }
 
-export function Table({ session, thinking }: Props) {
+export function Table({ session, thinking, peekSeat = null }: Props) {
   const { game } = session;
   const hand = game.hand;
   const seats = visibleSeats(session);
   const result = hand?.phase === 'complete' ? hand.result : null;
   const shown = new Map(result?.hands.map((h) => [h.seat, h]) ?? []);
+  const variant = getVariant(game.config.variantId);
+  const peek = result && peekSeat !== null && !shown.has(peekSeat) ? peekSeat : null;
+  const peekLabel = peek !== null ? peekDescription(session, peek) : null;
   const winners = new Set(result?.pots.flatMap((p) => p.winners) ?? []);
   // Cards that make the main pot's winning hand, highlighted at showdown.
   const mainWinner = result?.pots[0]?.winners[0];
@@ -61,7 +75,7 @@ export function Table({ session, thinking }: Props) {
         {((hand && hand.phase !== 'complete') || fx.potShown > 0 || result) && (
           <div className="pot" style={{ left: `${POT_POS.left}%`, top: `${POT_POS.top}%` }}>
             {fx.potShown > 0 && <ChipStack amount={fx.potShown} max={5} columns={3} />}
-            {(hand && hand.phase !== 'complete') ? <PotCounter total={pot} /> : result ? <strong>{youify(result.summary[0])}</strong> : null}
+            {(hand && hand.phase !== 'complete') ? <PotCounter total={pot} /> : result ? <strong>🏆 {winnerNames(session)}</strong> : null}
           </div>
         )}
 
@@ -76,9 +90,10 @@ export function Table({ session, thinking }: Props) {
                 style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
                 session={session}
                 thinking={thinking === i}
-                showCards={i === HUMAN_SEAT || shown.has(i)}
+                showCards={i === HUMAN_SEAT || shown.has(i) || i === peek}
                 winner={winners.has(i)}
-                handLabel={shown.get(i)?.hand.description}
+                handLabel={shown.get(i)?.hand.description ?? (i === peek ? peekLabel ?? undefined : undefined)}
+                manyCards={variant.holeCards > 2}
                 isWinningCard={result?.reason === 'showdown' ? isWinningCard : undefined}
               />
               <BetStack amount={(hand && hand.phase !== 'complete') ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
@@ -93,26 +108,9 @@ export function Table({ session, thinking }: Props) {
 
         <FlightLayer flights={fx.flights} onDone={fx.onFlightDone} />
 
-        {result && <ShowdownBanner key={hand!.number} session={session} />}
         {hand && !result && hand.streetIndex > 0 && <StreetSplash key={`${hand.number}-${hand.street}`} session={session} />}
-
-        {session.chat
-          .filter((c) => c.seat !== null && Date.now() - c.at < 6000 && posOf.has(c.seat))
-          .slice(-3)
-          .map((c) => {
-            const p = seatPos(c.seat!);
-            const below = p.top < 30;
-            return (
-              <div
-                key={c.at + c.speaker}
-                className={`chat-bubble ${below ? 'chat-bubble-below' : ''} ${p.left > 60 ? 'chat-bubble-left' : p.left < 40 ? 'chat-bubble-right' : ''}`}
-                style={{ left: `${p.left}%`, top: `${below ? p.top + 12 : p.top - 14}%` }}
-              >
-                {c.text}
-              </div>
-            );
-          })}
       </div>
+      <ChatCorners session={session} posOf={posOf} />
     </div>
   );
 }
@@ -127,9 +125,11 @@ interface SeatProps {
   winner: boolean;
   handLabel?: string;
   isWinningCard?: (c: Card) => boolean;
+  /** Omaha and other games with more than two hole cards: fan them out. */
+  manyCards?: boolean;
 }
 
-function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard }: SeatProps) {
+function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard, manyCards }: SeatProps) {
   const hand = session.game.hand;
   const meta = seat.meta as BotMeta | undefined;
   const pers = meta ? getPersonality(meta.personalityId) : null;
@@ -149,7 +149,7 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
 
   return (
     <div className={cls} style={style}>
-      <div className="seat-cards">
+      <div className={`seat-cards ${manyCards ? 'seat-cards-many' : ''}`}>
         {!out && !folded && seat.holeCards.length > 0
           ? seat.holeCards.map((c, j) => (
               <CardView key={j} card={c} faceDown={!showCards} size={index === HUMAN_SEAT ? 'md' : 'sm'} highlight={isWinningCard?.(c)} />
@@ -184,18 +184,6 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
   );
 }
 
-/** The big dramatic call-out at the end of a hand. */
-function ShowdownBanner({ session }: { session: GameSession }) {
-  const d = describeShowdown(session.game);
-  if (!d) return null;
-  return (
-    <div className={`showdown-banner banner-${d.tag}`}>
-      <div className="banner-head">{youify(d.headline)}</div>
-      <div className="banner-sub">{youify(d.subline)}</div>
-    </div>
-  );
-}
-
 /** A splash when the flop, turn or river comes out. */
 function StreetSplash({ session }: { session: GameSession }) {
   const h = session.game.hand!;
@@ -207,4 +195,52 @@ function StreetSplash({ session }: { session: GameSession }) {
       {texture && <div className="splash-sub">{texture}</div>}
     </div>
   );
+}
+
+/** What a folded-to winner was holding, and whether it was a bluff. */
+function peekDescription(session: GameSession, seat: number): string {
+  const g = session.game;
+  const h = g.hand!;
+  const r = readHand(g.seats[seat].holeCards, h.board, g.config.variantId);
+  const lastStreetBet = [...h.events].reverse().find((e) => e.kind === 'action' && (e.action === 'bet' || e.action === 'raise'));
+  const bluff = lastStreetBet?.kind === 'action' && lastStreetBet.seat === seat && (r.tier === 'weak' || r.tier === 'marginal');
+  const made = r.made.replace(/ \(.*\)$/, '');
+  return bluff ? `Bluff! ${made}` : made;
+}
+
+function ChatCorners({ session, posOf }: { session: GameSession; posOf: Map<number, Pos> }) {
+  const recent = session.chat.filter((c) => c.seat !== null && c.seat !== HUMAN_SEAT && Date.now() - c.at < 6000 && posOf.has(c.seat)).slice(-4);
+  if (!recent.length) return null;
+  const by: Record<Corner, typeof recent> = { tl: [], tr: [], bl: [], br: [] };
+  for (const c of recent) by[cornerFor(posOf.get(c.seat!)!)].push(c);
+  return (
+    <>
+      {(Object.keys(by) as Corner[]).map((k) =>
+        by[k].length ? (
+          <div key={k} className={`chat-corner chat-corner-${k}`}>
+            {by[k].slice(-2).map((c) => {
+              const meta = session.game.seats[c.seat!].meta as BotMeta | undefined;
+              const avatar = meta ? getPersonality(meta.personalityId).avatar : '';
+              return (
+                <div key={c.at + c.speaker} className="chat-bubble">
+                  <span className="chat-who">
+                    {avatar} {c.speaker}
+                  </span>
+                  {c.text}
+                </div>
+              );
+            })}
+          </div>
+        ) : null,
+      )}
+    </>
+  );
+}
+
+/** Short pot label at the end of a hand, so it never spreads over the board. */
+function winnerNames(session: GameSession): string {
+  const r = session.game.hand?.result;
+  if (!r) return '';
+  const won = r.netChange.map((n, i) => ({ n, i })).filter((x) => x.n > 0);
+  return won.map(({ n, i }) => `${i === HUMAN_SEAT ? 'You' : session.game.seats[i].name} +${money(n)}`).join(' · ');
 }

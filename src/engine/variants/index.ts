@@ -1,9 +1,14 @@
 import { texasHoldem } from './holdem';
+import { omaha } from './omaha';
 import { PokerVariant } from './types';
 
 export * from './types';
+export { omahaBestHand } from './omaha';
 
-const registry = new Map<string, PokerVariant>([[texasHoldem.id, texasHoldem]]);
+const registry = new Map<string, PokerVariant>([
+  [texasHoldem.id, texasHoldem],
+  [omaha.id, omaha],
+]);
 
 export function registerVariant(v: PokerVariant): void {
   registry.set(v.id, v);

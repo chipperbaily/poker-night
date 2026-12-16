@@ -97,3 +97,27 @@ function pairedScore(rankMask: number): number {
   topBits(rankMask, 5, tmp);
   return score(0, tmp[0], tmp[1], tmp[2], tmp[3], tmp[4]);
 }
+
+const five = new Int32Array(5);
+/**
+ * Omaha score: best of (2 of the 4 hole cards) + (3 of the board cards).
+ * Same scale as fastScore. Board may have 3 to 5 cards.
+ */
+export function omahaFastScore(hole: ArrayLike<number>, board: ArrayLike<number>, boardCount = board.length): number {
+  let best = -1;
+  const nh = hole.length;
+  for (let a = 0; a < nh - 1; a++)
+    for (let b = a + 1; b < nh; b++)
+      for (let x = 0; x < boardCount - 2; x++)
+        for (let y = x + 1; y < boardCount - 1; y++)
+          for (let z = y + 1; z < boardCount; z++) {
+            five[0] = hole[a];
+            five[1] = hole[b];
+            five[2] = board[x];
+            five[3] = board[y];
+            five[4] = board[z];
+            const s = fastScore(five, 5);
+            if (s > best) best = s;
+          }
+  return best;
+}

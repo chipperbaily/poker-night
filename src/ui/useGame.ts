@@ -5,7 +5,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLegalActions, PlayerAction } from '../engine';
-import { BotMeta, getBotAction, getPersonality } from '../bots';
+import { BotMeta, getBotAction, getPersonality, tendencies } from '../bots';
+import { HandCategory } from '../engine';
 import { act, addChat, advanceHand, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
 import { ChatService } from '../chat/chat';
 import { SaveStore, SlotId } from '../storage/saves';
@@ -141,6 +142,8 @@ export function useGame(
       const line = await chat.say({
         speaker: pick.p.name,
         personality: `${pers.name}: ${pers.style}`,
+        voice: pers.voice,
+        tableReads: tableReads(cur, pick.i),
         situation: publicSituation(cur),
         recent: cur.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
         humanSaid: text,
@@ -151,6 +154,43 @@ export function useGame(
   );
 
   return { session, legal, humanTurn, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings, ratingDelta };
+}
+
+/**
+ * What the table has noticed about each other player's style, from public
+ * play only (the same stats the bots learn from).
+ */
+function tableReads(s: GameSession, speaker: number): string[] {
+  const out: string[] = [];
+  s.game.seats.forEach((p, i) => {
+    if (i === speaker || p.stack + p.totalBet <= 0) return;
+    const stats = s.model.players[p.id];
+    if (!stats || stats.hands < 6) return;
+    const t = tendencies(s.model, p.id);
+    const bits = [
+      t.looseness > 0.45 ? 'plays lots of hands' : t.looseness < 0.2 ? 'very tight, rarely plays' : '',
+      t.aggression > 0.6 ? 'bets and raises a lot' : t.aggression < 0.3 ? 'mostly just calls' : '',
+      t.foldToBet > 0.6 ? 'folds to pressure' : t.foldToBet < 0.25 ? 'hard to push off a hand' : '',
+      stats.riverBluffsShown > 0 ? `caught bluffing ${stats.riverBluffsShown}x` : '',
+    ].filter(Boolean);
+    if (bits.length) out.push(`${p.name}${i === HUMAN_SEAT ? ' (the human)' : ''}: ${bits.join(', ')}`);
+  });
+  return out.slice(0, 5);
+}
+
+/** Notes a bluff that was shown down this hand: a bet or raise after the flop with nothing. */
+function bluffNote(s: GameSession): string {
+  const h = s.game.hand;
+  const r = h?.result;
+  if (!h || !r) return '';
+  const notes: string[] = [];
+  for (const shown of r.hands) {
+    const aggressive = h.events.some(
+      (e) => e.kind === 'action' && e.seat === shown.seat && e.street !== 'preflop' && (e.action === 'bet' || e.action === 'raise'),
+    );
+    if (aggressive && shown.hand.category <= HandCategory.HighCard) notes.push(`${s.game.seats[shown.seat].name} was bluffing with nothing`);
+  }
+  return notes.length ? `. ${notes.join('; ')}` : '';
 }
 
 /** Public description of the table, safe to share with the chat service. */
@@ -183,7 +223,9 @@ async function maybeTalkAfterHand(
   const line = await chat.say({
     speaker: seat.name,
     personality: `${pers.name}: ${pers.style}`,
-    situation: `${r.summary.join('; ')}${shown ? `. ${shown}` : ''}. You ${n > 0 ? 'won' : 'lost'} $${Math.abs(n)} this hand.`,
+    voice: pers.voice,
+    tableReads: tableReads(s, i),
+    situation: `${r.summary.join('; ')}${shown ? `. ${shown}` : ''}${bluffNote(s)}. You ${n > 0 ? 'won' : 'lost'} $${Math.abs(n)} this hand.`,
     recent: s.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
   });
   if (line) post(i, seat.name, line);

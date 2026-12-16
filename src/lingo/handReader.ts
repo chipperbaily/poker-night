@@ -3,8 +3,8 @@
  * King kicker", "Open-ended straight draw (8 outs)", "Pocket Rockets".
  * Uses only the player's own cards and the public board.
  */
-import { bestHand, Card, HandCategory, rankName } from '../engine';
-import { preflopPercentile } from '../bots/preflop';
+import { bestHand, Card, fullDeck, getVariant, HandCategory, PokerVariant, rankName, sameCard } from '../engine';
+import { omahaPercentile, preflopPercentile } from '../bots/preflop';
 import { cardToInt } from '../engine';
 
 export interface HandReading {
@@ -88,7 +88,73 @@ function straightOutRanks(hole: Card[], board: Card[]): number[] {
   return out;
 }
 
-export function readHand(hole: Card[], board: Card[]): HandReading {
+/**
+ * Reading for any variant. Texas Hold'em gets the detailed reader below;
+ * other games use a general one built on the variant's own hand rules.
+ */
+export function readHand(hole: Card[], board: Card[], variantId = 'holdem'): HandReading {
+  if (variantId === 'holdem') return readHoldem(hole, board);
+  return readGeneric(hole, board, getVariant(variantId));
+}
+
+const TIER_BY_CATEGORY = (c: HandCategory): HandReading['tier'] =>
+  c >= HandCategory.Straight ? 'monster' : c >= HandCategory.ThreeOfAKind ? 'strong' : c === HandCategory.TwoPair ? 'good' : c === HandCategory.OnePair ? 'marginal' : 'weak';
+
+function readOmahaStart(hole: Card[]): HandReading {
+  const pct = omahaPercentile(hole.map(cardToInt));
+  const bySuit = new Map<string, number>();
+  const byRank = new Map<number, number>();
+  for (const c of hole) {
+    bySuit.set(c.suit, (bySuit.get(c.suit) ?? 0) + 1);
+    byRank.set(c.rank, (byRank.get(c.rank) ?? 0) + 1);
+  }
+  const suitedPairs = [...bySuit.values()].filter((n) => n >= 2).length;
+  const pairs = [...byRank.entries()].filter(([, n]) => n === 2).map(([r]) => r).sort((a, b) => b - a);
+  const ranks = [...byRank.keys()].sort((a, b) => b - a);
+  const bits: string[] = [];
+  if (pairs.length) bits.push(pairs.map((r) => `pair of ${rankName(r, true)}`).join(' and '));
+  if (ranks.length === 4 && ranks[0] - ranks[3] <= 4) bits.push('a rundown (four connected cards)');
+  bits.push(suitedPairs === 2 ? 'double-suited' : suitedPairs === 1 ? 'single-suited' : 'no suits together');
+  const made = bits[0].charAt(0).toUpperCase() + bits.join(', ').slice(1);
+  const tier = pct >= 0.93 ? 'monster' : pct >= 0.8 ? 'strong' : pct >= 0.6 ? 'good' : pct >= 0.35 ? 'marginal' : 'weak';
+  const advice = { monster: 'Premium Omaha hand', strong: 'Strong Omaha hand', good: 'Playable', marginal: 'Marginal', weak: 'Weak: usually a fold' }[tier];
+  return { made, draws: [`${advice} (top ${Math.max(1, Math.round((1 - pct) * 100))}%)`], outs: 0, hitChance: null, tier };
+}
+
+/** Works for any variant: describes the made hand, then counts outs by trying every unseen card. */
+function readGeneric(hole: Card[], board: Card[], v: PokerVariant): HandReading {
+  if (v.usesExactlyTwoHoleCards && board.length < 3) return readOmahaStart(hole);
+  if (hole.length + board.length < 5) return { made: 'Waiting for more cards', draws: [], outs: 0, hitChance: null, tier: 'marginal' };
+  const best = v.bestHand(hole, board);
+  let made = best.description + (best.category >= HandCategory.Straight ? '!' : '');
+  if (v.usesExactlyTwoHoleCards) made += ' (2 from your hand + 3 from the board)';
+  let tier = TIER_BY_CATEGORY(best.category);
+  const draws: string[] = [];
+  let outs = 0;
+  const cardsToCome = v.streets.slice(1).reduce((a, s) => a + s.boardCards, 0) - board.length;
+  if (cardsToCome > 0 && best.category < HandCategory.Flush) {
+    const seen = [...hole, ...board];
+    const unseen = (v.deck?.() ?? fullDeck()).filter((c) => !seen.some((x) => sameCard(x, c)));
+    let flush = 0, straight = 0, boat = 0;
+    for (const c of unseen) {
+      const cat = v.bestHand(hole, [...board, c]).category;
+      if ((cat === HandCategory.Flush || cat === HandCategory.StraightFlush) && best.category < HandCategory.Flush) flush++;
+      else if (cat === HandCategory.Straight && best.category < HandCategory.Straight) straight++;
+      else if (cat >= HandCategory.FullHouse && best.category < HandCategory.FullHouse) boat++;
+    }
+    if (flush) draws.push(`Flush draw: ${flush} outs`);
+    if (straight) draws.push(`${straight >= 8 ? 'Big straight draw' : 'Straight draw'}: ${straight} outs`);
+    if (boat) draws.push(`Outs to a full house: ${boat}`);
+    outs = flush + straight + boat;
+    if (outs && tier === 'weak') tier = outs >= 12 ? 'good' : 'marginal';
+    const n = unseen.length;
+    const hitChance = outs ? (cardsToCome >= 2 ? 1 - ((n - outs) * (n - outs - 1)) / (n * (n - 1)) : outs / n) : null;
+    return { made, draws, outs, hitChance, tier };
+  }
+  return { made, draws, outs, hitChance: null, tier };
+}
+
+function readHoldem(hole: Card[], board: Card[]): HandReading {
   if (hole.length < 2) return { made: '', draws: [], outs: 0, hitChance: null, tier: 'weak' };
   if (board.length < 3) return readPreflop(hole);
 
