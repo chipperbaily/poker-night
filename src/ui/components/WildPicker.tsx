@@ -18,7 +18,13 @@ export function WildPicker({ value, variantId, onChange, help }: { value: WildId
   return (
     <div className="field">
       <span className="field-head">
-        Wild cards
+        {help ? (
+          <span>
+            Wild cards: <span className="next-pick">{opt.name}</span>
+          </span>
+        ) : (
+          'Wild cards'
+        )}
         {help}
       </span>
       <div className="game-grid option-grid">

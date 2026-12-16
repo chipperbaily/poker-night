@@ -50,24 +50,28 @@ const GAME_BLURB: Record<string, string> = {
   draw: '5 cards each, swap up to 3 once.',
 };
 
-/** The longer story behind each way of changing games, shown from the "What do these mean?" button. */
-const MODE_HELP: { label: string; text: string }[] = [
-  { label: 'Stay on one game', text: 'You keep playing the same game. It changes only when you pick another one here.' },
-  { label: 'Rotate each orbit', text: 'An "orbit" is one full trip of the dealer button around the table, so everyone deals once. After each orbit the table moves on to the next game in the mix, like a mixed-game night at a casino.' },
-  { label: "Dealer's choice", text: 'Whoever has the button calls the game for that hand, from the games in the mix. Bots pick games that suit their style. On your deal you choose, so look for "Your deal" before the hand starts.' },
-  { label: 'Games in the mix', text: 'For Rotate and Dealer\'s choice: the games the table can switch between. Keep at least two.' },
-];
+/** The longer story behind each way of changing games, unfolded from "More about this" (only the one picked). */
+const MODE_HELP: Record<GameSwitch, string[]> = {
+  fixed: ['You keep playing the same game. It changes only when you pick another one here.'],
+  rotate: [
+    'An "orbit" is one full trip of the dealer button around the table, so everyone deals once. After each orbit the table moves on to the next game in the mix, like a mixed-game night at a casino.',
+    'Games in the mix: the games the table switches between. Keep at least two.',
+  ],
+  dealer: [
+    'Whoever has the button calls the game for that hand, from the games in the mix. Bots pick games that suit their style. On your deal you choose, so look for "Your deal" before the hand starts.',
+    'Games in the mix: the games the dealer can pick from. Keep at least two.',
+  ],
+};
 
-/** Wild-card table talk, in plain words. */
-const WILD_LINGO: { term: string; text: string }[] = [
-  { term: 'Wild card', text: 'A card that can stand for any card you want, to make your best hand.' },
-  { term: 'Deuces wild', text: '"Deuce" is poker talk for a 2. All four 2s are wild.' },
-  { term: 'The bug', text: 'A joker added to the deck. It is only half wild: it can be an ace, or fill in a straight or a flush, but not make other pairs.' },
-  { term: 'One-eyed jacks', text: 'Two jacks are drawn side-on, so you only see one eye: J♠ and J♥. Those two are wild; the other jacks are normal.' },
-  { term: 'Follow the Queen', text: 'A Seven Card Stud game. Queens are wild, and when a queen is dealt face up, the next face-up card\'s rank becomes wild too. If another queen shows, the wild card changes again.' },
-  { term: 'Five of a kind', text: 'Only possible with wild cards, like four kings plus a wild. It beats a straight flush.' },
-  { term: 'Natural', text: 'A hand made without any wild cards. In a tie, it doesn\'t win extra here: equal hands split the pot.' },
-];
+/** Wild-card words in plain English, for the wild-card rule that is picked. */
+const FIVE_KIND = 'Five of a kind: only possible with wild cards, like four kings plus a wild. It beats a straight flush. Equal hands split the pot; a hand without wilds (a "natural") wins nothing extra.';
+const WILD_HELP: Record<WildId, string[]> = {
+  none: ['Regular poker: every card is just itself. A wild card, when used, can stand for any card you want to make your best hand.'],
+  deuces: ['"Deuce" is poker talk for a 2. All four 2s are wild: each can be any card you like.', 'Hands get much stronger, so three of a kind is often not enough.', FIVE_KIND],
+  joker: ['"The bug" is a joker added to the deck. It is only half wild: it can be an ace, or fill in a straight or a flush, but not make other pairs.', 'So two kings plus the bug is just a pair of kings with an ace kicker.'],
+  'one-eyed-jacks': ['Two jacks are drawn side-on, so you only see one eye: J♠ and J♥. Those two are wild; the other jacks are normal.', FIVE_KIND],
+  'follow-queen': ['A Seven Card Stud game. Queens are wild, and when a queen is dealt face up, the next face-up card\'s rank becomes wild too. If another queen shows, the wild rank changes again.', FIVE_KIND],
+};
 
 /** Bring a just-opened explanation into view (it can open below the fold, above the sticky buttons). */
 const showHelp = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: el.offsetHeight > 300 ? 'start' : 'nearest', behavior: 'smooth' });
@@ -151,9 +155,11 @@ export function GameSwitchDialog({
         </div>
         <div className="field">
           <span className="field-head">
-            Game changes
+            <span>
+              Game changes: <span className="next-pick">{SWITCH_MODES.find((m) => m.v === mode)!.label}</span>
+            </span>
             <button type="button" className="link-btn" onClick={() => setHelp(help === 'modes' ? null : 'modes')}>
-              {help === 'modes' ? 'Less' : 'More about these'}
+              {help === 'modes' ? 'Less' : 'More about this'}
             </button>
           </span>
           <div className="game-grid option-grid">
@@ -166,10 +172,8 @@ export function GameSwitchDialog({
           </div>
           {help === 'modes' && (
             <div className="help-pop" ref={showHelp}>
-              {MODE_HELP.map((h) => (
-                <p key={h.label}>
-                  <strong>{h.label}:</strong> {h.text}
-                </p>
+              {MODE_HELP[mode].map((t) => (
+                <p key={t}>{t}</p>
               ))}
             </div>
           )}
@@ -193,16 +197,14 @@ export function GameSwitchDialog({
           onChange={setWild}
           help={
             <button type="button" className="link-btn" onClick={() => setHelp(help === 'wild' ? null : 'wild')}>
-              {help === 'wild' ? 'Less' : 'More about these'}
+              {help === 'wild' ? 'Less' : 'More about this'}
             </button>
           }
         />
         {help === 'wild' && (
           <div className="help-pop" ref={showHelp}>
-            {WILD_LINGO.map((h) => (
-              <p key={h.term}>
-                <strong>{h.term}:</strong> {h.text}
-              </p>
+            {WILD_HELP[wild ?? 'none'].map((t) => (
+              <p key={t}>{t}</p>
             ))}
           </div>
         )}
