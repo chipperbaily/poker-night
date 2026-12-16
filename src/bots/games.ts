@@ -321,6 +321,35 @@ export interface OpponentInfo {
   floor: number;
   /** Draw games: how many draws they still get this hand (true = one). */
   drawsLeft?: boolean | number;
+  /** Draw games: how many cards they took at each draw so far. Their hand is replayed through those draws,
+   *  so a player who has drawn three times holds a hand that has had three chances to improve. */
+  pastDraws?: number[];
+  /** Pass the Trash: cards they have already thrown away (they kept the best of a bigger hand). */
+  thrown?: number;
+  /** Pass the Trash: the cards they passed at each pass so far. */
+  passes?: number[];
+  /** Hand reading, 0..1: how sure we are that their betting means a better-than-random hand right now. */
+  connect?: number;
+}
+
+/** The best `size` cards of `cards`, always keeping the first `fixed` (cards a player has shown). */
+function keepBestOf(cards: number[], fixed: number, size: number, score: (c: number[]) => number): number[] {
+  const drop = cards.length - size;
+  if (drop <= 0) return cards;
+  let best: number[] = cards.slice(0, size);
+  let bestScore = -Infinity;
+  const free = cards.length - fixed;
+  // Drop one or two of the hidden cards (all Pass the Trash needs).
+  for (let a = 0; a < free; a++)
+    for (let b = drop > 1 ? a + 1 : a; b < (drop > 1 ? free : a + 1); b++) {
+      const hand = cards.filter((_, k) => k !== fixed + a && k !== fixed + b);
+      const sc = score(hand);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = hand;
+      }
+    }
+  return best;
 }
 
 export interface GameEquityInput {
@@ -371,6 +400,12 @@ export function estimateGameEquity({ variantId, mine, board, opponents, dead, it
     }
     throw new Error('ran out of cards');
   };
+  /** Cards still free to deal (a big table of seven-card hands leaves few, so the extra guessing is skipped). */
+  const spare = () => {
+    let n = 0;
+    for (const c of deck) if (!used[c]) n++;
+    return n;
+  };
   const swap = (cards: number[], draws: number) => {
     for (let left = draws; left > 0; left--)
       for (const k of drawDiscards(variantId, cards, left, random, wild)) {
@@ -388,16 +423,90 @@ export function estimateGameEquity({ variantId, mine, board, opponents, dead, it
     discarded.length = 0;
     // Opponents' hidden cards, re-dealt a few times to respect their likely range.
     const opp: number[][] = [];
-    for (const o of opponents) {
+    // One guess at an opponent's hand as it is now: their likely starting range, their draws so far replayed.
+    let reserve = 0;
+    const guess = (o: OpponentInfo, floor: number): number[] => {
       let cards: number[] = [];
-      const hiddenNow = isDraw ? g.privateSize : o.hidden;
+      const hiddenNow = isDraw ? g.privateSize - o.known.length : o.hidden;
+      // Draw games: re-deal until a sensible player with that hand would have drawn just what they did
+      // (someone who stood pat almost always has a made hand).
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const thrownAway: number[] = [];
+        let fits = true;
+        for (let tries = 0; tries < 20; tries++) {
+          cards = [...o.known];
+          for (let k = 0; k < hiddenNow; k++) cards.push(draw());
+          const startCards = isStudGame(variant) ? cards.slice(0, 3) : cards;
+          if (floor <= 0 || tries === 19 || startPercentile(variantId, startCards, wild) >= floor) break;
+          for (let k = o.known.length; k < cards.length; k++) used[cards[k]] = 0;
+        }
+        // Their draws so far, replayed: they threw the cards a sensible player would, as many as they took.
+        if (isDraw && o.pastDraws?.length) {
+          const total = o.pastDraws.length + Number(o.drawsLeft ?? 0);
+          o.pastDraws.forEach((count, j) => {
+            const natural = drawDiscards(variantId, cards, total - j, random, wild);
+            if (j === o.pastDraws!.length - 1 ? natural.length !== count : Math.abs(natural.length - count) > 1) fits = false;
+            const out = natural.slice(0, count);
+            while (out.length < count) {
+              const k = Math.floor(random() * cards.length);
+              if (!out.includes(k)) out.push(k);
+            }
+            for (const k of out) {
+              thrownAway.push(cards[k]);
+              cards[k] = draw();
+            }
+          });
+        }
+        if (fits || attempt === 11) {
+          discarded.push(...thrownAway);
+          break;
+        }
+        for (const c of [...thrownAway, ...cards.slice(o.known.length)]) used[c] = 0;
+      }
+      // Pass the Trash, before anything is shown: at each pass they gave away their worst cards and got
+      // someone else's (random to us), so their hand has been improved a little each time.
+      if (o.passes?.length && !o.known.length && !isDraw && spare() - reserve > 3) {
+        for (const n of o.passes) {
+          const out = pickExactly(variantId, 'pass', cards, board, n, random);
+          for (const k of out) {
+            const gone = cards[k];
+            cards[k] = draw();
+            used[gone] = 0; // passed on to someone else: back in the pool of unknown cards
+          }
+        }
+      }
+      // Pass the Trash: they kept the best five of seven, so deal the thrown cards too and drop the worst
+      // (never a card they have shown).
+      if (o.thrown && !isDraw && spare() - reserve > o.thrown + 1) {
+        for (let k = 0; k < o.thrown; k++) cards.push(draw());
+        const all = cards;
+        cards = keepBestOf(all, o.known.length, all.length - o.thrown, (c) => g.hi(c, board));
+        for (const c of all) if (!cards.includes(c)) used[c] = 0;
+      }
+      return cards;
+    };
+    for (let oi = 0; oi < opponents.length; oi++) {
+      const o = opponents[oi];
+      // Cards the rest of this deal still needs (later opponents, the board, your own), so extra guessing never runs the deck dry.
+      reserve = boardNeed + myFuture + opponents.slice(oi + 1).reduce((a, x) => a + (isDraw ? g.privateSize - x.known.length : x.hidden), 0);
       const floor = looseChance > 0 && random() < looseChance ? 0 : o.floor;
-      for (let tries = 0; tries < 20; tries++) {
-        cards = [...o.known];
-        for (let k = 0; k < hiddenNow; k++) cards.push(draw());
-        const startCards = isStudGame(variant) ? cards.slice(0, 3) : cards;
-        if (floor <= 0 || tries === 19 || startPercentile(variantId, startCards, wild) >= floor) break;
-        for (let k = o.known.length; k < cards.length; k++) used[cards[k]] = 0;
+      let cards = guess(o, floor);
+      // Hand reading: a player who keeps betting or calling usually has something, so (with chance `connect`)
+      // take the best of three guesses (five in triple-draw lowball, where a bet after the last draw almost always means a made hand), judged by the hand they hold right now.
+      const nowSize = cards.length + board.length;
+      if (o.connect && nowSize >= Math.min(5, g.privateSize + g.boardSize) && random() < o.connect) {
+        let best = g.hi(cards, board);
+        for (let alt = 0; alt < (variant.lowball && isDraw ? 4 : 2); alt++) {
+          if (spare() - reserve < 2 * g.privateSize + 2) break;
+          const other = guess(o, floor);
+          const sc = g.hi(other, board);
+          const loser = sc > best ? cards : other;
+          for (let k = o.known.length; k < loser.length; k++) used[loser[k]] = 0;
+          if (sc > best) {
+            best = sc;
+            cards = other;
+          }
+        }
       }
       // Still to draw: they swap cards the way a sensible player would.
       if (isDraw && o.drawsLeft) swap(cards, Number(o.drawsLeft));

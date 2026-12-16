@@ -116,9 +116,6 @@ export function seatEquity(view: GameState, seat: number, model: OpponentModel, 
     if (postflopRole.callers.has(i)) return opts.readsBets * 0.6;
     return 0;
   });
-  // Triple-draw lowball: someone betting or raising after a draw is usually close to a made low.
-  const lowballBetFloor = (f: number, i: number) =>
-    variant.lowball && isDrawGame(variant) && postflopRole.aggressors.has(i) ? Math.max(f, 0.45 + 0.35 * opts.readsBets) : f;
   // Pineapple games: you end up with two cards, so after the throw-away it is Hold'em (with Hold'em's
   // hand reading). On Crazy Pineapple's flop, judge the two you'd keep (scoring all three would pick
   // the best pair in hindsight); opponents' kept pairs are a bit better than random.
@@ -143,7 +140,6 @@ export function seatEquity(view: GameState, seat: number, model: OpponentModel, 
     }
   }
   if (generic) {
-    const drew = (i: number) => h.events.some((e) => e.kind === 'draw' && e.seat === i && !e.mode);
     const isDraw = isDrawGame(variant);
     // Stud, Razz and Pass the Trash: some of each player's cards are face up, the rest hidden.
     const upDown = isStudGame(variant) || isPassGame(variant);
@@ -159,8 +155,14 @@ export function seatEquity(view: GameState, seat: number, model: OpponentModel, 
         known: s.holeCards.map(cardToInt), // Stud: their face-up cards (nothing hidden is ever visible)
         // Everyone holds as many cards as you do (Pineapple after the throw-away, Pass the Trash after passing).
         hidden: upDown ? me.holeCards.length - s.holeCards.length : me.holeCards.length || variant.holeCards,
-        floor: lowballBetFloor(isDraw ? (drew(i) ? drawFloor(view, i) : floors[k]) : floors[k] * (upDown ? 0.6 : 1), i),
+        // Draw games: their starting range; their draws are replayed from there (see estimateGameEquity).
+        floor: isDraw ? floors[k] : floors[k] * (upDown ? 0.6 : 1),
         drawsLeft: isDraw ? drawsLeft(view, variant, i) : 0,
+        pastDraws: isDraw ? h.events.flatMap((e) => (e.kind === 'draw' && e.seat === i && !e.mode ? [e.count] : [])) : undefined,
+        // Pass the Trash after the throw-away: they kept their best five of seven.
+        thrown: isPassGame(variant) && me.holeCards.length < 7 ? 7 - me.holeCards.length : 0,
+        passes: isPassGame(variant) ? h.events.flatMap((e) => (e.kind === 'draw' && e.seat === i && e.mode === 'pass' ? [e.count] : [])) : undefined,
+        connect: connect[k],
       })),
       dead: view.seats.flatMap((s, i) => (i !== seat && s.status === 'folded' ? s.holeCards.map(cardToInt) : [])),
       // Lowball and Pass the Trash hands take longer to score.

@@ -264,3 +264,32 @@ describe('words for the new games', () => {
     }
   }, 30000);
 });
+
+describe('hard bots at a full table', () => {
+  it('never run the deck dry while guessing hands (seven players, every new game)', async () => {
+    const errors: unknown[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => errors.push(a);
+    try {
+      for (const id of NEW) {
+        let s = createGame(
+          { variantId: id, bettingId: 'fixed-limit', smallBlind: 5, bigBlind: 10, ante: getVariant(id).forcedBets === 'bring-in' ? 1 : 0, startingStack: 1000 },
+          Array.from({ length: 7 }, (_, i) => ({ id: `h${i}`, name: `H${i}`, isHuman: false, meta: { ...meta, personalityId: 'station', difficulty: 'hard' as const } })),
+          5,
+        );
+        const rng = new Rng(3);
+        for (let k = 0; k < 3; k++) {
+          s.seats.forEach((p) => (p.stack = 1000));
+          s = advanceAll(startHand(s));
+          while (s.hand!.phase === 'betting' || s.hand!.phase === 'draw') {
+            const d = getDrawTurn(s);
+            s = advanceAll(d ? applyDraw(s, d.seat, getBotDraw(s, () => rng.next())) : applyAction(s, s.hand!.toAct!, await getBotAction(s, emptyModel(), () => rng.next())));
+          }
+        }
+      }
+    } finally {
+      console.error = orig;
+    }
+    expect(errors).toEqual([]);
+  }, 120000);
+});
