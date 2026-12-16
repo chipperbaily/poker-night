@@ -80,6 +80,9 @@ export class PokerRoom extends DurableObject<Env> {
   /** Open sockets and whose they are (null until they say hello). */
   private sockets = new Map<WebSocket, string | null>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When each socket last sent anything (players ping every few seconds). */
+  private lastSeen = new Map<WebSocket, number>();
+  private sweep: ReturnType<typeof setInterval> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -140,6 +143,27 @@ export class PokerRoom extends DurableObject<Env> {
     const [client, server] = [pair[0], pair[1]];
     server.accept();
     this.sockets.set(server, null);
+    this.lastSeen.set(server, Date.now());
+    // Phones can vanish without closing their connection: drop any socket that has gone quiet,
+    // so the table stops waiting on that player and the game checks or folds for them sooner.
+    if (!this.sweep) {
+      this.sweep = setInterval(() => {
+        const now = Date.now();
+        for (const [ws, at] of this.lastSeen) {
+          if (now - at < 12000) continue;
+          try {
+            ws.close(4008, 'Quiet');
+          } catch {
+            /* already closed */
+          }
+          this.onClose(ws);
+        }
+        if (!this.sockets.size && this.sweep) {
+          clearInterval(this.sweep);
+          this.sweep = null;
+        }
+      }, 5000);
+    }
     if (!this.room) {
       server.send(JSON.stringify({ t: 'error', message: 'No room with that code. It may have closed.', fatal: true } satisfies ServerMsg));
       server.close(4004, 'No room');
@@ -155,6 +179,7 @@ export class PokerRoom extends DurableObject<Env> {
   }
 
   private onMessage(ws: WebSocket, raw: string) {
+    this.lastSeen.set(ws, Date.now());
     const room = this.room;
     if (!room || raw.length > 20000) return;
     const msg = parseClientMsg(raw);
@@ -188,6 +213,7 @@ export class PokerRoom extends DurableObject<Env> {
   private onClose(ws: WebSocket) {
     const who = this.sockets.get(ws);
     this.sockets.delete(ws);
+    this.lastSeen.delete(ws);
     if (!who || !this.room) return;
     // Still connected on another tab or device?
     if ([...this.sockets.values()].includes(who)) return;

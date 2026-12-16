@@ -51,6 +51,8 @@ export interface OnlineProps {
   controller: GameController;
   room: RoomInfo;
   status: 'connecting' | 'open' | 'reconnecting' | 'closed';
+  /** Round trip to the room server in ms, from the latest heartbeat. */
+  rtt: number | null;
   /** When `room` arrived, for counting down its timers. */
   receivedAt: number;
   onLeave: () => void;
@@ -255,7 +257,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         <div className="topbar-btns">
           {online ? (
             <button className={`btn btn-small room-chip ${online.status !== 'open' ? 'room-chip-lost' : ''}`} onClick={() => setDialog('invite')} title="Room code: tap to invite friends">
-              {online.status !== 'open' ? '⚠ Reconnecting' : <>👥 {online.room.code}</>}
+              {online.status !== 'open' ? '⚠ Reconnecting' : online.rtt !== null && online.rtt > 1500 ? '⚠ Slow link' : <>👥 {online.room.code}</>}
             </button>
           ) : (
             <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
@@ -397,7 +399,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         <Modal title={`Room ${online.room.code}`} onClose={() => setDialog(null)}>
           {online.invite}
           <div className="small muted">
-            At the table: {online.room.players.map((p) => `${p.name}${p.isHost ? ' 👑' : ''}${p.connected ? '' : ' (away)'}`).join(', ')}
+            {online.rtt !== null && <>Connection: {online.rtt} ms{online.rtt > 1500 ? ' (slow: try Wi-Fi)' : ''} · </>}At the table: {online.room.players.map((p) => `${p.name}${p.isHost ? ' 👑' : ''}${p.connected ? '' : ' (away)'}`).join(', ')}
           </div>
           <div className="setup-btns">
             <button className="btn btn-fold" onClick={online.onLeave}>🚪 Leave room</button>

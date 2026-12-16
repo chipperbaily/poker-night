@@ -121,6 +121,8 @@ export class Room {
   private turn: { seat: number; deadline: number | null } | null = null;
   private nextDealAt: number | null = null;
   private ready = new Set<string>();
+  /** The finished-hands list each player was last sent, so it's only resent when it changes. */
+  private sentHistory = new Map<string, string>();
 
   constructor(public data: RoomData, private deps: RoomDeps) {}
 
@@ -155,6 +157,8 @@ export class Room {
 
   connect(id: string): void {
     this.connected.add(id);
+    // A new connection has nothing yet: send it everything.
+    this.sentHistory.delete(id);
     this.touch();
     this.changed(false);
   }
@@ -522,12 +526,17 @@ export class Room {
     };
     if (!s || me === null) return { t: 'state', room, view: null };
     const view = seatView(s, me, p.buyIns, p.rebuys);
+    const last = s.history[s.history.length - 1];
+    const histKey = `${me}:${s.history.length}:${last?.number ?? 0}`;
+    const sameHistory = this.sentHistory.get(p.id) === histKey;
+    this.sentHistory.set(p.id, histKey);
+    if (sameHistory) view.history = [];
     view.status = this.statusFor(s, me);
     // Other people show as people, not as bots.
     view.game.seats.forEach((seat, i) => {
       if (i > 0 && seat.isHuman) seat.meta = { ...seat.meta, online: true, connected: room.players.some((x) => x.seat === i && x.connected) };
     });
-    return { t: 'state', room, view };
+    return { t: 'state', room, view, ...(sameHistory ? { sameHistory: true } : {}) };
   }
 
   private statusFor(s: GameSession, seat: number): GameSession['status'] {

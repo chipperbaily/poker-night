@@ -77,7 +77,11 @@ export interface RoomInfo {
 }
 
 export type ServerMsg =
-  | { t: 'state'; room: RoomInfo; view: GameSession | null }
+  /**
+   * The table as you see it. To keep messages small, `sameHistory` means the finished-hands list
+   * hasn't changed since the last message on this connection: keep the one you have.
+   */
+  | { t: 'state'; room: RoomInfo; view: GameSession | null; sameHistory?: boolean }
   | { t: 'error'; message: string; fatal?: boolean }
   | { t: 'pong' };
 
