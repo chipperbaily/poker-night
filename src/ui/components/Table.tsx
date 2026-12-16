@@ -334,6 +334,7 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
             {seat.name}
             {rivalry && <span className="rival-badge" title={`${rivalry.label}: ${rivalry.detail}`}>{rivalry.icon}</span>}
             {onlineTable && !seat.isHuman && <span className="bot-tag" title="A bot, played by the game">🤖 BOT</span>}
+            {onlineTable && !!meta?.owner && <span className="owner-tag" title="Room owner: picks the game and table settings">👑 OWNER</span>}
             {meta?.difficulty && <span className={`diff diff-${meta.difficulty}`}>{meta.difficulty[0].toUpperCase()}</span>}
           </div>
           <div className="seat-stack">{out ? (seat.stack === 0 ? 'Busted' : 'Sitting out') : money(seat.stack)}</div>

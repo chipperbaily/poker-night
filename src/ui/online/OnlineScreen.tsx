@@ -424,7 +424,7 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
             <li key={p.id}>
               <span className={`dot ${p.connected ? 'dot-on' : ''}`} title={p.connected ? 'Connected' : 'Not connected'} />
               {p.name}
-              {p.isHost && ' 👑'}
+              {p.isHost && <span className="owner-tag">👑 OWNER</span>}
               {p.id === room.you && <span className="muted"> (you)</span>}
               {isHost && p.id !== room.you && (
                 <button className="btn btn-small" title={`Remove ${p.name}`} onClick={() => send({ t: 'kick', playerId: p.id })}>✕</button>
@@ -467,7 +467,7 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
             Start game
           </button>
         ) : !room.started ? (
-          <span className="muted">Waiting for {host?.name ?? 'the host'} to start…</span>
+          <span className="muted">Waiting for {host?.name ?? 'the room owner'} (room owner) to start…</span>
         ) : null}
       </div>
     </div>

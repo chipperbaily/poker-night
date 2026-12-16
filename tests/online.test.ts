@@ -264,4 +264,29 @@ describe('online rooms', () => {
     expect(me.name).toBe('Robert');
     expect(h.room.data.session!.game.seats[me.seat!].name).toBe('Robert');
   });
+
+  it('hands the room to someone still here when the owner is away or leaves', async () => {
+    const h = harness(9, { opponents: 3 });
+    h.room.connect('host01');
+    const bob = (h.room.join('bob-token-1', 'Bob') as { id: string }).id;
+    h.room.connect(bob);
+    h.room.handle('host01', { t: 'start' });
+    await h.run(1500);
+    const ownerSeat = () => h.last(bob)!.view!.game.seats.findIndex((x) => x.meta?.owner);
+    expect(h.room.data.hostId).toBe('host01');
+    expect(ownerSeat()).toBeGreaterThan(0);
+    h.room.disconnect('host01');
+    await h.run(10_000);
+    h.room.handle(bob, { t: 'ping' });
+    expect(h.room.data.hostId).toBe('host01');
+    await h.run(25_000);
+    h.room.handle(bob, { t: 'ping' });
+    expect(h.room.data.hostId).toBe(bob);
+    expect(ownerSeat()).toBe(0);
+    // Ann comes back: Bob keeps it. Bob leaves: Ann is the last one, so she owns it.
+    h.room.connect('host01');
+    expect(h.room.data.hostId).toBe(bob);
+    h.room.handle(bob, { t: 'leave' });
+    expect(h.room.data.hostId).toBe('host01');
+  });
 });
