@@ -25,12 +25,18 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
   const [rules, setRules] = useState(false);
   const [share, setShare] = useState(false);
   return (
-    <div className="home">
-      {auto && (
-        <button className="btn btn-small home-back" onClick={() => onLoad('auto')} title="Back to your game">
+    <>
+    {/* The same top bar as the game screen, so ☰ sits in exactly the same spot on both. */}
+    <header className="topbar topbar-home">
+      {auto ? (
+        <button className="btn btn-small nav-toggle" onClick={() => onLoad('auto')} title="Back to your game">
           ☰<span className="hide-narrow"> Game</span>
         </button>
+      ) : (
+        <span />
       )}
+    </header>
+    <div className="home">
       <h1 className="logo">♠ Chipper's Poker Night ♥</h1>
       <p className="tagline">Texas Hold'em against bots that think for themselves.</p>
       <ProfileCard p={profile} />
@@ -106,6 +112,7 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
         </div>
       )}
     </div>
+    </>
   );
 }
 

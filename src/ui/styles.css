@@ -1096,3 +1096,10 @@ html.ios-app body { background: var(--panel); }
   html.ios-app .home { padding-top: calc(env(safe-area-inset-top) + 8px); }
   html.ios-app .home-back { top: calc(env(safe-area-inset-top) + 10px); }
 }
+
+/* ---------- ☰ stays in exactly the same top-left spot on the home and game screens */
+.topbar { min-height: 49px; box-sizing: border-box; }
+.topbar-home { background: transparent; border-bottom-color: transparent; }
+.nav-toggle { flex: none; min-width: 84px; justify-content: center; }
+@media (max-width: 900px) { .nav-toggle { min-width: 40px; } .topbar { min-height: 41px; } }
+.home, html.ios-app .home { padding-top: 16px; }

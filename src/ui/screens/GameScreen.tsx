@@ -249,7 +249,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         {online ? (
           <button className="btn btn-small" onClick={() => setDialog('invite')} title="The room: invite friends, see who's here, or leave">☰<span className="hide-narrow"> Room</span></button>
         ) : (
-          <button className="btn btn-small" onClick={onExit} title="Home screen (your game is saved; tap ☰ there to come back)">☰<span className="hide-narrow"> Home</span></button>
+          <button className="btn btn-small nav-toggle" onClick={onExit} title="Home screen (your game is saved; tap ☰ there to come back)">☰<span className="hide-narrow"> Home</span></button>
         )}
         <div className="topbar-info">{tableInfo}</div>
         <div className="topbar-btns">
