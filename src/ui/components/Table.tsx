@@ -119,7 +119,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
       boardSeen.current = hand.board.length;
       if (first || k === 0) return;
       const holders = [...felt.querySelectorAll('.seat .seat-cards')].filter((e) => e.children.length);
-      holders.forEach((el, i) => [...el.children].forEach((c, j) => fly(c, (j * holders.length + i) * 55)));
+      holders.forEach((el, i) => [...el.querySelectorAll('.card')].forEach((c, j) => fly(c, (j * holders.length + i) * 55)));
       return;
     }
     if (hand.board.length > boardSeen.current && k > 0) {
@@ -310,18 +310,34 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
       )}
       <div className={`seat-cards ${manyCards ? 'seat-cards-many' : ''} ${open ? 'seat-cards-open' : ''}`}>
         {!out && !folded && seat.holeCards.length > 0
-          ? seat.holeCards.map((c, j) => (
-              <CardView
-                key={j}
-                card={c}
-                faceDown={!showCards && !seat.faceUp?.[j]}
-                size={index === HUMAN_SEAT || (open && seat.holeCards.length <= 4) ? 'md' : 'sm'}
-                highlight={winner && inBest(c)}
-                raised={winner && inBest(c)}
-                dim={!!best && !inBest(c)}
-                private={index === HUMAN_SEAT && seat.faceUp !== undefined && !seat.faceUp[j]}
-              />
-            ))
+          ? (() => {
+              const card = (c: Card, j: number) => (
+                <CardView
+                  key={j}
+                  card={c}
+                  faceDown={!showCards && !seat.faceUp?.[j]}
+                  size={index === HUMAN_SEAT || (open && seat.holeCards.length <= 4) ? 'md' : 'sm'}
+                  highlight={winner && inBest(c)}
+                  raised={winner && inBest(c)}
+                  dim={!!best && !inBest(c)}
+                  private={index === HUMAN_SEAT && seat.faceUp !== undefined && !seat.faceUp[j]}
+                />
+              );
+              // Stud: other players' face-up cards sit side by side, never overlapped; their
+              // hidden cards stack up tight beside them.
+              if (seat.faceUp && index !== HUMAN_SEAT) {
+                const idx = seat.holeCards.map((_, j) => j);
+                const down = idx.filter((j) => !seat.faceUp![j]);
+                const up = idx.filter((j) => seat.faceUp![j]);
+                return (
+                  <>
+                    <span className="seat-down">{down.map((j) => card(seat.holeCards[j], j))}</span>
+                    <span className="seat-up">{up.map((j) => card(seat.holeCards[j], j))}</span>
+                  </>
+                );
+              }
+              return seat.holeCards.map(card);
+            })()
           : null}
       </div>
       <div className="seat-plate">

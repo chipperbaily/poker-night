@@ -1189,3 +1189,10 @@ html.ios-top-fix .update-pill { top: 52px; }
 .next-pick { color: var(--gold); }
 .help-pop ol { margin: 4px 0; padding-left: 20px; }
 .help-pop li { margin: 3px 0; }
+
+/* Stud: an opponent's up-cards side by side (never overlapped); hidden cards stacked tight */
+.seat-down, .seat-up { display: flex; align-items: flex-end; }
+.seat-up { gap: 2px; }
+.seat-cards .seat-up .card + .card { margin-left: 0; }
+.seat-cards .seat-down .card + .card { margin-left: calc(var(--card-w) * -0.62); }
+.seat-cards .seat-up:not(:empty) { margin-left: 4px; }
