@@ -58,22 +58,24 @@ export function youify(text: string): string {
     .replace(/\bbut You\b/g, 'but you');
 }
 
-/** Short badge shown on a seat for its latest action this street. */
-export function actionBadge(events: GameEvent[], seat: number): string | null {
+/** Short badge shown on a seat for its latest action this street, with the event index (changes on every new action). */
+export function actionBadge(events: GameEvent[], seat: number): { text: string; kind: string; at: number } | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.kind === 'street') return null;
     if (e.kind === 'action' && e.seat === seat) {
-      if (e.allIn) return 'All-in';
+      if (e.allIn) return { text: `All-in ${money(e.toTotal)}`, kind: 'allin', at: i };
       switch (e.action) {
-        case 'fold': return 'Fold';
-        case 'check': return 'Check';
-        case 'call': return 'Call';
-        case 'bet': return `Bet ${money(e.toTotal)}`;
-        case 'raise': return `Raise ${money(e.toTotal)}`;
+        case 'fold': return { text: 'Fold', kind: 'fold', at: i };
+        case 'check': return { text: 'Check', kind: 'check', at: i };
+        case 'call': return { text: `Call ${money(e.amount)}`, kind: 'call', at: i };
+        case 'bet': return { text: `Bet ${money(e.toTotal)}`, kind: 'bet', at: i };
+        case 'raise': return { text: `Raise to ${money(e.toTotal)}`, kind: 'raise', at: i };
       }
     }
-    if (e.kind === 'blind' && e.seat === seat && e.blind !== 'ante') return e.blind === 'small' ? 'SB' : 'BB';
+    if (e.kind === 'blind' && e.seat === seat && e.blind !== 'ante') {
+      return { text: e.blind === 'small' ? 'Small blind' : 'Big blind', kind: 'blind', at: i };
+    }
   }
   return null;
 }

@@ -3,6 +3,7 @@ import { BotMeta, getPersonality } from '../../bots';
 import { GameSession, HUMAN_SEAT, visibleSeats } from '../../session';
 import { actionBadge, money, streetLabel, youify } from '../describe';
 import { CardView, EmptyCardSlot } from './CardView';
+import { BetStack, ChipStack, FlightLayer, Pos, POT_POS, PotCounter, useTableEffects } from './Chips';
 
 interface Props {
   session: GameSession;
@@ -27,7 +28,19 @@ export function Table({ session, thinking }: Props) {
   const winningCards: Card[] = mainWinner !== undefined ? shown.get(mainWinner)?.hand.cards ?? [] : [];
   const isWinningCard = (c: Card) => winningCards.some((w) => sameCard(w, c));
   const pot = game.seats.reduce((a, p) => a + p.totalBet, 0);
-  const potBeforeStreet = game.seats.reduce((a, p) => a + p.totalBet - p.betThisStreet, 0);
+
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 900;
+  const posOf = new Map<number, Pos>(seats.map((i, k) => [i, seatPosition(k, seats.length)]));
+  const seatPos = (i: number): Pos => posOf.get(i) ?? POT_POS;
+  const betPos = (i: number): Pos => {
+    const p = seatPos(i);
+    // On narrow screens bets sit closer to the player so they don't cover the board.
+    // Your own bet goes beside your cards rather than on top of them.
+    if (i === HUMAN_SEAT) return { left: narrow ? 29 : 40, top: p.top - 12 };
+    const k = narrow ? 0.72 : 0.55;
+    return { left: 50 + (p.left - 50) * k, top: 50 + (p.top - 50) * k };
+  };
+  const fx = useTableEffects(hand, game.seats, seatPos, betPos);
 
   return (
     <div className="table-wrap">
@@ -43,21 +56,16 @@ export function Table({ session, thinking }: Props) {
               ),
             )}
           </div>
-          <div className="pot">
-            {hand?.phase === 'betting' ? (
-              <>
-                Pot <strong>{money(pot)}</strong>
-                {potBeforeStreet !== pot && <span className="pot-sub"> (in the middle {money(potBeforeStreet)})</span>}
-              </>
-            ) : result ? (
-              <strong>{youify(result.summary[0])}</strong>
-            ) : null}
-          </div>
         </div>
+        {(hand?.phase === 'betting' || fx.potShown > 0 || result) && (
+          <div className="pot" style={{ left: `${POT_POS.left}%`, top: `${POT_POS.top}%` }}>
+            {fx.potShown > 0 && <ChipStack amount={fx.potShown} max={5} columns={3} />}
+            {hand?.phase === 'betting' ? <PotCounter total={pot} /> : result ? <strong>{youify(result.summary[0])}</strong> : null}
+          </div>
+        )}
 
-        {seats.map((i, k) => {
-          const pos = seatPosition(k, seats.length);
-          const betPos = { left: 50 + (pos.left - 50) * 0.55, top: 50 + (pos.top - 50) * 0.55 };
+        {seats.map((i) => {
+          const pos = seatPos(i);
           const seat = game.seats[i];
           return (
             <div key={seat.id + i}>
@@ -72,20 +80,17 @@ export function Table({ session, thinking }: Props) {
                 handLabel={shown.get(i)?.hand.description}
                 isWinningCard={result?.reason === 'showdown' ? isWinningCard : undefined}
               />
-              {seat.betThisStreet > 0 && hand?.phase === 'betting' && (
-                <div className="bet-chip" style={{ left: `${betPos.left}%`, top: `${betPos.top}%` }}>
-                  <span className="chip-icon" />
-                  {money(seat.betThisStreet)}
-                </div>
-              )}
+              <BetStack amount={hand?.phase === 'betting' ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
               {hand && hand.dealerSeat === i && (
-                <div className="dealer-btn" style={{ left: `${50 + (pos.left - 50) * 0.72 + 7}%`, top: `${50 + (pos.top - 50) * 0.72}%` }}>
+                <div className="dealer-btn" style={{ left: `${pos.left + (pos.left >= 50 ? -13 : 13)}%`, top: `${pos.top + 4}%` }}>
                   D
                 </div>
               )}
             </div>
           );
         })}
+
+        <FlightLayer flights={fx.flights} onDone={fx.onFlightDone} />
       </div>
     </div>
   );
@@ -146,7 +151,10 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
         {thinking && <span className="badge badge-thinking">thinking<span className="dots" /></span>}
         {!thinking && toAct && index === HUMAN_SEAT && <span className="badge badge-turn">Your turn</span>}
         {!thinking && !toAct && badge && !handLabel && (
-          <span className={`badge badge-${badge.split(' ')[0].toLowerCase().replace('-', '')}`}>{badge}</span>
+          // Keyed on the action, so every new action pops in as a speech bubble, then settles as a badge.
+          <span key={`${hand?.number}-${badge.at}`} className={`badge action-pop badge-${badge.kind}`}>
+            {badge.text}
+          </span>
         )}
         {handLabel && <span className={`badge ${winner ? 'badge-win' : 'badge-hand'}`}>{handLabel}</span>}
         {net !== 0 && <span className={`badge ${net > 0 ? 'badge-win' : 'badge-loss'}`}>{net > 0 ? '+' : '−'}{money(Math.abs(net))}</span>}
