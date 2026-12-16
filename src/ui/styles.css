@@ -111,7 +111,8 @@ input { font: inherit; }
 .card-md { --card-w: 44px; font-size: 1em; }
 .card-lg { --card-w: 54px; font-size: 1.2em; }
 .card-rank { font-size: 1.15em; }
-.card-suit { font-size: 1.25em; }
+.card-suit { font-size: 1.25em; display: flex; }
+.suit-icon { width: 1.05em; height: 1.05em; display: block; }
 .card-red { color: #c62828; }
 .card-black { color: #111; }
 /* Four-color deck (default): clubs green and diamonds blue so no two suits share a color. */

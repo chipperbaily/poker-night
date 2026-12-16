@@ -1,4 +1,5 @@
-import { Card, rankChar, SUIT_SYMBOLS } from '../../engine';
+import { Card, rankChar } from '../../engine';
+import { SuitIcon } from './SuitIcon';
 
 interface Props {
   card?: Card | null;
@@ -16,7 +17,7 @@ export function CardView({ card, faceDown, size = 'md', highlight, dim }: Props)
   return (
     <div className={`${cls} ${red ? 'card-red' : 'card-black'} suit-${card.suit}`} aria-label={`${rank}${card.suit}`}>
       <span className="card-rank">{rank}</span>
-      <span className="card-suit">{SUIT_SYMBOLS[card.suit]}</span>
+      <span className="card-suit"><SuitIcon suit={card.suit} /></span>
     </div>
   );
 }
