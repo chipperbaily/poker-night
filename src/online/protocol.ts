@@ -47,6 +47,10 @@ export type ClientMsg =
   | { t: 'rename'; name: string }
   /** Pause or resume the table; only allowed while you're the only person in the room. */
   | { t: 'pause'; on: boolean }
+  /** A quick reaction shown over your seat for a few seconds. */
+  | { t: 'emote'; emote: string }
+  /** Owner, between hands: start a fresh game now, or go back to the lobby to change it. */
+  | { t: 'rematch'; lobby?: boolean }
   | { t: 'ping' }
   // Host only:
   | { t: 'start' }
@@ -61,6 +65,18 @@ export interface RoomPlayerInfo {
   isHost: boolean;
   /** Seat from your point of view (you are 0), or null while waiting for a seat. */
   seat: number | null;
+}
+
+/** Quick reactions people can send at the table. */
+export const EMOTES = ['👍', '😂', '😮', '😬', '🔥', '👏', '🤔', '😴', 'GG', 'Nice hand!', 'Unlucky!', 'Hurry up!'] as const;
+
+/** How the people in a room have done, game by game, since the room opened. */
+export interface Standing {
+  name: string;
+  games: number;
+  wins: number;
+  /** Chips won or lost over all games, counting rebuys. */
+  net: number;
 }
 
 export interface RoomInfo {
@@ -82,6 +98,13 @@ export interface RoomInfo {
   paused: boolean;
   /** You may pause: you're the only person here. */
   canPause: boolean;
+  /** The game has ended (one player left, or every person is out): time for a rematch. */
+  gameOver: boolean;
+  /** Games finished in this room, and how everyone did. */
+  gamesPlayed: number;
+  standings: Standing[];
+  /** Recent emotes, by seat (your point of view). */
+  emotes: { seat: number; emote: string; msAgo: number }[];
 }
 
 export type ServerMsg =
@@ -123,6 +146,10 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return typeof o.text === 'string' && o.text.trim() ? { t: 'chat', text: o.text.trim().slice(0, MAX_CHAT) } : null;
     case 'rename':
       return typeof o.name === 'string' && o.name.trim() ? { t: 'rename', name: cleanName(o.name) } : null;
+    case 'emote':
+      return typeof o.emote === 'string' && (EMOTES as readonly string[]).includes(o.emote) ? { t: 'emote', emote: o.emote } : null;
+    case 'rematch':
+      return { t: 'rematch', ...(o.lobby === true ? { lobby: true } : {}) };
     case 'pause':
       return typeof o.on === 'boolean' ? { t: 'pause', on: o.on } : null;
     case 'pick-game':

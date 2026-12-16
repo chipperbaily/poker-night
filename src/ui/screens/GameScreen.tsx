@@ -29,6 +29,7 @@ import { HandInsight } from '../components/HandInsight';
 import { CoachBox } from '../components/CoachBox';
 import { SidePanel } from '../components/SidePanel';
 import type { RoomInfo } from '../../online/protocol';
+import { EmoteButton, Standings, useEmotes } from '../online/extras';
 import { useEscape } from '../components/useEscape';
 
 interface Props {
@@ -62,6 +63,9 @@ export interface OnlineProps {
   invite: React.ReactNode;
   /** Pause or resume (only while you're the only person in the room). */
   onPause: (on: boolean) => void;
+  onEmote: (emote: string) => void;
+  /** Owner, between hands: a fresh game now, or back to the lobby. */
+  onRematch: (lobby: boolean) => void;
 }
 
 /** How long an all-in or big bet can still be undone. */
@@ -75,6 +79,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const g = online ? online.controller : useGame(initial, store, chat, profile, onProfile, tableReplay !== null);
   const isHost = !!online && online.room.you === online.room.hostId;
   const { session, legal, humanTurn } = g;
+  const emotes = useEmotes(online?.room, online?.receivedAt ?? 0);
+  const handInProgressNow = !!session.game.hand && session.game.hand.phase !== 'complete';
   const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'game-rules' | 'games' | 'share' | 'invite'>(null);
   const [toast, setToast] = useState<string | null>(null);
   // Hide the right-hand column (log, history, chat) to give the table more room.
@@ -317,7 +323,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : !tableReplay && g.humanDrawTurn && drawSuggest ? <div id="draw-coach-slot" /> : null}
             cornerLeft={insightEl}
             seatActions={!tableReplay && humanTurn && legal && !pending ? seatActionButtons({ legal, stack: me.stack, onAct: act, coach: advice, coachOn }) : null}
+            emotes={tableReplay ? undefined : emotes}
           />
+          {online && !tableReplay && online.room.players.length > 1 && <EmoteButton onEmote={online.onEmote} />}
           <div className="dock">
           <div className="controls">
             {tableReplay && replayed ? (
@@ -330,7 +338,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 onExit={() => setTableReplay(null)}
               />
             ) : session.status !== 'playing' ? (
-              <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} online={!!online} />
+              <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} online={online} />
             ) : g.humanDrawTurn ? (
               <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} suggest={drawSuggest} />
             ) : humanTurn && legal && pending ? (
@@ -445,6 +453,17 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           <div className="small muted">
             {online.rtt !== null && <>Connection: {online.rtt} ms{online.rtt > 1500 ? ' (slow: try Wi-Fi)' : ''} · </>}At the table: {online.room.players.map((p) => `${p.name}${p.isHost ? ' 👑 (owner)' : ''}${p.connected ? '' : ' (away)'}`).join(', ')}
           </div>
+          <Standings standings={online.room.standings} games={online.room.gamesPlayed} />
+          {isHost && (
+            <div className="field">
+              <span>New game {handInProgressNow ? <span className="muted">(after this hand)</span> : null}</span>
+              <div className="settings-row">
+                <button className="btn btn-call" disabled={handInProgressNow} onClick={() => { online.onRematch(false); setDialog(null); }}>🔁 Start a fresh game</button>
+                <button className="btn" disabled={handInProgressNow} onClick={() => { online.onRematch(true); setDialog(null); }}>Back to the lobby</button>
+              </div>
+              <small className="muted">Everyone starts again with fresh chips. This game counts toward tonight's standings.</small>
+            </div>
+          )}
           <div className="setup-btns">
             <button className="btn btn-fold" onClick={online.onLeave}>🚪 Leave room</button>
             <span className="small muted">A bot takes your seat and chips.</span>
@@ -503,7 +522,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   );
 }
 
-function EndPanel({ session, onRebuy, onNewGame, onExit, online }: { session: GameSession; onRebuy: () => void; onNewGame: () => void; onExit: () => void; online?: boolean }) {
+function EndPanel({ session, onRebuy, onNewGame, onExit, online }: { session: GameSession; onRebuy: () => void; onNewGame: () => void; onExit: () => void; online?: OnlineProps }) {
+  const owner = online?.room.players.find((p) => p.isHost);
+  const isOwner = !!online && online.room.you === online.room.hostId;
   const msg =
     session.status === 'won'
       ? online ? `🏆 You won! Everyone else is out after ${session.game.handsPlayed} hands.` : `🏆 You won! You beat every bot in ${session.game.handsPlayed} hands.`
@@ -514,6 +535,8 @@ function EndPanel({ session, onRebuy, onNewGame, onExit, online }: { session: Ga
     <div className="end-panel">
       <div className="result-head">{msg}</div>
       {session.game.hand?.result && <div className="result-summary">{session.game.hand.result.summary.join(' · ')}</div>}
+      {online?.room.gameOver && !isOwner && <div className="result-why">Waiting for {owner?.name ?? 'the room owner'} (room owner) to start a rematch…</div>}
+      {online && online.room.gameOver && <Standings standings={online.room.standings} games={online.room.gamesPlayed} />}
       {session.status === 'busted' && !online && <div className="result-why">Going broke cost you {BUST_PENALTY} rating points. Pick your spots!</div>}
       <div className="action-buttons">
         {session.status === 'busted' && (
@@ -522,7 +545,15 @@ function EndPanel({ session, onRebuy, onNewGame, onExit, online }: { session: Ga
           </button>
         )}
         {online ? (
-          <button className="btn btn-fold" onClick={onExit}>Leave room</button>
+          <>
+            {online.room.gameOver && isOwner && (
+              <>
+                <button className="btn btn-raise" onClick={() => online.onRematch(false)}>🔁 Rematch</button>
+                <button className="btn" onClick={() => online.onRematch(true)}>Change game</button>
+              </>
+            )}
+            <button className="btn btn-fold" onClick={onExit}>Leave room</button>
+          </>
         ) : (
           <>
             <button className="btn btn-call" onClick={onNewGame}>New game</button>

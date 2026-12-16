@@ -11,7 +11,7 @@ import { emptyModel, getBotAction, getBotDraw } from '../bots';
 import {
   act, addChat, advanceHand, BOT_SPEEDS, DEFAULT_SETTINGS, drawCards, GameSession, GameSettings, gameLabel, handInProgress, makeBot, nextHand, queueNextGame, tableSession,
 } from '../session';
-import { cleanName, ClientMsg, DEFAULT_TURN_SECONDS, LIVE_SETTINGS, MAX_SEATS, RoomInfo, RoomSummary, ServerMsg, TURN_CHOICES } from './protocol';
+import { cleanName, ClientMsg, Standing, DEFAULT_TURN_SECONDS, LIVE_SETTINGS, MAX_SEATS, RoomInfo, RoomSummary, ServerMsg, TURN_CHOICES } from './protocol';
 import { seatMapper, seatView } from './view';
 
 export interface RoomPlayer {
@@ -42,6 +42,11 @@ export interface RoomData {
   /** Tokens of players the host removed; they can't come back. */
   banned: string[];
   session: GameSession | null;
+  /** How everyone has done in the games finished here (older rooms may not have these). */
+  standings?: Standing[];
+  gamesPlayed?: number;
+  /** The current game has been added to the standings. */
+  tallied?: boolean;
 }
 
 export interface RoomDeps {
@@ -60,6 +65,8 @@ export const AWAY_MS = 6000;
 export const OWNER_AWAY_MS = 30_000;
 /** Pause between hands, unless everyone presses Next sooner. */
 export const NEXT_HAND_MS = 7000;
+/** How long an emote shows over a seat. */
+export const EMOTE_MS = 3500;
 const FIRST_HAND_MS = 1200;
 const MIN_BOT_MS = 350;
 /** Online history is kept shorter than at home. */
@@ -127,6 +134,8 @@ export class Room {
   private sentHistory = new Map<string, string>();
   /** Paused by the only person in the room. Ends as soon as someone else joins. */
   private paused = false;
+  /** Each player's latest emote. */
+  private emotes = new Map<string, { emote: string; at: number }>();
   /** When the owner's connection dropped. */
   private ownerAwaySince: number | null = null;
 
@@ -273,6 +282,15 @@ export class Room {
           }
           return this.changed(true);
         }
+        case 'emote': {
+          const last = this.emotes.get(id);
+          if (!s || p.seat === null || (last && this.deps.now() - last.at < 800)) return;
+          this.emotes.set(id, { emote: msg.emote, at: this.deps.now() });
+          return this.changed(false);
+        }
+        case 'rematch':
+          if (!isHost || !s || handInProgress(s)) return;
+          return this.rematch(!!msg.lobby);
         case 'pause':
           if (!s || (msg.on && !this.solo) || msg.on === this.paused) return;
           this.paused = msg.on;
@@ -373,6 +391,62 @@ export class Room {
     this.changed(true);
   }
 
+  // ------------------------------------------------------------ games and standings
+
+  /** The game is over: one player has all the chips, or every person is out. */
+  private gameOver(s: GameSession): boolean {
+    if (handInProgress(s)) return false;
+    const alive = s.game.seats.filter((x) => x.stack > 0).length;
+    if (alive <= 1) return true;
+    const people = this.data.players.filter((p) => p.seat !== null && !p.leaving);
+    return people.length > 0 && people.every((p) => s.game.seats[p.seat!].stack === 0 && !p.rebuyNext && (s.settings.mode === 'tournament' || s.settings.bustPolicy === 'leave'));
+  }
+
+  /** Adds the current game to the standings (once). The winner is the person with the most chips, if they're up. */
+  private tally() {
+    const s = this.data.session;
+    if (!s || this.data.tallied) return;
+    const people = this.data.players.filter((p) => p.seat !== null);
+    if (!people.length || s.game.handsPlayed === 0) return;
+    this.data.tallied = true;
+    this.data.gamesPlayed = (this.data.gamesPlayed ?? 0) + 1;
+    const table = (this.data.standings ??= []);
+    const result = people.map((p) => ({ p, stack: s.game.seats[p.seat!].stack, net: s.game.seats[p.seat!].stack - p.buyIns }));
+    const best = Math.max(...s.game.seats.map((x) => x.stack));
+    const top = result.filter((r) => r.stack === best && r.net > 0);
+    for (const r of result) {
+      let row = table.find((x) => x.name === r.p.name);
+      if (!row) table.push((row = { name: r.p.name, games: 0, wins: 0, net: 0 }));
+      row.games += 1;
+      row.net += r.net;
+      if (top.length === 1 && top[0] === r) row.wins += 1;
+    }
+    table.sort((a, b) => b.wins - a.wins || b.net - a.net);
+    const w = top.length === 1 ? top[0].p.name : null;
+    this.chat(w ? `Game over: ${w} wins game ${this.data.gamesPlayed}!` : `Game over (game ${this.data.gamesPlayed}).`);
+  }
+
+  /** Owner: a fresh game with everyone here (and anyone waiting), or back to the lobby first. */
+  private rematch(lobby: boolean) {
+    this.tally();
+    this.data.players = this.data.players.filter((p) => !p.leaving);
+    for (const p of this.data.players) {
+      p.seat = null;
+      p.buyIns = 0;
+      p.rebuys = 0;
+      p.rebuyNext = false;
+      p.timeouts = 0;
+    }
+    this.ready.clear();
+    this.emotes.clear();
+    this.paused = false;
+    this.sentHistory.clear();
+    this.data.session = null;
+    this.data.tallied = false;
+    if (lobby) return this.changed(true);
+    this.start();
+  }
+
   // ------------------------------------------------------------ the table
 
   private start() {
@@ -469,6 +543,7 @@ export class Room {
       s.history = s.history.slice(-ROOM_HISTORY).map((r) => (r.start ? { ...r, start: undefined } : r));
     }
     this.data.session = s;
+    if (this.gameOver(s)) this.tally();
     this.changed(true);
   }
 
@@ -586,6 +661,13 @@ export class Room {
       nextHandIn: this.nextDealAt === null ? null : Math.max(0, this.nextDealAt - now),
       paused: this.paused,
       canPause: !!s && this.solo,
+      gameOver: !!s && this.gameOver(s),
+      gamesPlayed: this.data.gamesPlayed ?? 0,
+      standings: this.data.standings ?? [],
+      emotes: this.data.players.flatMap((x) => {
+        const e = this.emotes.get(x.id);
+        return e && x.seat !== null && now - e.at < EMOTE_MS ? [{ seat: f(x.seat), emote: e.emote, msAgo: now - e.at }] : [];
+      }),
     };
     if (!s || me === null) return { t: 'state', room, view: null };
     const view = seatView(s, me, p.buyIns, p.rebuys);

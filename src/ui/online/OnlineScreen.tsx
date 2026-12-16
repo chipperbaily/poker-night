@@ -13,6 +13,7 @@ import { SaveStore } from '../../storage/saves';
 import { QrCode } from '../components/ShareDialog';
 import { NewGameScreen } from '../screens/NewGameScreen';
 import { GameScreen, GameController, OnlineProps } from '../screens/GameScreen';
+import { Standings } from './extras';
 import { ConnStatus, createRoom, findRoom, forgetRoom, getOnlineName, hasTokenFor, roomLink, roomServer, RoomConnection, setOnlineName, setUrlRoom } from './connection';
 
 interface Props {
@@ -251,7 +252,7 @@ function OnlineTable({
   room, view, status, rtt, receivedAt, send, onLeave, notice, ...props
 }: Omit<Props, 'code' | 'initialSettings' | 'onExit'> & { room: RoomInfo; view: GameSession; status: ConnStatus; rtt: number | null; receivedAt: number; send: (m: Parameters<RoomConnection['send']>[0]) => void; onLeave: () => void; notice: string | null }) {
   const controller = useOnlineController(room, view, send);
-  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} myName={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />, onPause: (on) => send({ t: 'pause', on }) };
+  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} myName={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />, onPause: (on) => send({ t: 'pause', on }), onEmote: (emote) => send({ t: 'emote', emote }), onRematch: (lobby) => send({ t: 'rematch', lobby }) };
   return (
     <GameScreen
       initial={view}
@@ -439,8 +440,19 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
         <div>{describeSettings(s)}</div>
         <small className="muted">Time to act: {room.turnSeconds ? `${room.turnSeconds} seconds` : 'no limit'}{s.wild && s.wild !== 'none' ? ' · wild cards on' : ''}</small>
       </div>
+      <Standings standings={room.standings} games={room.gamesPlayed} />
       {isHost && !room.started && (
         <div className="field">
+          <span>Game type</span>
+          <div className="choice">
+            <button className={s.mode === 'cash' ? 'on' : ''} onClick={() => send({ t: 'settings', patch: { mode: 'cash' } })}>Cash game</button>
+            <button className={s.mode === 'tournament' ? 'on' : ''} onClick={() => send({ t: 'settings', patch: { mode: 'tournament' } })}>Sit &amp; Go</button>
+          </div>
+          <small className="muted">
+            {s.mode === 'tournament'
+              ? 'Sit & Go: everyone starts with the same chips, blinds go up, no rebuys. Last one with chips wins. Friends who arrive late join the next game.'
+              : 'Cash game: blinds stay the same, rebuy when you run out, come and go any time.'}
+          </small>
           <span>Seats</span>
           <div className="choice">
             {[1, 2, 3, 4, 5, 6].map((n) => (
