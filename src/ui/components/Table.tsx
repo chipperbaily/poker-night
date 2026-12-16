@@ -18,6 +18,8 @@ interface Props {
   revealAll?: boolean;
   /** What you've learned about each regular's tells. */
   tellNotes?: TellNotes;
+  /** Shown in the table's bottom-right corner (coach mode). */
+  corner?: React.ReactNode;
 }
 
 type TellNotes = Record<string, Record<string, { strong: number; weak: number }>>;
@@ -25,9 +27,8 @@ type TellNotes = Record<string, Record<string, { strong: number; weak: number }>
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 /** Chat bubbles live in the empty corners around the oval, on the speaker's side, so they never cover cards. */
 function cornerFor(p: Pos): Corner {
-  const top = p.top < 55;
-  if (p.left < 50) return top ? 'tl' : 'bl';
-  return top ? 'tr' : 'br';
+  // Top-left holds the street banner and bottom-right the coach, so chat uses the other two.
+  return p.left < 50 ? 'bl' : 'tr';
 }
 
 /** Position seats around an oval, human at the bottom centre. */
@@ -36,7 +37,7 @@ function seatPosition(index: number, count: number) {
   return { left: 50 + 45 * Math.cos(angle), top: 50 + 41 * Math.sin(angle) };
 }
 
-export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false, tellNotes }: Props) {
+export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false, tellNotes, corner }: Props) {
   const { game } = session;
   const hand = game.hand;
   const seats = visibleSeats(session);
@@ -120,8 +121,9 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
 
         <FlightLayer flights={fx.flights} onDone={fx.onFlightDone} />
 
-        {hand && !result && hand.streetIndex > 0 && <StreetSplash key={`${hand.number}-${hand.street}`} session={session} center={!hasBoard} />}
       </div>
+      {hand && !result && hand.streetIndex > 0 && <StreetSplash key={`${hand.number}-${hand.street}`} session={session} center={!hasBoard} />}
+      {corner && <div className="table-corner-br">{corner}</div>}
       <ChatCorners session={session} posOf={posOf} />
     </div>
   );

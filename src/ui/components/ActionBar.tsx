@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { LegalActions, PlayerAction } from '../../engine';
 import { money } from '../describe';
 import type { CoachAdvice } from '../../bots';
-import { CoachBox } from './CoachBox';
 
 interface Props {
   legal: LegalActions;
@@ -56,7 +55,6 @@ export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach,
 
   return (
     <div className="action-bar">
-      {coachOn && <CoachBox advice={coach ?? null} />}
       <div className="action-info">
         {legal.canCall ? (
           <>

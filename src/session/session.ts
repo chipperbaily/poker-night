@@ -24,6 +24,8 @@ export interface HandRecord {
   blinds: string;
   /** The coach's look at each of your decisions (hands played since reviews were added). */
   decisions?: DecisionReview[];
+  /** The table right after the deal, so the hand can be replayed on the table (recent hands only). */
+  start?: GameState;
 }
 
 /** A tell a bot showed while betting. `truth` stays hidden from the UI until cards are shown. */
@@ -57,6 +59,8 @@ export interface GameSession {
   pendingDecisions?: DecisionReview[];
   /** Tells shown in the current hand. */
   tells?: TellEvent[];
+  /** The current hand right after the deal (copied into its HandRecord). */
+  handStart?: GameState;
   chat: ChatLine[];
   status: SessionStatus;
   rebuys: number;
@@ -68,6 +72,7 @@ export interface GameSession {
 }
 
 const MAX_HISTORY = 100;
+const REPLAY_KEEP = 20;
 const MAX_CHAT = 200;
 
 /**
@@ -149,6 +154,7 @@ export function nextHand(prev: GameSession): GameSession {
   }
   s.tableRngState = rng.state;
   s.game = startHand(game);
+  s.handStart = s.game;
   s.pendingDecisions = [];
   s.tells = [];
   s.updatedAt = Date.now();
@@ -243,9 +249,11 @@ function finishHand(prev: GameSession): GameSession {
     explanations: r.pots.flatMap((p) => p.explanation),
     blinds: `$${s.game.config.smallBlind}/$${s.game.config.bigBlind}`,
     decisions: s.pendingDecisions ?? [],
+    start: s.handStart?.hand?.number === h.number ? s.handStart : undefined,
   };
   s.pendingDecisions = [];
-  s.history = [...s.history, record].slice(-MAX_HISTORY);
+  // Keep replay snapshots for the last few hands only, so saves stay small.
+  s.history = [...s.history, record].slice(-MAX_HISTORY).map((r, i, all) => (i < all.length - REPLAY_KEEP && r.start ? { ...r, start: undefined } : r));
 
   const human = s.game.seats[HUMAN_SEAT];
   const botsLeft = s.game.seats.filter((p, i) => i !== HUMAN_SEAT && p.stack > 0).length;

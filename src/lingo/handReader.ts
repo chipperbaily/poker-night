@@ -52,7 +52,8 @@ export function readPreflop(hole: Card[]): HandReading {
     marginal: 'Marginal: careful facing raises',
     weak: 'Weak: usually a fold',
   }[tier];
-  return { made, draws: [`${advice} (top ${Math.max(1, Math.round((1 - pct) * 100))}% of hands)`], outs: 0, hitChance: null, tier };
+  const rank = pct >= 0.5 ? `top ${Math.max(1, Math.round((1 - pct) * 100))}%` : `bottom ${Math.max(1, Math.round(pct * 100))}%`;
+  return { made, draws: [`${advice} (${rank} of hands)`], outs: 0, hitChance: null, tier };
 }
 
 function straightHighFromMask(mask: number): number {

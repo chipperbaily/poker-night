@@ -3,11 +3,12 @@ import { canStartHand, cardToInt, getLegalActions, getPlayerView, getVariant } f
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
 import { ReplayDialog } from '../components/ReplayDialog';
+import { ReplayBar } from '../components/ReplayBar';
 import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
 import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption, THEMES } from '../look';
 import { DrawBar } from '../components/DrawBar';
 import { getCoachOn, getPeekAlways, setCoachOn, setPeekAlways } from '../prefs';
-import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, PlayerProfile, ratingTitle, sessionNet } from '../../session';
+import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { ChatConfig, ChatMode, ChatService, checkLocalChat, LocalChatStatus } from '../../chat/chat';
 import { applyDeckStyle, DeckStyle, getDeckStyle } from '../prefs';
@@ -19,6 +20,7 @@ import { Table } from '../components/Table';
 import { ActionBar } from '../components/ActionBar';
 import { ResultPanel } from '../components/ResultPanel';
 import { HandInsight } from '../components/HandInsight';
+import { CoachBox } from '../components/CoachBox';
 import { SidePanel } from '../components/SidePanel';
 
 interface Props {
@@ -34,7 +36,9 @@ interface Props {
 }
 
 export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig, onChatChange, profile, onProfile }: Props) {
-  const g = useGame(initial, store, chat, profile, onProfile);
+  // Replaying a finished hand on the table: the steps and where you are.
+  const [tableReplay, setTableReplay] = useState<{ number: number; steps: ReplayStep[]; k: number } | null>(null);
+  const g = useGame(initial, store, chat, profile, onProfile, tableReplay !== null);
   const { session, legal, humanTurn } = g;
   const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules'>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -46,6 +50,17 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     return () => clearTimeout(t);
   }, [g.newAchievements]); // eslint-disable-line react-hooks/exhaustive-deps
   const replayRecord = replay === null ? null : session.history.find((r) => r.number === replay) ?? null;
+  const replayed = tableReplay ? session.history.find((r) => r.number === tableReplay.number) ?? null : null;
+  /** Replay on the table when the hand can be rebuilt and no hand is being played; otherwise in a window. */
+  const openReplay = (n: number) => {
+    const rec = session.history.find((r) => r.number === n);
+    const cur = session.game.hand;
+    const steps = rec && (!cur || cur.phase === 'complete') ? replaySteps(rec) : null;
+    if (steps) {
+      const first = steps.findIndex((st) => rec!.decisions?.some((d) => d.eventIndex === st.eventIndex));
+      setTableReplay({ number: n, steps, k: Math.max(0, first) });
+    } else setReplay(n);
+  };
   const hand = session.game.hand;
   const me = session.game.seats[HUMAN_SEAT];
   const handOver = !hand || hand.phase === 'complete';
@@ -157,16 +172,27 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
 
       <main className="game-main">
         <div className="table-area">
-          <Table session={session} thinking={g.thinking} peekSeat={peekSeat} rivals={profile.rivals} tellNotes={profile.tellNotes} />
-          <HandInsight
-            hole={me.holeCards}
-            board={hand?.board ?? []}
-            variantId={session.game.config.variantId}
-            idle={insightIdle}
-            drawPhase={session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
+          {tableReplay && <div className="replay-flag">🎬 Replay · hand #{tableReplay.number}</div>}
+          <Table
+            session={tableReplay ? { ...session, game: tableReplay.steps[tableReplay.k].state, chat: [], tells: [] } : session}
+            thinking={tableReplay ? null : g.thinking}
+            peekSeat={tableReplay ? null : peekSeat}
+            rivals={profile.rivals}
+            tellNotes={profile.tellNotes}
+            corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : null}
           />
+          <div className="dock">
           <div className="controls">
-            {session.status !== 'playing' ? (
+            {tableReplay && replayed ? (
+              <ReplayBar
+                record={replayed}
+                steps={tableReplay.steps}
+                k={tableReplay.k}
+                setK={(k) => setTableReplay((t) => (t ? { ...t, k } : t))}
+                seats={session.game.seats}
+                onExit={() => setTableReplay(null)}
+              />
+            ) : session.status !== 'playing' ? (
               <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} />
             ) : g.humanDrawTurn ? (
               <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} suggest={drawSuggest} />
@@ -180,7 +206,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 canDeal={canDeal}
                 autoDeal={session.settings.autoDeal}
                 ratingDelta={g.ratingDelta}
-                onReview={session.history.some((r) => r.number === hand.number && r.decisions?.length) ? () => setReplay(hand.number) : undefined}
+                decisions={session.history.find((r) => r.number === hand.number)?.decisions}
+                onReview={session.history.some((r) => r.number === hand.number) ? () => openReplay(hand.number) : undefined}
                 onPeek={uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
               />
             ) : (
@@ -196,8 +223,16 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               </div>
             )}
           </div>
+          <HandInsight
+            hole={tableReplay ? tableReplay.steps[tableReplay.k].state.seats[HUMAN_SEAT].holeCards : me.holeCards}
+            board={tableReplay ? tableReplay.steps[tableReplay.k].state.hand?.board ?? [] : hand?.board ?? []}
+            variantId={session.game.config.variantId}
+            idle={tableReplay ? undefined : insightIdle}
+            drawPhase={session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
+          />
+          </div>
         </div>
-        <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} onReplay={setReplay} />
+        <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} onReplay={openReplay} />
       </main>
 
       {g.newAchievements.length > 0 && (

@@ -17,6 +17,8 @@ export function useGame(
   chat: ChatService,
   profile: PlayerProfile,
   onProfile: (p: PlayerProfile) => void,
+  /** While true (e.g. replaying a hand on the table) the next hand isn't dealt automatically. */
+  paused = false,
 ) {
   const [ratingDelta, setRatingDelta] = useState<number | null>(null);
   /** Achievements earned by the hand that just ended (shown as a toast). */
@@ -109,10 +111,10 @@ export function useGame(
   }, [session, store, chat]);
 
   useEffect(() => {
-    if (!session.settings.autoDeal || handInProgress(session) || session.status !== 'playing' || !session.game.hand) return;
+    if (paused || !session.settings.autoDeal || handInProgress(session) || session.status !== 'playing' || !session.game.hand) return;
     const t = setTimeout(() => setSession((cur) => nextHand(cur)), 3500);
     return () => clearTimeout(t);
-  }, [session]);
+  }, [session, paused]);
 
   // Save before the tab closes, so mid-hand progress isn't lost.
   useEffect(() => {

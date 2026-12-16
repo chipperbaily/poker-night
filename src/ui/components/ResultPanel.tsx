@@ -1,3 +1,4 @@
+import type { DecisionReview } from '../../bots';
 import { useState } from 'react';
 import { GameState, HandResult } from '../../engine';
 import { describeShowdown, MARGIN_LABEL } from '../../lingo';
@@ -16,12 +17,14 @@ interface Props {
   onPeek?: () => void;
   /** Opens the replay of this hand, with coach tips. */
   onReview?: () => void;
+  /** The coach's notes on your decisions this hand. */
+  decisions?: DecisionReview[];
 }
 
 /** Shows who won, with what, and why: each shown hand and how it compared. */
 const COMPARE_KEY = 'holdem.showCompare';
 
-export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek, onReview }: Props) {
+export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek, onReview, decisions = [] }: Props) {
   const [compare, setCompare] = useState(() => localStorage.getItem(COMPARE_KEY) === '1');
   const toggleCompare = () => {
     localStorage.setItem(COMPARE_KEY, compare ? '0' : '1');
@@ -107,15 +110,29 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
           </tbody>
         </table>
       )}
+      {(decisions.length > 0 || onReview) && (
+        <div className="result-review">
+          {decisions.length > 0 && (
+            <span className="result-review-marks" title={decisions.map((d) => d.tip).join('\n')}>
+              Coach:{' '}
+              {(['good', 'ok', 'mistake'] as const).map((v) => {
+                const n = decisions.filter((d) => d.verdict === v).length;
+                return n ? <span key={v} className={`v-${v}`}>{{ good: '✓', ok: '≈', mistake: '✗' }[v]}{n} </span> : null;
+              })}
+            </span>
+          )}
+          {decisions.find((d) => d.verdict === 'mistake') && <span className="result-review-tip">{decisions.find((d) => d.verdict === 'mistake')!.tip}</span>}
+          {onReview && (
+            <button className="btn btn-small" onClick={onReview}>
+              🎬 Replay on table
+            </button>
+          )}
+        </div>
+      )}
       <div className="result-actions">
         {ranked.length > 0 && (
           <button className="btn btn-small" onClick={toggleCompare}>
             {compare ? 'Hide hands ▴' : 'Compare hands ▾'}
-          </button>
-        )}
-        {onReview && (
-          <button className="btn btn-small" onClick={onReview}>
-            🎬 Review
           </button>
         )}
         {onPeek && (

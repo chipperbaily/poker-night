@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { act, advanceHand, createSession, DEFAULT_SETTINGS, emptyProfile, GameSession, HUMAN_SEAT, nextHand, rebuyHuman, recordHand, rivalryLabel } from '../src/session';
+import { act, advanceHand, createSession, DEFAULT_SETTINGS, emptyProfile, GameSession, HUMAN_SEAT, nextHand, rebuyHuman, recordHand, replaySteps, rivalryLabel } from '../src/session';
 import { BotMeta, getBotAction, getCharacter } from '../src/bots';
 import { LocalSaveStore } from '../src/storage/saves';
 import { getLegalActions, Rng } from '../src/engine';
@@ -131,5 +131,17 @@ describe('session', () => {
     expect(rivalryLabel({ hands: 5, showdowns: 3, beatThem: 0, net: -100 })).toBeNull();
     expect(rivalryLabel({ hands: 40, showdowns: 8, beatThem: 1, net: -900 })!.label).toBe('Nemesis');
     expect(rivalryLabel({ hands: 40, showdowns: 8, beatThem: 4, net: 10 })!.label).toBe('Rival');
+  });
+  it('rebuilds each hand step by step for the table replay', async () => {
+    let s = createSession({ ...DEFAULT_SETTINGS, opponents: 4 }, 12);
+    for (let n = 0; n < 6 && s.status === 'playing'; n++) s = await playHand(s);
+    expect(s.history.length).toBeGreaterThan(0);
+    for (const h of s.history) {
+      const steps = replaySteps(h)!;
+      expect(steps).not.toBeNull();
+      const last = steps[steps.length - 1].state;
+      expect(last.hand!.events).toEqual(h.events);
+      expect(last.hand!.phase).toBe('complete');
+    }
   });
 });
