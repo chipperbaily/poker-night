@@ -44,7 +44,9 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
     <div className="modal-bg" onClick={onClose}>
       <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h3>Rules & hand rankings</h3>
+          <h3>
+            Rules & hand rankings <span className="build-label">v {typeof __BUILD__ === 'string' ? __BUILD__ : 'dev'}</span>
+          </h3>
           {onTour && (
             <button className="btn btn-small btn-tour" onClick={onTour}>
               🧭 Quick tour

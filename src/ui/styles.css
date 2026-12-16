@@ -1064,6 +1064,9 @@ html[data-anim="0"] .grace-timer { animation-duration: 2500ms !important; }
 .side-panel { padding-bottom: env(safe-area-inset-bottom); }
 .modal-bg { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 /* iOS 26 home-screen app with the zero-safe-area bug: keep the top bar below the system's blurred strip */
-html.ios-top-fix .topbar { padding-top: 34px; }
-html.ios-top-fix .home { padding-top: 40px; }
-html.ios-top-fix .home-back { top: 40px; }
+/* Installed on iPhone / iPad (iOS 26): a solid strip at the very top that the system blur can sit on, with the bar below it. */
+html.ios-app .topbar { padding-top: calc(env(safe-area-inset-top) + 46px); }
+html.ios-app .home { padding-top: calc(env(safe-area-inset-top) + 52px); }
+html.ios-app .home-back { top: calc(env(safe-area-inset-top) + 50px); }
+html.ios-app body { background: var(--panel); }
+.build-label { font-size: 0.55em; font-weight: 500; color: var(--muted); margin-left: 8px; white-space: nowrap; }
