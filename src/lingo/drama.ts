@@ -36,7 +36,7 @@ export function describeShowdown(game: GameState): Drama | null {
   if (r.reason === 'uncontested') {
     return {
       headline: `${name(pot.winners[0])} takes it`,
-      subline: 'Everyone else folded. No cards shown.',
+      subline: 'Everyone else folded.',
       margin: null,
       closeness: null,
       tag: 'uncontested',

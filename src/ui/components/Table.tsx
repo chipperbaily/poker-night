@@ -203,7 +203,8 @@ function peekDescription(session: GameSession, seat: number): string {
   const h = g.hand!;
   const r = readHand(g.seats[seat].holeCards, h.board, g.config.variantId);
   const lastStreetBet = [...h.events].reverse().find((e) => e.kind === 'action' && (e.action === 'bet' || e.action === 'raise'));
-  const bluff = lastStreetBet?.kind === 'action' && lastStreetBet.seat === seat && (r.tier === 'weak' || r.tier === 'marginal');
+  // A bluff = they made the last bet after the flop holding a weak hand.
+  const bluff = lastStreetBet?.kind === 'action' && lastStreetBet.street !== 'preflop' && lastStreetBet.seat === seat && r.tier === 'weak';
   const made = r.made.replace(/ \(.*\)$/, '');
   return bluff ? `Bluff! ${made}` : made;
 }
