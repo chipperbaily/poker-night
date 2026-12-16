@@ -1152,3 +1152,12 @@ html[data-anim='none'] .turn-glow { animation: none; }
 .wait-online { display: inline-block; color: var(--text); font-size: 1.08em; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; }
 .wait-away { border-color: #e0a030; }
 .wait-lost { border-color: #e04848; background: rgba(224, 72, 72, 0.18); }
+
+/* ---------- Draw: on big screens the coach sits in the lower-right corner like on betting turns */
+@media (min-width: 901px) { .draw-bar .coach-draw-inline { display: none; } }
+@media (orientation: landscape) and (max-height: 500px) { .draw-bar .coach-draw-inline { display: flex; } }
+#draw-coach-slot .coach-draw { margin: 0; flex-wrap: wrap; }
+
+/* ---------- Real table: wild cards look like ordinary cards */
+html.real-table .card-wild-tag { display: none; }
+html.real-table .card-wild { background: #fff; }

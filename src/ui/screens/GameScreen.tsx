@@ -313,7 +313,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             peekSeat={tableReplay ? null : peekSeat}
             rivals={profile.rivals}
             tellNotes={profile.tellNotes}
-            corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : null}
+            corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : !tableReplay && g.humanDrawTurn && drawSuggest ? <div id="draw-coach-slot" /> : null}
             cornerLeft={insightEl}
             seatActions={!tableReplay && humanTurn && legal && !pending ? seatActionButtons({ legal, stack: me.stack, onAct: act, coach: advice, coachOn }) : null}
           />
