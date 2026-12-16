@@ -674,3 +674,20 @@ html.back-royal .card-back { background: repeating-linear-gradient(45deg, #6b4f1
 .setup-list dt { font-weight: 800; }
 .setup-list dd { margin: 0; }
 @media (max-width: 520px) { .hide-narrow { display: none; } }
+
+/* ---------- Showdown spotlight */
+.spot-title { font-size: 0.95em; color: #fff; background: rgba(0, 0, 0, 0.35); padding: 4px 12px; border-radius: 999px; white-space: nowrap; }
+.spot-title strong { color: var(--gold); }
+.board-spot { align-items: flex-end; padding-top: 16px; }
+.spot-hole { display: flex; gap: 4px; align-items: flex-end; }
+.spot-hole-split { padding-right: 10px; margin-right: 4px; border-right: 2px solid rgba(255, 255, 255, 0.25); }
+.card.card-raised { transform: translateY(-14px); transition: transform 0.35s ease; }
+.seat-cards-open { gap: 2px; }
+.seat-cards-open.seat-cards-many .card + .card { margin-left: -3px; }
+@media (max-width: 900px) {
+  .spot-title { font-size: 0.78em; padding: 3px 8px; white-space: normal; text-align: center; max-width: 92vw; }
+  .card.card-raised { transform: translateY(-9px); }
+  .board-spot { padding-top: 10px; }
+  .spot-hole { gap: 2px; }
+  .spot-hole-split { padding-right: 5px; margin-right: 2px; }
+}

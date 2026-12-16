@@ -52,6 +52,10 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
   const mainWinner = result?.pots[0]?.winners[0];
   const winningCards: Card[] = mainWinner !== undefined ? shown.get(mainWinner)?.hand.cards ?? [] : [];
   const isWinningCard = (c: Card) => winningCards.some((w) => sameCard(w, c));
+  const showdown = result?.reason === 'showdown';
+  // Showdown spotlight: the winner's own cards in the middle of the table, the winning five lifted up.
+  const spotHand = showdown && mainWinner !== undefined ? shown.get(mainWinner) : undefined;
+  const spot = spotHand ? { seat: mainWinner!, description: spotHand.hand.description, cards: game.seats[mainWinner!].holeCards } : null;
   const pot = game.seats.reduce((a, p) => a + p.totalBet, 0);
 
   const narrow = typeof window !== 'undefined' && window.innerWidth < 900;
@@ -78,17 +82,30 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
     <div className="table-wrap">
       <div className="felt">
         <div className="table-center">
-          <div className="street-label">{hand ? (hand.phase === 'complete' ? 'Hand over' : streetLabel(hand.street)) : 'Ready'}</div>
-          {hasBoard && <div className="board">
-            {Array.from({ length: 5 }, (_, i) =>
+          {spot ? (
+            <div className="spot-title">
+              🏆 {game.seats[spot.seat].name}: <strong>{spot.description}</strong>
+            </div>
+          ) : (
+            <div className="street-label">{hand ? (hand.phase === 'complete' ? 'Hand over' : streetLabel(hand.street)) : 'Ready'}</div>
+          )}
+          {(hasBoard || spot) && <div className={`board ${spot ? 'board-spot' : ''}`}>
+            {spot && (
+              <div className={`spot-hole ${hasBoard ? 'spot-hole-split' : ''}`}>
+                {spot.cards.map((c, j) => (
+                  <CardView key={j} card={c} size={hasBoard ? (narrow && spot.cards.length > 2 ? 'sm' : 'md') : 'lg'} highlight={isWinningCard(c)} raised={isWinningCard(c)} dim={!isWinningCard(c)} />
+                ))}
+              </div>
+            )}
+            {hasBoard && Array.from({ length: 5 }, (_, i) =>
               hand?.board[i] ? (
-                <CardView key={i} card={hand.board[i]} size="lg" highlight={result?.reason === 'showdown' && isWinningCard(hand.board[i])} dim={!!result && result.reason === 'showdown' && !isWinningCard(hand.board[i])} />
+                <CardView key={i} card={hand.board[i]} size="lg" highlight={showdown && isWinningCard(hand.board[i])} raised={!!spot && isWinningCard(hand.board[i])} dim={showdown && !isWinningCard(hand.board[i])} />
               ) : (
                 <EmptyCardSlot key={i} size="lg" />
               ),
             )}
           </div>}
-          {!hasBoard && hand && <div className="no-board">{variant.name}: no shared cards</div>}
+          {!hasBoard && hand && !spot && <div className="no-board">{variant.name}: no shared cards</div>}
         </div>
         {((hand && hand.phase !== 'complete') || fx.potShown > 0 || result) && (
           <div className="pot" style={{ left: `${POT_POS.left}%`, top: `${POT_POS.top}%` }}>
@@ -112,6 +129,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
                 winner={winners.has(i)}
                 handLabel={shown.get(i)?.hand.description ?? (i === peek ? peekLabel ?? undefined : undefined)}
                 manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}
+                open={showdown && shown.has(i) && i !== HUMAN_SEAT}
                 isWinningCard={result?.reason === 'showdown' ? isWinningCard : undefined}
                 rivals={rivals}
                 tellNotes={tellNotes}
@@ -148,6 +166,8 @@ interface SeatProps {
   isWinningCard?: (c: Card) => boolean;
   /** Omaha and other games with more than two hole cards: fan them out. */
   manyCards?: boolean;
+  /** Showdown: spread shown cards out so they're easy to read. */
+  open?: boolean;
   rivals?: Record<string, RivalRecord>;
   tellNotes?: TellNotes;
 }
@@ -161,7 +181,7 @@ export function botLook(meta: BotMeta | undefined): { avatar: string; title: str
   return { avatar: c.avatar, title: `${c.name} "${c.nickname}" (${pers.name}: ${pers.style}). ${c.bio}` };
 }
 
-function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard, manyCards, rivals, tellNotes }: SeatProps) {
+function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard, manyCards, open, rivals, tellNotes }: SeatProps) {
   const hand = session.game.hand;
   const meta = seat.meta as BotMeta | undefined;
   const look = botLook(meta);
@@ -189,14 +209,14 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
 
   return (
     <div className={cls} style={style}>
-      <div className={`seat-cards ${manyCards ? 'seat-cards-many' : ''}`}>
+      <div className={`seat-cards ${manyCards ? 'seat-cards-many' : ''} ${open ? 'seat-cards-open' : ''}`}>
         {!out && !folded && seat.holeCards.length > 0
           ? seat.holeCards.map((c, j) => (
               <CardView
                 key={j}
                 card={c}
                 faceDown={!showCards && !seat.faceUp?.[j]}
-                size={index === HUMAN_SEAT ? 'md' : 'sm'}
+                size={index === HUMAN_SEAT || (open && !manyCards) ? 'md' : 'sm'}
                 highlight={isWinningCard?.(c)}
                 private={index === HUMAN_SEAT && seat.faceUp !== undefined && !seat.faceUp[j]}
               />
