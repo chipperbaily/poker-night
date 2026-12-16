@@ -6,6 +6,7 @@ const best = (hole: Parameters<typeof bestHand>[0], board: Parameters<typeof bes
 /** Pineapple: Hold'em with three hole cards; throw one away before the flop. */
 export const pineapple: PokerVariant = {
   id: 'pineapple',
+  fun: true,
   name: 'Pineapple',
   summary: "Hold'em with three hole cards: throw one away before the flop, then play on with two.",
   blurb: "3 cards each; throw one away before the flop, then it's Hold'em.",
@@ -38,6 +39,7 @@ export const pineapple: PokerVariant = {
 /** Crazy Pineapple: three hole cards; throw one away after the flop betting. */
 export const crazyPineapple: PokerVariant = {
   id: 'crazy-pineapple',
+  fun: true,
   name: 'Crazy Pineapple',
   summary: 'Three hole cards through the flop; throw one away before the turn.',
   blurb: '3 cards each; see the flop, then throw one away before the turn.',

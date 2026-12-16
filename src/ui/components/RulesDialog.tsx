@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { getVariant, listBettingStructures, listVariants, parseCard, TableConfig, WILD_OPTIONS } from '../../engine';
+import { getVariant, groupVariants, listBettingStructures, listVariants, parseCard, PokerVariant, TableConfig, WILD_OPTIONS } from '../../engine';
 import { GameGuide } from './GameGuide';
 import { CardView } from './CardView';
 import { LOW_TABLES, LowRankingTable, Ranking, RANKING_FOR } from './LowRanking';
 import { useEscape } from './useEscape';
+import { FunFold } from './FunFold';
 
 /** Hand rankings with tie-breakers, how each game is played, betting styles and table lingo. */
 const RANKINGS: { name: string; cards: string; what: string; ties: string }[] = [
@@ -44,6 +45,11 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
   const [tab, setTab] = useState<Tab>(start === 'game' && !variantId ? 'rankings' : start);
   // Games tab: one sub-tab per game (opens on the one being played) plus wild cards.
   const [sub, setSub] = useState<string>(variantId ?? listVariants()[0].id);
+  const gameTab = (v: PokerVariant) => (
+    <button key={v.id} role="tab" aria-selected={sub === v.id} className={`${v.fun ? 'fun' : ''} ${sub === v.id ? 'on' : ''}`} onClick={() => setSub(v.id)}>
+      {v.name}
+    </button>
+  );
   // Hand rankings: high hands, or the low rankings that go with the game being played.
   const [ranking, setRanking] = useState<Ranking>((variantId && RANKING_FOR[variantId]) || 'high');
   useEscape(onClose);
@@ -124,15 +130,16 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
           {tab === 'games' && (
             <>
               <div className="choice sub-tabs" role="tablist" aria-label="Games">
-                {listVariants().map((v) => (
-                  <button key={v.id} role="tab" aria-selected={sub === v.id} className={sub === v.id ? 'on' : ''} onClick={() => setSub(v.id)}>
-                    {v.name}
-                  </button>
-                ))}
+                {groupVariants().classic.map(gameTab)}
                 <button role="tab" aria-selected={sub === 'wild'} className={sub === 'wild' ? 'on' : ''} onClick={() => setSub('wild')}>
                   Wild cards
                 </button>
               </div>
+              <FunFold count={groupVariants().fun.length} startOpen={sub !== 'wild' && getVariant(sub).fun}>
+                <div className="choice sub-tabs" role="tablist" aria-label="Fun variations">
+                  {groupVariants().fun.map(gameTab)}
+                </div>
+              </FunFold>
               {sub === 'wild' ? (
                 WILD_OPTIONS.filter((w) => w.id !== 'none').map((w) => (
                   <div key={w.id} className="rules-game">
@@ -150,7 +157,8 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
                   return (
                     <div className={`rules-game ${v.id === variantId ? 'current' : ''}`}>
                       <h4>
-                        {v.name} {v.id === variantId && <span className="muted">(this table)</span>}
+                        {v.fun && <span aria-hidden>🎉 </span>}
+                        {v.name} {v.fun && <span className="fun-tag">Fun variation</span>} {v.id === variantId && <span className="muted">(this table)</span>}
                       </h4>
                       <p className="muted">{v.summary}</p>
                       <ol>

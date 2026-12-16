@@ -143,11 +143,11 @@ function anteFor(variantId: string, bigBlind: number): number {
   return getVariant(variantId).forcedBets === 'bring-in' ? Math.max(1, Math.round(bigBlind / 10)) : 0;
 }
 
-/** The games used by rotation and dealer's choice. */
+/** The games used by rotation and dealer's choice. Unless you pick, that is the classic games (fun variations are opt-in). */
 export function mixGames(settings: GameSettings): string[] {
   const all = listVariants().map((v) => v.id);
   const picked = (settings.mixGames ?? []).filter((id) => all.includes(id));
-  return picked.length ? picked : all;
+  return picked.length ? picked : listVariants().filter((v) => !v.fun).map((v) => v.id);
 }
 
 /** The betting a game is played with at this table: your pick for your starting game, the usual one otherwise. */

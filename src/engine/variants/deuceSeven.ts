@@ -4,6 +4,7 @@ import { PokerVariant } from './types';
 /** 2-7 Triple Draw: deuce-to-seven lowball with three draws. */
 export const deuceSeven: PokerVariant = {
   id: 'deuce-seven',
+  fun: true,
   name: '2-7 Triple Draw',
   summary: 'Five cards each and three draws; the LOWEST hand wins, and straights, flushes and aces count against you.',
   blurb: '5 cards, three draws. Lowest wins; straights and flushes are bad.',

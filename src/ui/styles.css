@@ -1261,3 +1261,14 @@ html.back-shark .card-back { background: repeating-linear-gradient(135deg, #0d55
 html.back-legend .card-back { background: repeating-linear-gradient(45deg, #101010 0 4px, #c9a227 4px 6px); border-color: #f2d36b; }
 .table-tile .table-level { color: var(--muted); }
 .table-tile .table-stretch { color: var(--gold); }
+/* Fun variations: the newer home games, in violet (plus the 🎉 mark, so it never relies on color alone). */
+:root { --fun: #b48cff; }
+.fun-fold { margin-top: 8px; border: 1px dashed var(--fun); border-radius: 10px; padding: 4px 8px 8px; }
+.fun-fold-head { background: none; border: none; color: var(--fun); font: inherit; font-weight: 700; cursor: pointer; padding: 4px 0; text-align: left; width: 100%; }
+.fun-fold-head .muted { font-weight: 400; }
+.fun-fold-body { margin-top: 4px; }
+.game-pick.fun, .choice button.fun { border-color: rgba(180, 140, 255, 0.55); background: rgba(180, 140, 255, 0.08); }
+.game-pick.fun.on, .choice button.fun.on { background: rgba(180, 140, 255, 0.28); border-color: var(--fun); }
+.game-pick.fun strong { color: #d9c4ff; }
+.mix-list.fun-mix { margin-top: 4px; }
+.fun-tag { font-size: 0.7em; color: var(--fun); border: 1px solid var(--fun); border-radius: 10px; padding: 1px 7px; vertical-align: middle; font-weight: 600; }

@@ -40,6 +40,12 @@ export function getVariant(id: string): PokerVariant {
   if (!v) throw new Error(`Unknown variant: ${id}`);
   return v;
 }
+/** Every game, in the order it was registered. */
 export function listVariants(): PokerVariant[] {
   return [...registry.values()];
+}
+/** The games split into the classic casino games and the "fun variations". */
+export function groupVariants(): { classic: PokerVariant[]; fun: PokerVariant[] } {
+  const all = listVariants();
+  return { classic: all.filter((v) => !v.fun), fun: all.filter((v) => v.fun) };
 }

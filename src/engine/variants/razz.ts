@@ -6,6 +6,7 @@ const SUIT_ORDER: Record<string, number> = { c: 0, d: 1, h: 2, s: 3 };
 /** Razz: Seven Card Stud where the lowest hand wins (ace-to-five: aces low, straights and flushes don't count). */
 export const razz: PokerVariant = {
   id: 'razz',
+  fun: true,
   name: 'Razz',
   summary: 'Seven Card Stud played for LOW: the lowest five cards win. Aces are low; straights and flushes don\'t count.',
   blurb: '7 cards each, some face up. The LOWEST hand wins.',

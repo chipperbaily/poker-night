@@ -4,6 +4,7 @@ import { PokerVariant } from './types';
 /** Badugi: four cards, three draws; the best hand has four different suits and four different low ranks. */
 export const badugi: PokerVariant = {
   id: 'badugi',
+  fun: true,
   name: 'Badugi',
   summary: 'Four cards and three draws. Aim for four LOW cards of four different suits (a "badugi").',
   blurb: '4 cards, three draws. Four low cards of four different suits win.',

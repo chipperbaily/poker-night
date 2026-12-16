@@ -4,6 +4,7 @@ import { PokerVariant } from './types';
 /** Pass the Trash (Anaconda style): seven cards, pass 3-2-1 to the left, keep five and roll them over one by one. */
 export const passTheTrash: PokerVariant = {
   id: 'pass-trash',
+  fun: true,
   name: 'Pass the Trash',
   summary: 'Seven cards each; pass three, then two, then one to your left; keep your best five and turn them over one at a time.',
   blurb: '7 cards, pass 3-2-1 to the left, keep 5, roll them up one by one.',

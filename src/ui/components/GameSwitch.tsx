@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { WildPicker } from './WildPicker';
 import { LowRankingTable, RANKING_FOR } from './LowRanking';
-import { getVariant, listVariants, WildId } from '../../engine';
+import { getVariant, groupVariants, listVariants, PokerVariant, WildId } from '../../engine';
+import { FunFold } from './FunFold';
 import { bettingFor, GameSession, GameSettings, GameSwitch, handInProgress, mixGames, nextDealerSeat } from '../../session';
 import { useEscape } from './useEscape';
 
@@ -28,11 +29,20 @@ export function NextGameRow({ session, onPick, onMore }: { session: GameSession;
     <div className={`next-game-row ${mode === 'dealer' ? 'your-deal' : ''} ${mode === 'fixed' && !session.nextGame ? 'next-game-optional' : ''}`}>
       <span>{mode === 'dealer' ? 'Your deal! Pick the game:' : 'Next hand:'}</span>
       <select value={current} onChange={(e) => onPick(e.target.value)} aria-label="Game for the next hand">
-        {listVariants().map((v) => (
-          <option key={v.id} value={v.id}>
-            {v.name}
-          </option>
-        ))}
+        <optgroup label="Classic games">
+          {groupVariants().classic.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </optgroup>
+        <optgroup label="🎉 Fun variations">
+          {groupVariants().fun.map((v) => (
+            <option key={v.id} value={v.id}>
+              {v.name}
+            </option>
+          ))}
+        </optgroup>
       </select>
       <button className="btn btn-small" onClick={onMore} title="Game switching options">
         ⋯
@@ -114,6 +124,20 @@ export function GameSwitchDialog({
     onClose();
   };
   useEscape(onClose);
+  const groups = groupVariants();
+  const pick = (v: PokerVariant) => (
+    <button key={v.id} type="button" className={`game-pick ${v.fun ? 'fun' : ''} ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)}>
+      <strong>{v.name}</strong>
+      <small className="game-blurb">{(GAME_BLURB[v.id] ?? v.blurb) ?? v.summary}</small>
+      <small className="muted">{bettingFor(settings, v.id).replace('-', ' ')}</small>
+    </button>
+  );
+  const mixBox = (v: PokerVariant) => (
+    <label key={v.id} className="field-check">
+      <input type="checkbox" checked={mix.includes(v.id)} onChange={() => toggleMix(v.id)} />
+      <span>{v.name}</span>
+    </label>
+  );
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -134,15 +158,10 @@ export function GameSwitchDialog({
               {help === 'games' ? 'Less' : 'More about this'}
             </button>
           </span>
-          <div className="game-grid">
-            {listVariants().map((v) => (
-              <button key={v.id} type="button" className={`game-pick ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)}>
-                <strong>{v.name}</strong>
-                <small className="game-blurb">{(GAME_BLURB[v.id] ?? v.blurb) ?? v.summary}</small>
-                <small className="muted">{bettingFor(settings, v.id).replace('-', ' ')}</small>
-              </button>
-            ))}
-          </div>
+          <div className="game-grid">{groups.classic.map(pick)}</div>
+          <FunFold count={groups.fun.length} startOpen={getVariant(next).fun}>
+            <div className="game-grid">{groups.fun.map(pick)}</div>
+          </FunFold>
           {help === 'games' && (
             <div className="help-pop" ref={showHelp}>
               <p className="muted">{getVariant(next).summary}</p>
@@ -183,14 +202,10 @@ export function GameSwitchDialog({
         {mode !== 'fixed' && (
           <div className="field">
             <span>Games in the mix</span>
-            <div className="mix-list">
-              {listVariants().map((v) => (
-                <label key={v.id} className="field-check">
-                  <input type="checkbox" checked={mix.includes(v.id)} onChange={() => toggleMix(v.id)} />
-                  <span>{v.name}</span>
-                </label>
-              ))}
-            </div>
+            <div className="mix-list">{groups.classic.map(mixBox)}</div>
+            <FunFold count={groups.fun.length} startOpen={groups.fun.some((v) => mix.includes(v.id))}>
+              <div className="mix-list fun-mix">{groups.fun.map(mixBox)}</div>
+            </FunFold>
           </div>
         )}
         <WildPicker

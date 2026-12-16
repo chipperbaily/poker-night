@@ -64,6 +64,8 @@ export interface PokerVariant {
   handRule?: string;
   /** One short line for the Switch games list. */
   blurb?: string;
+  /** A "fun variation": a newer home-game twist, listed apart from the classic casino games. */
+  fun?: boolean;
   /** The game in the words table talk should use (streets, no flop in stud games, and so on). */
   talk?: string;
   /** Long-term strategy tips for the coach's notebook. */
