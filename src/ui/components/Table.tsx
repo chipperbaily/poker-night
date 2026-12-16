@@ -79,7 +79,7 @@ export function Table({ session, thinking }: Props) {
                 </div>
               )}
               {hand && hand.dealerSeat === i && (
-                <div className="dealer-btn" style={{ left: `${50 + (pos.left - 50) * 0.75 + 4}%`, top: `${50 + (pos.top - 50) * 0.75}%` }}>
+                <div className="dealer-btn" style={{ left: `${50 + (pos.left - 50) * 0.72 + 7}%`, top: `${50 + (pos.top - 50) * 0.72}%` }}>
                   D
                 </div>
               )}

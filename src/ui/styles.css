@@ -155,7 +155,7 @@ input { font: inherit; }
 
 .bet-chip { position: absolute; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.55); border-radius: 14px; padding: 2px 10px 2px 4px; font-size: 0.85em; font-weight: 700; display: flex; align-items: center; gap: 5px; z-index: 1; }
 .chip-icon { width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle, #fff 30%, var(--red) 32%); border: 2px dashed #fff; }
-.dealer-btn { position: absolute; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%; background: #fff; color: #111; font-weight: 800; font-size: 0.8em; display: grid; place-items: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); z-index: 1; }
+.dealer-btn { position: absolute; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%; background: #fff; color: #111; font-weight: 800; font-size: 0.8em; display: grid; place-items: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); z-index: 3; }
 
 /* ---------- action bar */
 .action-bar, .result-panel, .end-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 700px; }
