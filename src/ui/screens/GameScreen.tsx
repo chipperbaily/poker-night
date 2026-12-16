@@ -37,8 +37,6 @@ interface Props {
   chat: ChatService;
   onExit: () => void;
   onNewGame: () => void;
-  /** Open the stats screen (rating, achievements, and Reset at the bottom). */
-  onStats?: () => void;
   chatConfig: ChatConfig;
   onChatChange: (c: ChatConfig) => void;
   profile: PlayerProfile;
@@ -69,7 +67,7 @@ export interface OnlineProps {
 /** How long an all-in or big bet can still be undone. */
 const GRACE_MS = 2500;
 
-export function GameScreen({ initial, store, chat, onExit, onNewGame, onStats, chatConfig, onChatChange, profile, onProfile, online }: Props) {
+export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig, onChatChange, profile, onProfile, online }: Props) {
   // Replaying a finished hand on the table: the steps and where you are.
   const [tableReplay, setTableReplay] = useState<{ number: number; steps: ReplayStep[]; k: number } | null>(null);
   // A screen is either online or local for its whole life, so the hooks called here never change order.
@@ -494,7 +492,6 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, onStats, c
           onRealTable={toggleReal}
           onGames={() => setDialog('games')}
           onSave={() => setDialog('save')}
-          onStats={onStats}
           online={online ? { isHost, owner: online.room.players.find((p) => p.isHost)?.name ?? 'the room owner' } : undefined}
         />
       )}
@@ -562,11 +559,9 @@ function SettingsDialog({
   realTable,
   onRealTable,
   onGames,
-  onStats,
   onSave,
 }: {
   onGames: () => void;
-  onStats?: () => void;
   onSave: () => void;
   realTable: boolean;
   onRealTable: (on: boolean) => void;
@@ -619,17 +614,6 @@ function SettingsDialog({
               🔀 Switch games…
             </button>
           </div>
-        </div>
-      )}
-      {onStats && !online && (
-        <div className="field">
-          <span>Your record</span>
-          <div className="settings-row">
-            <button type="button" className="btn btn-call" onClick={onStats}>
-              📊 Stats & reset…
-            </button>
-          </div>
-          <small className="muted">Rating, achievements and rivalries. Reset is at the bottom of that page.</small>
         </div>
       )}
       {(!online || online.isHost) && (

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react';
+import { useEscape } from './useEscape';
 
 /** A short first-visit tour: a spotlight on each part of the screen with one line about it. */
 const STEPS: { sel?: string; title: string; text: string }[] = [
@@ -12,6 +13,7 @@ const STEPS: { sel?: string; title: string; text: string }[] = [
 
 export function Tour({ onDone }: { onDone: () => void }) {
   const [i, setI] = useState(0);
+  useEscape(onDone);
   const [box, setBox] = useState<DOMRect | null>(null);
   const step = STEPS[i];
   useLayoutEffect(() => {

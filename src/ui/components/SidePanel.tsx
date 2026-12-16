@@ -1,3 +1,4 @@
+import { useEscape } from './useEscape';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { GameSession, HUMAN_SEAT } from '../../session';
 import { describeEvent, money, youify } from '../describe';
@@ -16,6 +17,8 @@ export function SidePanel({ session, chatEnabled, onSendChat, onReplay }: Props)
   const [tab, setTab] = useState<Tab>('log');
   // On phones the panel starts folded away; tapping a tab opens it, tapping the open tab closes it.
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900);
+  // On a phone the open panel covers the table: Escape folds it back down.
+  useEscape(() => setCollapsed(true), !collapsed && window.innerWidth < 900);
   const pick = (t: Tab) => {
     if (t === tab) setCollapsed((c) => !c);
     else {

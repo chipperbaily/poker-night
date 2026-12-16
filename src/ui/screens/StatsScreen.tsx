@@ -1,3 +1,4 @@
+import { useEscape } from '../components/useEscape';
 import { useState } from 'react';
 import { CATEGORY_NAMES, HandCategory, listVariants } from '../../engine';
 import { ACHIEVEMENTS, bestSession, PlayerProfile, ratingTitle, rivalryLabel } from '../../session';
@@ -69,6 +70,8 @@ function StyleCard({ p }: { p: PlayerProfile }) {
 
 export function StatsScreen({ profile: p, onBack, chat, onReset }: { profile: PlayerProfile; onBack: () => void; chat?: ChatService; onReset?: () => void }) {
   const [confirmReset, setConfirmReset] = useState(false);
+  useEscape(onBack);
+  useEscape(() => setConfirmReset(false), confirmReset);
   const next = TITLE_STEPS.find((t) => t > p.rating);
   const grades = p.coachGrades;
   const graded = grades.good + grades.ok + grades.mistake;

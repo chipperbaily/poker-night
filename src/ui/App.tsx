@@ -146,7 +146,6 @@ export function App() {
         chat={chat}
         onExit={() => go({ name: 'home' })}
         onNewGame={() => go({ name: 'setup' })}
-        onStats={() => go({ name: 'stats' })}
         chatConfig={chatConfig}
         onChatChange={changeChat}
         profile={profile}
