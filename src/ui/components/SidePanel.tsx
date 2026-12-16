@@ -23,13 +23,36 @@ export function SidePanel({ session, chatEnabled, onSendChat, onReplay }: Props)
       setCollapsed(false);
     }
   };
+  // Phones: tap anywhere else, or swipe the tab bar down, to fold the panel away again.
+  const asideRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (collapsed) return;
+    const away = (e: PointerEvent) => {
+      if (window.innerWidth >= 900) return;
+      if (asideRef.current && !asideRef.current.contains(e.target as Node)) setCollapsed(true);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [collapsed]);
+  const swipeY = useRef<number | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => { swipeY.current = e.touches[0].clientY; };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (swipeY.current === null) return;
+    const dy = e.changedTouches[0].clientY - swipeY.current;
+    swipeY.current = null;
+    if (dy > 40) setCollapsed(true);
+    else if (dy < -40) setCollapsed(false);
+  };
   return (
-    <aside className={`side-panel ${collapsed ? 'collapsed' : ''}`}>
-      <div className="tabs">
+    <aside ref={asideRef} className={`side-panel ${collapsed ? 'collapsed' : ''}`}>
+      <div className="tabs" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <button className={tab === 'log' ? 'on' : ''} onClick={() => pick('log')}>This hand</button>
         <button className={tab === 'history' ? 'on' : ''} onClick={() => pick('history')}>History</button>
         <button className={tab === 'chat' ? 'on' : ''} onClick={() => pick('chat')}>
           Chat{session.chat.length ? ` (${session.chat.length})` : ''}
+        </button>
+        <button className="tabs-toggle" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Open the panel' : 'Close the panel'} title={collapsed ? 'Open' : 'Close'}>
+          {collapsed ? '▴' : '▾'}
         </button>
       </div>
       {tab === 'log' && <HandLog session={session} />}

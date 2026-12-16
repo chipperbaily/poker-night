@@ -947,3 +947,8 @@ html.real-table .splash-layer, html.no-street-banner .splash-layer { display: no
 .menu-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 41; min-width: 210px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 2px; }
 .menu-item { background: none; border: 0; color: var(--text); text-align: left; padding: 10px 12px; border-radius: 8px; font: inherit; cursor: pointer; white-space: nowrap; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--panel-2); }
+
+/* ---------- Phone side panel: a clear open/close handle */
+.tabs .tabs-toggle { flex: none; width: 46px; font-size: 1.1em; color: var(--text); border-left: 1px solid var(--line); }
+@media (min-width: 900px) { .tabs .tabs-toggle { display: none; } }
+@media (max-width: 899px) { .side-panel.collapsed .tabs button.on { border-bottom-color: transparent; color: var(--muted); } .tabs { touch-action: none; } }
