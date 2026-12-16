@@ -1031,8 +1031,9 @@ html[data-anim="0"] .grace-timer { animation-duration: 2500ms !important; }
   .action-buttons-raise .btn-raise { flex: 0 1 auto; width: 62%; max-width: 260px; }
   .seat-btn { min-width: 86px; padding: 11px 10px; font-size: 1em; }
 }
-.seat-btn.btn-fold { background: #b23a3a; border: 2px solid #ffd6d6; color: #fff; }
-.seat-btn.btn-fold:hover { background: #c94545; }
+/* Fold: a clear red that stands out from the felt, with the same weight and border as Call (nothing looks pre-picked). */
+.seat-btn.btn-fold { background: #8e2b2b; border-color: #b04040; }
+.seat-btn.btn-fold:hover { background: #a03232; }
 .settings-games { width: 100%; }
 @media (max-width: 520px) {
   .raise-controls .chip-btn { padding: 4px 6px; font-size: 0.76em; }
