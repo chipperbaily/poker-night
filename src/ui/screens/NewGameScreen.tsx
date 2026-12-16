@@ -1,3 +1,4 @@
+import { WildPicker } from '../components/WildPicker';
 import { useState } from 'react';
 import { getVariant, listBettingStructures, listVariants } from '../../engine';
 
@@ -112,6 +113,7 @@ export function NewGameScreen({ initial, onStart, onBack }: Props) {
               : 'Whoever deals calls the game. On your deal, you pick.'}
         </small>
       </div>
+      <WildPicker value={s.wild} variantId={s.variantId} onChange={(w) => set('wild', w)} />
       <div className="field">
         <span>Starting chips</span>
         <Choice value={s.startingStack} options={[500, 1000, 2000, 5000].map((n) => ({ v: n, label: `$${n.toLocaleString()}` }))} onChange={(v) => set('startingStack', v)} />

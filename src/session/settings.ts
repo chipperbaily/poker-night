@@ -1,4 +1,5 @@
 import { Difficulty } from '../bots';
+import type { WildId } from '../engine';
 
 export type GameMode = 'cash' | 'tournament';
 export type BustPolicy = 'replace' | 'leave';
@@ -38,6 +39,8 @@ export interface GameSettings {
   gameSwitch?: GameSwitch;
   /** Games used by 'rotate' and 'dealer' (empty or missing: all of them). */
   mixGames?: string[];
+  /** Wild cards, in the games they fit (Short Deck and Hi-Lo always play without). */
+  wild?: WildId;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {

@@ -115,7 +115,7 @@ export function describeWild(rule: WildRule | null): string {
   if (!rule) return '';
   if (rule.joker) return 'Joker wild (the bug)';
   if (rule.oneEyedJacks) return 'One-eyed jacks wild';
-  const names: Record<number, string> = { 2: '2s', 3: '3s', 4: '4s', 5: '5s', 6: '6s', 7: '7s', 8: '8s', 9: '9s', 10: '10s', 11: 'Jacks', 12: 'Queens', 13: 'Kings', 14: 'Aces' };
+  const names: Record<number, string> = { 2: 'Deuces', 3: '3s', 4: '4s', 5: '5s', 6: '6s', 7: '7s', 8: '8s', 9: '9s', 10: '10s', 11: 'Jacks', 12: 'Queens', 13: 'Kings', 14: 'Aces' };
   return `${rule.ranks.map((r) => names[r]).join(' and ')} wild`;
 }
 

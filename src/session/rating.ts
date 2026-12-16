@@ -4,7 +4,7 @@
  * Pure functions over plain JSON; storage lives in src/storage/profile.ts.
  */
 import { PlayerStats, BotMeta, Difficulty } from '../bots';
-import { getVariant, HandCategory } from '../engine';
+import { getVariant, HandCategory, wildRuleFor } from '../engine';
 import { Achievement, allHardTable, checkAchievements, HandFacts } from './achievements';
 import { GameSession, HUMAN_SEAT } from './session';
 
@@ -230,7 +230,7 @@ function wasBluff(s: GameSession): boolean {
   const hole = s.game.seats[HUMAN_SEAT].holeCards;
   if (hole.length + h.board.length < 5) return false;
   try {
-    return getVariant(s.game.config.variantId).bestHand(hole, h.board).category === HandCategory.HighCard;
+    return getVariant(s.game.config.variantId).bestHand(hole, h.board, wildRuleFor(s.game.config, h)).category === HandCategory.HighCard;
   } catch {
     return false;
   }

@@ -1,3 +1,4 @@
+import { getWildOption } from '../../engine';
 import { getBettingStructure, getVariant, PokerVariant, TableConfig } from '../../engine';
 
 const money = (n: number) => `$${n.toLocaleString()}`;
@@ -65,6 +66,10 @@ export function setupLines(v: PokerVariant, config?: TableConfig): [string, stri
   ]);
   if (v.lowHand) lines.push(['Split pot', 'Half to the best high hand, half to the best low (five different cards 8 or lower). No low: high takes it all.']);
   if (v.id === 'short-deck') lines.push(['Rankings', 'Flush beats full house; three of a kind beats a straight.']);
+  if (config?.wild && config.wild !== 'none') {
+    const w = getWildOption(config.wild);
+    lines.push(['Wild cards', `${w.name}. ${w.rules.join(' ')} Five of a kind beats a straight flush.`]);
+  }
   return lines;
 }
 

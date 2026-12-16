@@ -4,7 +4,7 @@
  * you can learn them. Easy bots are honest about it; hard bots hide it well
  * and often show the wrong one.
  */
-import { Card, cardToInt, getVariant, HandCategory } from '../engine';
+import { Card, cardToInt, getVariant, HandCategory, WildRule } from '../engine';
 import { CAST } from './cast';
 import { startPercentile } from './games';
 import type { Difficulty } from './types';
@@ -49,14 +49,14 @@ export function habitsOf(castId: string): { strong: Cue; weak: Cue } {
 const HONESTY: Record<Difficulty, number> = { easy: 0.9, medium: 0.75, hard: 0.6 };
 
 /** A rough read of a hand as clearly strong, clearly weak, or neither (null). */
-export function handStrength(variantId: string, hole: Card[], board: Card[], streetIndex: number): Strength | null {
+export function handStrength(variantId: string, hole: Card[], board: Card[], streetIndex: number, wild?: WildRule | null): Strength | null {
   if (streetIndex === 0 && variantId !== 'stud') {
-    const p = startPercentile(variantId, hole.map(cardToInt));
+    const p = startPercentile(variantId, hole.map(cardToInt), wild);
     return p >= 0.85 ? 'strong' : p <= 0.4 ? 'weak' : null;
   }
   if (hole.length + board.length < 5) return null;
   try {
-    const cat = getVariant(variantId).bestHand(hole, board).category;
+    const cat = getVariant(variantId).bestHand(hole, board, wild).category;
     return cat >= HandCategory.TwoPair ? 'strong' : cat <= HandCategory.HighCard ? 'weak' : null;
   } catch {
     return null;

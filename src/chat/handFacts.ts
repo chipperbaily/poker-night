@@ -4,7 +4,7 @@
  * shown, who folded when), and checks a line of talk against it so a line
  * that gets the facts wrong is thrown away instead of shown.
  */
-import { CATEGORY_NAMES, cardToString, getVariant, HandCategory } from '../engine';
+import { CATEGORY_NAMES, cardToString, describeWild, getVariant, HandCategory, wildRuleFor } from '../engine';
 import type { GameState } from '../engine';
 
 export interface HandFacts {
@@ -65,6 +65,8 @@ export function handFacts(g: GameState, speaker: number): HandFacts | null {
     if (losers.length) lines.push(`Lost at the showdown: ${losers.join(', ')}.`);
   }
   if (h.board.length) lines.push(`Board: ${h.board.map(cardToString).join(' ')}.`);
+  const wr = wildRuleFor(g.config, h);
+  if (wr) lines.push(`Wild cards this hand: ${describeWild(wr)}.`);
   const folds = h.events.flatMap((e) => (e.kind === 'action' && e.action === 'fold' ? [`${name(e.seat)} ${streetWord(v, e.street)}`] : []));
   if (folds.length) lines.push(`Folded: ${folds.join(', ')}.`);
 

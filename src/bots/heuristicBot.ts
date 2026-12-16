@@ -6,7 +6,7 @@
  *  - on harder levels, what it has learned about each opponent
  * It only ever sees the public view of the game.
  */
-import { cardToInt, GameState, getVariant, PlayerAction } from '../engine';
+import { cardToInt, GameState, getVariant, PlayerAction, wildRuleFor } from '../engine';
 import { liveOpponents, preflopActions, seatEquity } from './handStrength';
 import { tendencies } from './opponentModel';
 import { getPersonality } from './personalities';
@@ -79,7 +79,7 @@ export const heuristicBot: BotStrategy = {
 
     // ---------------- Preflop: starting-hand chart
     if (h.streetIndex === 0) {
-      const pf = clamp(startPercentile(variantId, hole) + (random() - 0.5) * skill.noise, 0, 1);
+      const pf = clamp(startPercentile(variantId, hole, wildRuleFor(view.config, view.hand)) + (random() - 0.5) * skill.noise, 0, 1);
       // Share of hands this personality plays at a full table; more when short-handed.
       const playFraction = clamp((1 - p.tightness) * 0.6 * (1 + (5 - opponents.length) * 0.25), 0.05, 0.9);
       const playable = 1 - playFraction;

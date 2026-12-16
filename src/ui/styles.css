@@ -751,3 +751,12 @@ html.real-table .btn.coach-pick { box-shadow: none; }
 .share-install ul { padding-left: 18px; }
 .stats-reset { display: flex; justify-content: center; }
 .reset-btns { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* ---------- Wild cards */
+.card-wild { background: linear-gradient(160deg, #fff 55%, #fde9ff 100%); }
+.card-wild-tag { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); font-size: 0.42em; font-weight: 900; letter-spacing: 0.5px; color: #fff; background: #b03ad6; border-radius: 4px; padding: 0 3px; line-height: 1.3; pointer-events: none; }
+.card-joker { background: linear-gradient(160deg, #fff 40%, #ffe9a8 100%); color: #7a2bb0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.card-joker .card-rank { font-size: 1.3em; }
+.card-joker-word { font-size: 0.42em; font-weight: 900; letter-spacing: 1px; }
+.wild-tag { color: #e5a8ff; font-weight: 700; }
+.card-wild { position: relative; }

@@ -4,7 +4,7 @@
  * same hand reading as the hard bots, but plays it straight: no personality,
  * no randomness in the choice, and every suggestion comes with a reason.
  */
-import { cardToInt, GameState, getVariant, LegalActions } from '../engine';
+import { cardToInt, GameState, getVariant, LegalActions, wildRuleFor } from '../engine';
 import { startPercentile } from './games';
 import { liveOpponents, preflopActions, seatEquity } from './handStrength';
 import { OpponentModel } from './opponentModel';
@@ -79,7 +79,7 @@ export function getCoachAdvice(view: GameState, seat: number, legal: LegalAction
 
   // ------------- First betting round: judge the starting hand.
   if (isFirstStreet && variantId !== 'stud') {
-    const rank = startPercentile(variantId, hole);
+    const rank = startPercentile(variantId, hole, wildRuleFor(view.config, view.hand));
     const top = rank >= 0.5 ? `top ${Math.max(1, Math.round((1 - rank) * 100))}% of starting hands` : `bottom ${Math.max(1, Math.round(rank * 100))}% of starting hands`;
     const { raised } = preflopActions(view);
     const facingRaise = [...raised].some((s) => s !== seat);

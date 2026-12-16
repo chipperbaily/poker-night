@@ -5,6 +5,7 @@ import { CardView } from './CardView';
 
 /** Hand rankings with tie-breakers, how each game is played, betting styles and table lingo. */
 const RANKINGS: { name: string; cards: string; what: string; ties: string }[] = [
+  { name: 'Five of a Kind', cards: 'Ac Ad Ah As 2c', what: 'Only with wild cards: four aces and a wild (here deuces wild) make five aces.', ties: 'Higher rank wins. It beats even a royal flush.' },
   { name: 'Royal Flush', cards: 'As Ks Qs Js Ts', what: 'A-K-Q-J-10, all the same suit.', ties: 'Two royal flushes split the pot.' },
   { name: 'Straight Flush', cards: '9h 8h 7h 6h 5h', what: 'Five in a row, all the same suit.', ties: 'Higher top card wins. A-2-3-4-5 (the "steel wheel") is the lowest.' },
   { name: 'Four of a Kind', cards: 'Qc Qd Qh Qs 7d', what: 'Four cards of the same rank ("quads").', ties: 'Higher quads win; if the quads are shared on the board, the fifth card (kicker) decides.' },

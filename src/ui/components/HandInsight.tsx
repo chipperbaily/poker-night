@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useContext, useMemo } from 'react';
+import { WildContext } from './CardView';
 import { Card } from '../../engine';
 import { readHand } from '../../lingo';
 
@@ -8,7 +9,8 @@ import { readHand } from '../../lingo';
  */
 export function HandInsight({ hole, board, variantId, idle, drawPhase }: { hole: Card[]; board: Card[]; variantId: string; idle?: string; drawPhase?: boolean }) {
   const key = hole.map((c) => c.rank + c.suit).join() + '|' + board.map((c) => c.rank + c.suit).join();
-  const r = useMemo(() => (idle || hole.length < 2 ? null : readHand(hole, board, variantId, drawPhase)), [key, variantId, idle, drawPhase]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wild = useContext(WildContext);
+  const r = useMemo(() => (idle || hole.length < 2 ? null : readHand(hole, board, variantId, drawPhase, wild)), [key, variantId, idle, drawPhase, wild]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!r) {
     return (
       <div className="insight insight-idle">

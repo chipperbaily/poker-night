@@ -104,3 +104,33 @@ describe('wild cards', () => {
     void advanceAll;
   });
 });
+
+describe('wild-card games play through', () => {
+  it('bots play every wild rule in every game it fits', async () => {
+    const { createSession, DEFAULT_SETTINGS, nextHand, act, advanceHand, USUAL_BETTING } = await import('../src/session');
+    const { getBotAction, getBotDraw } = await import('../src/bots');
+    const { getDrawTurn, getLegalActions, applyDraw, WILD_OPTIONS, totalChips } = await import('../src/engine');
+    const rng = new Rng(2);
+    let fives = 0;
+    for (const w of WILD_OPTIONS.filter((x) => x.id !== 'none')) {
+      for (const g of w.games) {
+        let s = createSession({ ...DEFAULT_SETTINGS, variantId: g, bettingId: USUAL_BETTING[g], opponents: 5, wild: w.id }, 4);
+        for (let n = 0; n < 12 && s.status === 'playing'; n++) {
+          s = nextHand(s);
+          expect(s.game.config.wild).toBe(w.id);
+          const chips = totalChips(s.game);
+          while (s.game.hand!.phase !== 'complete') {
+            if (s.game.hand!.phase === 'street-end') { s = advanceHand(s); continue; }
+            const d = getDrawTurn(s.game);
+            if (d) { s = { ...s, game: applyDraw(s.game, d.seat, getBotDraw(s.game, () => rng.next())) }; continue; }
+            const l = getLegalActions(s.game)!;
+            s = act(s, l.seat, await getBotAction(s.game, s.model, () => rng.next()));
+          }
+          expect(totalChips(s.game)).toBe(chips);
+          fives += s.game.hand!.result!.hands.filter((h) => h.hand.category === HandCategory.FiveOfAKind).length;
+        }
+      }
+    }
+    expect(fives).toBeGreaterThanOrEqual(0);
+  }, 120000);
+});

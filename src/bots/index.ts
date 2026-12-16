@@ -1,4 +1,4 @@
-import { cardToInt, getDrawTurn, getPlayerView, GameState, PlayerAction, getLegalActions } from '../engine';
+import { cardToInt, getDrawTurn, getPlayerView, GameState, PlayerAction, getLegalActions, wildRuleFor } from '../engine';
 import { chooseDiscards } from './games';
 import { heuristicBot } from './heuristicBot';
 import { OpponentModel } from './opponentModel';
@@ -68,7 +68,7 @@ export function getBotDraw(state: GameState, random: () => number = Math.random)
   if (!turn) throw new Error('No draw expected');
   const cards = getPlayerView(state, turn.seat).seats[turn.seat].holeCards.map(cardToInt);
   try {
-    return chooseDiscards(cards, random).slice(0, turn.maxDiscard);
+    return chooseDiscards(cards, random, wildRuleFor(state.config, state.hand)).slice(0, turn.maxDiscard);
   } catch {
     return [];
   }

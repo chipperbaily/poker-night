@@ -4,7 +4,7 @@
  * so a session can be saved and loaded as-is.
  */
 import {
-  advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, getLegalActions, getVariant, listVariants, getPlayerView, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
+  advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, getLegalActions, getVariant, listVariants, getPlayerView, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand, wildRuleFor, wildAllowed, getWildOption, WildId,
 } from '../engine';
 import { BotMeta, CoachMove, DecisionReview, emptyModel, handStrength, pickTell, Strength, getCoachAdvice, observeHand, OpponentModel, PlayerStats, reviewDecision } from '../bots';
 import { makeBot } from './roster';
@@ -99,6 +99,7 @@ export function createSession(settings: GameSettings, seed = randomSeed(), human
       bigBlind: settings.bigBlind,
       ante: anteFor(settings.variantId, settings.bigBlind),
       startingStack: settings.startingStack,
+      wild: wildFor(settings, settings.variantId),
     },
     players,
     seed,
@@ -123,6 +124,12 @@ export function createSession(settings: GameSettings, seed = randomSeed(), human
 }
 
 /** Stud has no blinds: everyone antes about a tenth of a small bet instead. */
+/** The wild cards a game is played with under these settings. */
+export function wildFor(settings: GameSettings, variantId: string): WildId {
+  const w = settings.wild ?? 'none';
+  return wildAllowed(w, variantId) ? w : 'none';
+}
+
 function anteFor(variantId: string, bigBlind: number): number {
   return variantId === 'stud' ? Math.max(1, Math.round(bigBlind / 10)) : 0;
 }
@@ -227,6 +234,11 @@ export function nextHand(prev: GameSession): GameSession {
   } else if (choice.note && choice.note !== 'You picked' && (settings.gameSwitch ?? 'fixed') === 'dealer') {
     s = addChat(s, null, 'Dealer', `${choice.note} ${getVariant(choice.variantId).name} again.`);
   }
+  const wild = wildFor(settings, game.config.variantId);
+  if (wild !== (game.config.wild ?? 'none')) {
+    game = { ...game, config: { ...game.config, wild } };
+    s = addChat(s, null, 'Dealer', wild === 'none' ? 'No wild cards this hand.' : `${getWildOption(wild).name} from now on.`);
+  }
   s.tableRngState = rng.state;
   s.game = startHand(game);
   s.handStart = s.game;
@@ -290,7 +302,7 @@ function tellFor(prev: GameSession, seat: number): TellEvent | null {
   const p = prev.game.seats[seat];
   const meta = p?.meta as BotMeta | undefined;
   if (!h || !meta) return null;
-  const strength = handStrength(prev.game.config.variantId, p.holeCards, h.board, h.streetIndex);
+  const strength = handStrength(prev.game.config.variantId, p.holeCards, h.board, h.streetIndex, wildRuleFor(prev.game.config, h));
   // A small deterministic roll, so replays of a saved game show the same tells.
   let x = (h.number * 7919 + h.events.length * 104729 + seat * 31) >>> 0;
   const roll = () => {

@@ -1,3 +1,4 @@
+import { WildPicker } from './WildPicker';
 import { getVariant, listVariants } from '../../engine';
 import { bettingFor, GameSession, GameSettings, GameSwitch, handInProgress, mixGames, nextDealerSeat } from '../../session';
 
@@ -116,6 +117,8 @@ export function GameSwitchDialog({
             </div>
           </div>
         )}
+        <WildPicker value={session.settings.wild} variantId={next ?? cur} onChange={(w) => onChange({ wild: w })} />
+        <small className="muted">Wild-card changes start with the next hand.</small>
       </div>
     </div>
   );

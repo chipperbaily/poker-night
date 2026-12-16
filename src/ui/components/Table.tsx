@@ -6,7 +6,7 @@ import { actionBadge, money, streetLabel, youify } from '../describe';
 import { CardView, EmptyCardSlot } from './CardView';
 import { BetStack, ChipStack, FlightLayer, Pos, POT_POS, PotCounter, useTableEffects } from './Chips';
 import { boardTexture, readHand, streetSplash } from '../../lingo';
-import { getVariant } from '../../engine';
+import { getVariant, wildRuleFor } from '../../engine';
 
 interface Props {
   session: GameSession;
@@ -291,7 +291,7 @@ function StreetSplash({ session, center }: { session: GameSession; center?: bool
 function peekDescription(session: GameSession, seat: number): string {
   const g = session.game;
   const h = g.hand!;
-  const r = readHand(g.seats[seat].holeCards, h.board, g.config.variantId);
+  const r = readHand(g.seats[seat].holeCards, h.board, g.config.variantId, false, wildRuleFor(g.config, h));
   const lastStreetBet = [...h.events].reverse().find((e) => e.kind === 'action' && (e.action === 'bet' || e.action === 'raise'));
   // A bluff = they made the last bet after the flop holding a weak hand.
   const bluff = lastStreetBet?.kind === 'action' && lastStreetBet.street !== 'preflop' && lastStreetBet.seat === seat && r.tier === 'weak';

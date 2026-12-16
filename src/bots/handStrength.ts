@@ -3,7 +3,7 @@
  * from that seat's own view of the table. Used by the built-in bot and by
  * the coach that advises the human player.
  */
-import { cardToInt, GameState, getVariant } from '../engine';
+import { cardToInt, GameState, getVariant, wildRuleFor } from '../engine';
 import { estimateEquity } from './equity';
 import { estimateGameEquity } from './games';
 import { OpponentModel, tendencies } from './opponentModel';
@@ -75,8 +75,9 @@ export function seatEquity(view: GameState, seat: number, model: OpponentModel, 
   const variantId = view.config.variantId;
   const variant = getVariant(variantId);
   const omaha = variantId === 'omaha';
+  const wild = wildRuleFor(view.config, h);
   // Hold'em and Omaha use the specialised simulator (with hand reading); other games the general one.
-  const generic = variantId !== 'holdem' && variantId !== 'omaha';
+  const generic = (variantId !== 'holdem' && variantId !== 'omaha') || !!wild;
   const { vpip, raised } = preflopActions(view);
 
   const floors = opponents.map(({ s, i }) => {
@@ -101,6 +102,7 @@ export function seatEquity(view: GameState, seat: number, model: OpponentModel, 
     return estimateGameEquity({
       meDraws: isDraw && !drew(seat),
       looseChance: isDraw ? 0.2 : 0,
+      wild,
       variantId,
       mine: hole,
       board: h.board.map(cardToInt),

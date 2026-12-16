@@ -3,7 +3,7 @@
  * what won, why (kicker, higher pair, better category), how close it was,
  * and whether it was a suck-out or a cooler.
  */
-import { Card, getVariant, CATEGORY_NAMES, GameState, HandCategory, rankChar, rankName, SUIT_SYMBOLS } from '../engine';
+import { Card, getVariant, CATEGORY_NAMES, GameState, HandCategory, rankChar, rankName, SUIT_SYMBOLS, wildRuleFor } from '../engine';
 
 const cardText = (c: Card) => `${rankChar(c.rank).replace('T', '10')}${SUIT_SYMBOLS[c.suit]}`;
 
@@ -91,9 +91,10 @@ export function describeShowdown(game: GameState): Drama | null {
 
   // Was the loser ahead before the last card(s)? That's a suck-out.
   const variant = getVariant(game.config.variantId);
+  const wild = wildRuleFor(game.config, h);
   const boardAt = (n: number) => h.board.slice(0, n);
   const aheadOn = (n: number) =>
-    h.board.length >= n && n >= 3 && variant.bestHand(loser.holeCards, boardAt(n)).score > variant.bestHand(winner.holeCards, boardAt(n)).score;
+    h.board.length >= n && n >= 3 && variant.bestHand(loser.holeCards, boardAt(n), wild).score > variant.bestHand(winner.holeCards, boardAt(n), wild).score;
   const lastCard = h.board[h.board.length - 1];
 
   const catGap = W.category - L.category;

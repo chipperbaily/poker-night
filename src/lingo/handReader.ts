@@ -3,7 +3,7 @@
  * King kicker", "Open-ended straight draw (8 outs)", "Pocket Rockets".
  * Uses only the player's own cards and the public board.
  */
-import { bestHand, Card, fullDeck, getVariant, HandCategory, PokerVariant, rankName, sameCard } from '../engine';
+import { bestHand, Card, fullDeck, getVariant, HandCategory, PokerVariant, rankName, sameCard, WildRule, isWild } from '../engine';
 import { omahaPercentile, preflopPercentile } from '../bots/preflop';
 import { chooseDiscards, startPercentile } from '../bots/games';
 import { cardToInt } from '../engine';
@@ -94,9 +94,15 @@ function straightOutRanks(hole: Card[], board: Card[]): number[] {
  * Reading for any variant. Texas Hold'em gets the detailed reader below;
  * other games use a general one built on the variant's own hand rules.
  */
-export function readHand(hole: Card[], board: Card[], variantId = 'holdem', drawPhase = false): HandReading {
-  if (variantId === 'holdem') return readHoldem(hole, board);
-  return readGeneric(hole, board, getVariant(variantId), drawPhase);
+export function readHand(hole: Card[], board: Card[], variantId = 'holdem', drawPhase = false, wild?: WildRule | null): HandReading {
+  if (variantId === 'holdem' && !wild) return readHoldem(hole, board);
+  const r = readGeneric(hole, board, getVariant(variantId), drawPhase, wild);
+  // Before any shared cards, a wild card in hand changes everything.
+  const w = wild ? hole.filter((c) => isWild(c, wild)).length : 0;
+  if (w && board.length < 3 && hole.length + board.length < 5) {
+    return { ...r, made: `${r.made} with ${w === 1 ? 'a wild card' : `${w} wild cards`}`, draws: [`${w === 1 ? 'A wild card' : 'Wild cards'} can be any card you need: a strong start`], tier: w > 1 ? 'monster' : 'strong' };
+  }
+  return r;
 }
 
 const TIER_BY_CATEGORY = (c: HandCategory): HandReading['tier'] =>
@@ -124,17 +130,17 @@ function readOmahaStart(hole: Card[]): HandReading {
 }
 
 /** Works for any variant: describes the made hand, then counts outs by trying every unseen card. */
-function readGeneric(hole: Card[], board: Card[], v: PokerVariant, drawPhase = false): HandReading {
+function readGeneric(hole: Card[], board: Card[], v: PokerVariant, drawPhase = false, wild?: WildRule | null): HandReading {
   if (v.usesExactlyTwoHoleCards && board.length < 3) return readOmahaStart(hole);
-  if (v.id === 'short-deck' && board.length < 3) return readPreflop(hole);
+  if ((v.id === 'short-deck' || (v.id === 'holdem' && wild)) && board.length < 3) return readPreflop(hole);
   if (hole.length + board.length < 5) return readPartial(hole, v);
-  const best = v.bestHand(hole, board);
+  const best = v.bestHand(hole, board, wild);
   let made = best.description + (best.category >= HandCategory.Straight ? '!' : '');
   if (v.usesExactlyTwoHoleCards) made += ' (2 from your hand + 3 from the board)';
   let tier = TIER_BY_CATEGORY(best.category);
   const draws: string[] = [];
   let outs = 0;
-  if (v.id === 'draw') return readDraw(hole, made, tier, drawPhase);
+  if (v.id === 'draw') return readDraw(hole, made, tier, drawPhase, wild);
   if (v.lowHand) {
     const low = v.lowHand(hole, board);
     if (low) draws.push(`Low: ${low.description}`);
@@ -146,7 +152,7 @@ function readGeneric(hole: Card[], board: Card[], v: PokerVariant, drawPhase = f
     const unseen = (v.deck?.() ?? fullDeck()).filter((c) => !seen.some((x) => sameCard(x, c)));
     let flush = 0, straight = 0, boat = 0;
     for (const c of unseen) {
-      const cat = v.bestHand(hole, [...board, c]).category;
+      const cat = v.bestHand(hole, [...board, c], wild).category;
       if ((cat === HandCategory.Flush || cat === HandCategory.StraightFlush) && best.category < HandCategory.Flush) flush++;
       else if (cat === HandCategory.Straight && best.category < HandCategory.Straight) straight++;
       else if (cat >= HandCategory.FullHouse && best.category < HandCategory.FullHouse) boat++;
@@ -195,10 +201,10 @@ function readPartial(hole: Card[], v: PokerVariant): HandReading {
 }
 
 /** Five Card Draw: what you have and, before the draw, what to keep. */
-function readDraw(hole: Card[], made: string, tier: HandReading['tier'], drawPhase: boolean): HandReading {
+function readDraw(hole: Card[], made: string, tier: HandReading['tier'], drawPhase: boolean, wild?: WildRule | null): HandReading {
   const draws: string[] = [];
   if (drawPhase) {
-    const toss = chooseDiscards(hole.map(cardToInt), () => 0.9);
+    const toss = chooseDiscards(hole.map(cardToInt), () => 0.9, wild);
     const keep = hole.filter((_, k) => !toss.includes(k));
     draws.push(
       toss.length === 0

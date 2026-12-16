@@ -6,7 +6,8 @@
  *  - which cards to throw away in Five Card Draw
  *  - a Monte Carlo equity estimate that works for every game
  */
-import { fastScore, omahaFastScore } from '../engine';
+import { fastScore, fastScoreWild, JOKER_INT, omahaFastScore, wildFlags } from '../engine';
+import type { WildRule } from '../engine';
 import { omahaPercentile, preflopPercentile } from './preflop';
 
 const CAT = 15 ** 5;
@@ -107,7 +108,48 @@ function holdemHi(priv: ArrayLike<number>, board: ArrayLike<number>): number {
   return fastScore(seven, 2 + board.length);
 }
 
-export function scorerFor(variantId: string): GameScorer {
+/** Wild-card games: every hand is scored with the wilds standing in for whatever helps most. */
+function wildScorer(variantId: string, wild: WildRule): GameScorer {
+  const flags = wildFlags(wild)!;
+  const deck = wild.joker ? [...FULL_DECK, JOKER_INT] : FULL_DECK;
+  const buf = new Int32Array(9);
+  const score = (n: number) => fastScoreWild(buf, n, flags, wild.bug);
+  const all = (p: ArrayLike<number>, b: ArrayLike<number>, np: number) => {
+    for (let i = 0; i < np; i++) buf[i] = p[i];
+    for (let i = 0; i < b.length; i++) buf[np + i] = b[i];
+    return score(np + b.length);
+  };
+  switch (variantId) {
+    case 'omaha':
+      return {
+        boardSize: 5,
+        privateSize: 4,
+        deck,
+        hi: (p, b) => {
+          let best = -1;
+          for (let x = 0; x < p.length - 1; x++)
+            for (let y = x + 1; y < p.length; y++)
+              for (let i = 0; i < b.length - 2; i++)
+                for (let j = i + 1; j < b.length - 1; j++)
+                  for (let k = j + 1; k < b.length; k++) {
+                    buf[0] = p[x]; buf[1] = p[y]; buf[2] = b[i]; buf[3] = b[j]; buf[4] = b[k];
+                    const s = score(5);
+                    if (s > best) best = s;
+                  }
+          return best;
+        },
+      };
+    case 'stud':
+      return { boardSize: 0, privateSize: 7, deck, hi: (p) => all(p, [], p.length) };
+    case 'draw':
+      return { boardSize: 0, privateSize: 5, deck, hi: (p) => all(p, [], 5) };
+    default:
+      return { boardSize: 5, privateSize: 2, deck, hi: (p, b) => all(p, b, 2) };
+  }
+}
+
+export function scorerFor(variantId: string, wild?: WildRule | null): GameScorer {
+  if (wild) return wildScorer(variantId, wild);
   switch (variantId) {
     case 'omaha':
       return { boardSize: 5, privateSize: 4, deck: FULL_DECK, hi: (p, b) => omahaFastScore(p, b) };
@@ -165,8 +207,18 @@ function drawStart(c: number[]): number {
   return ((top - 2) / 12) * 0.4;
 }
 
-/** Starting-hand percentile (0 worst, 1 best) for any game. */
-export function startPercentile(variantId: string, cards: number[]): number {
+/** Starting-hand percentile (0 worst, 1 best) for any game; each wild card makes a start much stronger. */
+export function startPercentile(variantId: string, cards: number[], wild?: WildRule | null): number {
+  const base = plainPercentile(variantId, cards.filter((c) => c !== JOKER_INT).length === cards.length ? cards : cards.map((c) => (c === JOKER_INT ? 48 : c)));
+  if (!wild) return base;
+  const flags = wildFlags(wild)!;
+  const seen = variantId === 'stud' ? cards.slice(0, 3) : cards;
+  const w = seen.filter((c) => flags[c]).length;
+  // Everyone's hands are stronger with wilds about, so a start without one is worth a bit less.
+  return w ? 1 - (1 - base) * 0.3 ** w : base * 0.85;
+}
+
+function plainPercentile(variantId: string, cards: number[]): number {
   switch (variantId) {
     case 'omaha':
       return omahaPercentile(cards);
@@ -188,7 +240,30 @@ export function startPercentile(variantId: string, cards: number[]): number {
 // ---------------------------------------------------------------- five card draw
 
 /** Which cards to throw away: keep made hands and good draws, otherwise keep the best high cards. */
-export function chooseDiscards(cards: number[], random: () => number = Math.random): number[] {
+export function chooseDiscards(cards: number[], random: () => number = Math.random, wild?: WildRule | null): number[] {
+  if (wild) return wildDiscards(cards, wild);
+  return plainDiscards(cards, random);
+}
+
+/** Wild-card Draw: never throw a wild away; keep what goes with it. */
+function wildDiscards(cards: number[], wild: WildRule): number[] {
+  const flags = wildFlags(wild)!;
+  const cat = Math.floor(fastScoreWild(cards, 5, flags, wild.bug) / CAT);
+  if (cat >= 4) return []; // straight or better: stand pat
+  const isW = (c: number) => !!flags[c];
+  const nat = cards.map((c, k) => ({ c, k, r: (c >> 2) + 2 })).filter((x) => !isW(x.c));
+  const counts = new Map<number, number>();
+  for (const x of nat) counts.set(x.r, (counts.get(x.r) ?? 0) + 1);
+  let keep = nat.filter((x) => (counts.get(x.r) ?? 0) >= 2).map((x) => x.k);
+  if (!keep.length && nat.length) {
+    // No pair: keep the highest card to pair up with the wilds (or an ace for the bug).
+    const top = nat.reduce((a, b) => (b.r > a.r ? b : a));
+    keep = [top.k];
+  }
+  return cards.flatMap((c, k) => (isW(c) || keep.includes(k) ? [] : [k]));
+}
+
+function plainDiscards(cards: number[], random: () => number): number[] {
   const s = fastScore(cards, 5);
   const cat = Math.floor(s / CAT);
   const ranks = cards.map((x) => (x >> 2) + 2);
@@ -247,6 +322,8 @@ export interface GameEquityInput {
   meDraws?: boolean;
   /** Chance an opponent plays a weaker hand than their range (bluffs, loose calls). */
   looseChance?: number;
+  /** Wild cards in play. */
+  wild?: WildRule | null;
 }
 
 /**
@@ -254,12 +331,12 @@ export interface GameEquityInput {
  * Hi-Lo games the high and low halves are scored separately. Opponents'
  * hidden cards and all future cards are simulated, never peeked at.
  */
-export function estimateGameEquity({ variantId, mine, board, opponents, dead, iterations, random, meDraws = false, looseChance = 0 }: GameEquityInput): number {
+export function estimateGameEquity({ variantId, mine, board, opponents, dead, iterations, random, meDraws = false, looseChance = 0, wild = null }: GameEquityInput): number {
   if (!opponents.length) return 1;
-  const g = scorerFor(variantId);
+  const g = scorerFor(variantId, wild);
   const known = new Set([...mine, ...board, ...dead, ...opponents.flatMap((o) => o.known)]);
   const deck = g.deck.filter((c) => !known.has(c));
-  const used = new Uint8Array(52);
+  const used = new Uint8Array(53);
   // Draw games: thrown-away cards are shuffled back in if the deck runs low, as at a real table.
   const discarded: number[] = [];
   const draw = (): number => {
@@ -277,7 +354,7 @@ export function estimateGameEquity({ variantId, mine, board, opponents, dead, it
     throw new Error('ran out of cards');
   };
   const swap = (cards: number[]) => {
-    for (const k of chooseDiscards(cards, random)) {
+    for (const k of chooseDiscards(cards, random, wild)) {
       discarded.push(cards[k]);
       cards[k] = draw();
     }
@@ -299,7 +376,7 @@ export function estimateGameEquity({ variantId, mine, board, opponents, dead, it
         cards = [...o.known];
         for (let k = 0; k < hiddenNow; k++) cards.push(draw());
         const startCards = variantId === 'stud' ? cards.slice(0, 3) : cards;
-        if (floor <= 0 || tries === 19 || startPercentile(variantId, startCards) >= floor) break;
+        if (floor <= 0 || tries === 19 || startPercentile(variantId, startCards, wild) >= floor) break;
         for (let k = o.known.length; k < cards.length; k++) used[cards[k]] = 0;
       }
       // Still to draw: they swap cards the way a sensible player would.

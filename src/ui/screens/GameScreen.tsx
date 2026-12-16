@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { canStartHand, cardToInt, getLegalActions, getPlayerView, getVariant } from '../../engine';
+import { canStartHand, cardToInt, describeWild, getLegalActions, getPlayerView, getVariant, wildRuleFor } from '../../engine';
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
 import { ShareDialog } from '../components/ShareDialog';
@@ -16,7 +16,7 @@ import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, ReplayStep, replaySt
 import { blindLevelFor } from '../../session/tournament';
 import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus, localChatPossible } from '../../chat/chat';
 import { applyDeckStyle, DeckStyle, getDeckStyle } from '../prefs';
-import { CardView } from '../components/CardView';
+import { CardView, WildContext } from '../components/CardView';
 import { SaveStore, SLOT_IDS, SlotId } from '../../storage/saves';
 import { useGame } from '../useGame';
 import { money } from '../describe';
@@ -132,8 +132,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     }, 40);
     return () => clearTimeout(t);
   }, [coachOn, session.game, session.model]);
+  const wildRule = wildRuleFor(session.game.config, session.game.hand);
   const drawSuggest =
-    coachOn && g.humanDrawTurn ? chooseDiscards(me.holeCards.map(cardToInt), () => 0.5).slice(0, g.humanDrawTurn.maxDiscard) : null;
+    coachOn && g.humanDrawTurn ? chooseDiscards(me.holeCards.map(cardToInt), () => 0.5, wildRule).slice(0, g.humanDrawTurn.maxDiscard) : null;
 
   // Deal the first hand straight away for a brand-new game.
   useEffect(() => {
@@ -164,6 +165,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       : null;
 
   return (
+    <WildContext.Provider value={wildRule}>
     <div className="game">
       <header className="topbar">
         <button className="btn btn-small" onClick={onExit}>☰ Menu</button>
@@ -173,6 +175,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             ? `Ante ${money(session.game.config.ante)} · Bring-in ${money(session.game.config.smallBlind)}`
             : `Blinds ${money(session.game.config.smallBlind)}/${money(session.game.config.bigBlind)}`}
           {level && ` · Level ${level.level}`} · {session.game.config.bettingId.replace('-', ' ')}{session.game.config.variantId !== 'holdem' && ` ${getVariant(session.game.config.variantId).name}`}
+          {wildRule && <span className="wild-tag"> · {session.game.config.wild === 'follow-queen' ? 'Follow the Queen: ' : ''}{describeWild(wildRule)}</span>}
           {session.nextGame && <span className="next-game-tag"> · next: {getVariant(session.nextGame).name}</span>}
         </div>
         <div className="topbar-btns">
@@ -337,6 +340,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
 
       {toast && <div className="toast">{toast}</div>}
     </div>
+    </WildContext.Provider>
   );
 }
 
