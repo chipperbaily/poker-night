@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { canStartHand, cardToInt, getLegalActions, getPlayerView, getVariant } from '../../engine';
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
 import { ReplayDialog } from '../components/ReplayDialog';
+import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
+import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption, THEMES } from '../look';
 import { DrawBar } from '../components/DrawBar';
 import { getCoachOn, getPeekAlways, setCoachOn, setPeekAlways } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, PlayerProfile, ratingTitle, sessionNet } from '../../session';
@@ -49,6 +51,23 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const handOver = !hand || hand.phase === 'complete';
   const net = sessionNet(session);
   const inHand = !!hand && me.holeCards.length > 0 && (me.status === 'active' || me.status === 'allin');
+  // Sounds: the newest table event, your turn, and new achievements.
+  const eventCount = hand?.events.length ?? 0;
+  const lastHeard = useRef({ hand: 0, count: 0 });
+  useEffect(() => {
+    if (!hand) return;
+    const seen = lastHeard.current.hand === hand.number ? lastHeard.current.count : 0;
+    lastHeard.current = { hand: hand.number, count: eventCount };
+    const fresh = hand.events.slice(seen).map((e) => soundForEvent(e, HUMAN_SEAT)).filter(Boolean);
+    // Many events can land at once (e.g. blinds and the deal): play just the last couple.
+    fresh.slice(-2).forEach((play, i) => setTimeout(play!, i * 90));
+  }, [hand?.number, eventCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (humanTurn || g.humanDrawTurn) sounds.turn();
+  }, [humanTurn, !!g.humanDrawTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (g.newAchievements.length) sounds.achievement();
+  }, [g.newAchievements]);
   const insightIdle = !hand ? 'Waiting for the deal' : me.status === 'folded' ? 'You folded this hand' : !inHand ? 'Sitting out' : undefined;
   // After everyone folds you can choose to see what the winner had.
   const [peekHand, setPeekHand] = useState<number | null>(null);
@@ -228,6 +247,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           onChange={g.updateSettings}
           chatConfig={chatConfig}
           onChatChange={onChatChange}
+          profile={profile}
         />
       )}
 
@@ -280,13 +300,18 @@ function SettingsDialog({
   onChange,
   chatConfig,
   onChatChange,
+  profile,
 }: {
   session: GameSession;
   onClose: () => void;
   onChange: (p: Partial<GameSession['settings']>) => void;
   chatConfig: ChatConfig;
   onChatChange: (c: ChatConfig) => void;
+  profile: PlayerProfile;
 }) {
+  const [soundOn, setSoundOnState] = useState(getSoundOn);
+  const [theme, setTheme] = useState(getTheme);
+  const [back, setBack] = useState(getBack);
   const [mode, setMode] = useState<ChatMode>(chatConfig.mode);
   const [key, setKey] = useState(chatConfig.apiKey);
   const [local, setLocal] = useState<LocalChatStatus | null>(null);
@@ -319,6 +344,20 @@ function SettingsDialog({
         <input type="checkbox" checked={peekAlways} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />
         <span>When everyone folds, always show the winner's cards</span>
       </label>
+      <label className="field field-check">
+        <input
+          type="checkbox"
+          checked={soundOn}
+          onChange={(e) => {
+            setSoundOn(e.target.checked);
+            setSoundOnState(e.target.checked);
+            if (e.target.checked) sounds.chips();
+          }}
+        />
+        <span>🔊 Sound effects</span>
+      </label>
+      <LookPicker label="Table" options={THEMES} value={theme} profile={profile} onPick={(id) => { applyTheme(id); setTheme(id); }} />
+      <LookPicker label="Card backs" options={BACKS} value={back} profile={profile} onPick={(id) => { applyBack(id); setBack(id); }} />
       <div className="field">
         <span>Card colors</span>
         <div className="choice">
@@ -399,6 +438,32 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
           <button className="btn btn-small" onClick={onClose}>✕</button>
         </div>
         {children}
+      </div>
+    </div>
+  );
+}
+
+/** Swatches for table themes or card backs; locked ones say how to earn them. */
+function LookPicker({ label, options, value, profile, onPick }: { label: string; options: LookOption[]; value: string; profile: PlayerProfile; onPick: (id: string) => void }) {
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <div className="look-row">
+        {options.map((o) => {
+          const open = isUnlocked(o, profile);
+          return (
+            <button
+              key={o.id}
+              className={`look-swatch ${value === o.id ? 'on' : ''}`}
+              disabled={!open}
+              onClick={() => onPick(o.id)}
+              title={open ? o.name : `${o.name}: earn ${o.needs} achievements to unlock`}
+            >
+              <span className="look-chip" style={{ background: o.swatch }}>{open ? '' : '🔒'}</span>
+              <small>{open ? o.name : `${o.needs} 🏆`}</small>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
