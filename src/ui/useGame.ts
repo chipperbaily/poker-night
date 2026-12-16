@@ -232,7 +232,9 @@ function tableReads(s: GameSession, speaker: number, profile?: PlayerProfile): s
 
 /** The game being played, in the words the table should use. */
 export function gameTerms(variantId: string): string {
-  const name = getVariant(variantId).name;
+  const v = getVariant(variantId);
+  if (v.talk) return v.talk;
+  const name = v.name;
   switch (variantId) {
     case 'draw':
       return `${name}. Five private cards each, one draw to swap cards. Betting rounds: before the draw and after the draw. There are no shared cards and no flop, turn or river.`;
@@ -256,7 +258,7 @@ function bluffNote(s: GameSession): string {
     const aggressive = h.events.some(
       (e) => e.kind === 'action' && e.seat === shown.seat && e.street !== getVariant(s.game.config.variantId).streets[0].name && (e.action === 'bet' || e.action === 'raise'),
     );
-    if (aggressive && shown.hand.category <= HandCategory.HighCard) notes.push(`${s.game.seats[shown.seat].name} was bluffing with nothing`);
+    if (aggressive && !getVariant(s.game.config.variantId).lowball && shown.hand.category <= HandCategory.HighCard) notes.push(`${s.game.seats[shown.seat].name} was bluffing with nothing`);
   }
   return notes.length ? `. ${notes.join('; ')}` : '';
 }

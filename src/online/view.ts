@@ -66,6 +66,7 @@ export function rotateGame(g: GameState, me: number): GameState {
       toAct: h.toAct === null ? null : f(h.toAct),
       ...(h.drawToAct !== undefined ? { drawToAct: h.drawToAct === null ? null : f(h.drawToAct) } : {}),
       ...(h.drawQueue ? { drawQueue: h.drawQueue.map(f) } : {}),
+      ...(h.passPicks ? { passPicks: rotateArray(h.passPicks, me) } : {}),
       startStacks: rotateArray(h.startStacks, me),
       events: h.events.map((e) => mapEvent(e, f)),
       result: h.result ? mapResult(h.result, f, me) : null,

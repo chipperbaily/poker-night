@@ -15,7 +15,7 @@ async function playHand(s: GameSession): Promise<GameSession> {
     }
     const d = getDrawTurn(s.game);
     if (d) {
-      const discard = d.seat === HUMAN_SEAT ? [] : getBotDraw(s.game, () => rng.next());
+      const discard = d.seat === HUMAN_SEAT ? Array.from({ length: d.minDiscard }, (_, k) => k) : getBotDraw(s.game, () => rng.next());
       s = { ...s, game: applyDraw(s.game, d.seat, discard) };
       continue;
     }

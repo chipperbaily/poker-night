@@ -17,6 +17,8 @@ export function getPlayerView(s: GameState, seat: number): GameState {
   if (v.hand) {
     v.hand.deck = [];
     v.hand.discards = [];
+    // Pass the Trash: which cards others picked to pass stays secret.
+    if (v.hand.passPicks) v.hand.passPicks = v.hand.passPicks.map((x, i) => (i === seat ? x : null));
   }
   v.rngState = 0;
   return v;

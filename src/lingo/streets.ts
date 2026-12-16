@@ -12,6 +12,16 @@ const NAMES: Record<string, string[]> = {
   seventh: ['SEVENTH STREET', 'DOWN AND DIRTY', 'THE RIVER'],
   // Five Card Draw
   draw: ['THE DRAW', 'CARDS?', 'TIME TO DRAW'],
+  // Triple draw games
+  draw1: ['FIRST DRAW', 'CARDS?'],
+  draw2: ['SECOND DRAW', 'TWO DRAWS DOWN'],
+  draw3: ['LAST DRAW', 'FINAL DRAW'],
+  // Pass the Trash
+  pass: ['PASS THE TRASH!', 'TIME TO PASS'],
+  roll1: ['ROLL ONE', 'FIRST ROLL-UP'],
+  roll2: ['ROLL TWO', 'SECOND ROLL-UP'],
+  roll3: ['ROLL THREE', 'THIRD ROLL-UP'],
+  roll4: ['LAST ROLL-UP', 'ROLL FOUR'],
 };
 
 /** Pick a name; varies from hand to hand but stays the same for one street. */

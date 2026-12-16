@@ -70,7 +70,8 @@ export type GameEvent =
   | { kind: 'hand-start'; handNumber: number; dealerSeat: number }
   | { kind: 'blind'; seat: number; blind: 'small' | 'big' | 'ante' | 'bring-in'; amount: number; allIn: boolean }
   | { kind: 'deal'; street: string; cards: { seat: number; up: Card[]; down: number }[] }
-  | { kind: 'draw'; seat: number; count: number }
+  /** A player swaps cards (draw games), throws cards away (`mode: 'discard'`, Pineapple) or picks cards to pass (`mode: 'pass'`). */
+  | { kind: 'draw'; seat: number; count: number; mode?: 'discard' | 'pass' }
   | { kind: 'action'; seat: number; street: string; action: ActionKind; amount: number; toTotal: number; allIn: boolean }
   | { kind: 'street'; street: string; newCards: Card[]; board: Card[] }
   | { kind: 'uncalled'; seat: number; amount: number }
@@ -132,6 +133,17 @@ export interface HandState {
   drawToAct?: number | null;
   /** Draw phase: seats still to draw, in order. */
   drawQueue?: number[];
+  /**
+   * What the 'draw' phase is for: swapping cards (draw games, the default), throwing
+   * cards away with nothing in return (Pineapple), or passing cards left (Pass the Trash).
+   */
+  drawMode?: 'draw' | 'discard' | 'pass';
+  /** Cards each player swaps (at most), throws away or passes (exactly) in this phase. */
+  drawCount?: number;
+  /** Pass the Trash: passes still to come this street, e.g. [2, 1]. */
+  passLeft?: number[];
+  /** Pass the Trash: each seat's chosen cards (indexes), kept secret until everyone has picked. */
+  passPicks?: (number[] | null)[];
   /** Draw games: discarded cards, reshuffled if the deck runs out. */
   discards?: Card[];
   /** Stud: the bring-in has been posted and nobody has completed yet. */

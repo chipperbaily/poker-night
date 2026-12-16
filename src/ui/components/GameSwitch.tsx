@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { WildPicker } from './WildPicker';
+import { LowRankingTable, RANKING_FOR } from './LowRanking';
 import { getVariant, listVariants, WildId } from '../../engine';
 import { bettingFor, GameSession, GameSettings, GameSwitch, handInProgress, mixGames, nextDealerSeat } from '../../session';
 import { useEscape } from './useEscape';
@@ -137,7 +138,7 @@ export function GameSwitchDialog({
             {listVariants().map((v) => (
               <button key={v.id} type="button" className={`game-pick ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)}>
                 <strong>{v.name}</strong>
-                <small className="game-blurb">{GAME_BLURB[v.id] ?? v.summary}</small>
+                <small className="game-blurb">{(GAME_BLURB[v.id] ?? v.blurb) ?? v.summary}</small>
                 <small className="muted">{bettingFor(settings, v.id).replace('-', ' ')}</small>
               </button>
             ))}
@@ -150,6 +151,7 @@ export function GameSwitchDialog({
                   <li key={i}>{r}</li>
                 ))}
               </ol>
+              {RANKING_FOR[next] && <LowRankingTable ranking={RANKING_FOR[next]} heading />}
             </div>
           )}
         </div>

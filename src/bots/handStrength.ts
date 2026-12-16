@@ -3,9 +3,9 @@
  * from that seat's own view of the table. Used by the built-in bot and by
  * the coach that advises the human player.
  */
-import { cardToInt, GameState, getVariant, wildRuleFor } from '../engine';
+import { cardToInt, GameState, getVariant, isDrawGame, isPassGame, isStudGame, PokerVariant, wildRuleFor } from '../engine';
 import { estimateEquity } from './equity';
-import { estimateGameEquity } from './games';
+import { estimateGameEquity, pickExactly } from './games';
 import { OpponentModel, tendencies } from './opponentModel';
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
@@ -37,13 +37,25 @@ export function postflopActions(view: GameState) {
   return { aggressors, callers };
 }
 
-/** Five Card Draw: how strong an opponent's hand probably is, judged by how many cards they took. */
+/** Draw games: how strong an opponent's hand probably is, judged by how many cards they took last time. */
 export function drawFloor(view: GameState, seat: number): number {
   const d = [...view.hand!.events].reverse().find((e) => e.kind === 'draw' && e.seat === seat);
   if (!d || d.kind !== 'draw') return 0.3;
+  if (getVariant(view.config.variantId).lowball) {
+    // Lowball: pat is a made low, one card is close, more is a long way off.
+    return d.count === 0 ? 0.85 : d.count === 1 ? 0.55 : d.count === 2 ? 0.35 : 0.15;
+  }
   // After drawing: standing pat usually means a made hand; one card is two pair or a draw that may miss;
   // two cards is usually trips; three is a pair that may or may not have improved.
   return d.count === 0 ? 0.85 : d.count === 1 ? 0.4 : d.count === 2 ? 0.7 : 0.45;
+}
+
+/** Draw games: how many draws `seat` still gets this hand (a draw under way counts if they haven't drawn yet). */
+export function drawsLeft(view: GameState, variant: PokerVariant, seat: number): number {
+  const h = view.hand!;
+  let n = variant.streets.filter((st, k) => k > h.streetIndex && st.draw).length;
+  if (h.phase === 'draw' && (h.drawMode ?? 'draw') === 'draw' && h.drawQueue?.includes(seat)) n++;
+  return n;
 }
 
 export interface StrengthOptions {
@@ -104,24 +116,55 @@ export function seatEquity(view: GameState, seat: number, model: OpponentModel, 
     if (postflopRole.callers.has(i)) return opts.readsBets * 0.6;
     return 0;
   });
+  // Triple-draw lowball: someone betting or raising after a draw is usually close to a made low.
+  const lowballBetFloor = (f: number, i: number) =>
+    variant.lowball && isDrawGame(variant) && postflopRole.aggressors.has(i) ? Math.max(f, 0.45 + 0.35 * opts.readsBets) : f;
+  // Pineapple games: you end up with two cards, so after the throw-away it is Hold'em (with Hold'em's
+  // hand reading). On Crazy Pineapple's flop, judge the two you'd keep (scoring all three would pick
+  // the best pair in hindsight); opponents' kept pairs are a bit better than random.
+  if (!wild && variant.streets.some((st) => st.discard) && !isPassGame(variant)) {
+    let mine = hole;
+    let kept = false;
+    if (hole.length === 3 && h.board.length >= 3) {
+      const toss = pickExactly(variantId, 'discard', hole, h.board.map(cardToInt), 1, random)[0];
+      mine = hole.filter((_, k) => k !== toss);
+      kept = true;
+    }
+    if (mine.length === 2) {
+      return estimateEquity({
+        hole: mine,
+        board: h.board.map(cardToInt),
+        opponentFloors: floors.map((f) => (kept || hole.length === 2 ? clamp(f + 0.1, 0, 0.9) : f)),
+        opponentConnect: connect,
+        iterations: opts.iterations,
+        random,
+        omaha: false,
+      });
+    }
+  }
   if (generic) {
-    const drew = (i: number) => h.events.some((e) => e.kind === 'draw' && e.seat === i);
-    const isDraw = variantId === 'draw';
+    const drew = (i: number) => h.events.some((e) => e.kind === 'draw' && e.seat === i && !e.mode);
+    const isDraw = isDrawGame(variant);
+    // Stud, Razz and Pass the Trash: some of each player's cards are face up, the rest hidden.
+    const upDown = isStudGame(variant) || isPassGame(variant);
     return estimateGameEquity({
-      meDraws: isDraw && !drew(seat),
+      meDraws: isDraw ? drawsLeft(view, variant, seat) : 0,
       looseChance: isDraw ? 0.2 : 0,
       wild,
       variantId,
       mine: hole,
       board: h.board.map(cardToInt),
+      privateSize: isPassGame(variant) ? me.holeCards.length : undefined,
       opponents: opponents.map(({ s, i }, k) => ({
         known: s.holeCards.map(cardToInt), // Stud: their face-up cards (nothing hidden is ever visible)
-        hidden: variantId === 'stud' ? me.holeCards.length - s.holeCards.length : variant.holeCards,
-        floor: isDraw ? (drew(i) ? drawFloor(view, i) : floors[k]) : floors[k] * (variantId === 'stud' ? 0.6 : 1),
-        drawsLeft: isDraw && !drew(i),
+        // Everyone holds as many cards as you do (Pineapple after the throw-away, Pass the Trash after passing).
+        hidden: upDown ? me.holeCards.length - s.holeCards.length : me.holeCards.length || variant.holeCards,
+        floor: lowballBetFloor(isDraw ? (drew(i) ? drawFloor(view, i) : floors[k]) : floors[k] * (upDown ? 0.6 : 1), i),
+        drawsLeft: isDraw ? drawsLeft(view, variant, i) : 0,
       })),
       dead: view.seats.flatMap((s, i) => (i !== seat && s.status === 'folded' ? s.holeCards.map(cardToInt) : [])),
-      iterations: Math.ceil(opts.iterations / 4),
+      // Lowball and Pass the Trash hands take longer to score.
+      iterations: Math.ceil(opts.iterations / (variant.lowball || isPassGame(variant) ? 6 : 4)),
       random,
     });
   }

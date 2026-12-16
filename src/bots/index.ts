@@ -1,5 +1,7 @@
-import { cardToInt, getDrawTurn, getPlayerView, GameState, PlayerAction, getLegalActions, wildRuleFor } from '../engine';
-import { chooseDiscards } from './games';
+import { cardToInt, getDrawTurn, getPlayerView, GameState, getVariant, PlayerAction, getLegalActions, wildRuleFor } from '../engine';
+import { drawDiscards, pickExactly } from './games';
+import { drawsLeft } from './handStrength';
+export { drawsLeft };
 import { heuristicBot } from './heuristicBot';
 import { OpponentModel } from './opponentModel';
 import { BotMeta, BotStrategy } from './types';
@@ -8,7 +10,7 @@ export * from './types';
 export * from './personalities';
 export * from './opponentModel';
 export { estimateEquity } from './equity';
-export { chooseDiscards, estimateGameEquity, startPercentile, scorerFor } from './games';
+export { chooseDiscards, drawDiscards, pickExactly, estimateGameEquity, startPercentile, scorerFor } from './games';
 export { preflopPercentile, omahaPercentile, startingPercentile } from './preflop';
 
 const strategies = new Map<string, BotStrategy>([[heuristicBot.id, heuristicBot]]);
@@ -62,15 +64,32 @@ function isLegal(a: PlayerAction, l: NonNullable<ReturnType<typeof getLegalActio
   }
 }
 
-/** Five Card Draw: which of its cards (indexes) the bot in the drawing seat throws away. */
+/**
+ * The bot whose turn it is to pick cards: which of its cards (indexes) it swaps
+ * (draw games), throws away (Pineapple) or passes (Pass the Trash). Uses only its own view.
+ */
 export function getBotDraw(state: GameState, random: () => number = Math.random): number[] {
   const turn = getDrawTurn(state);
   if (!turn) throw new Error('No draw expected');
-  const cards = getPlayerView(state, turn.seat).seats[turn.seat].holeCards.map(cardToInt);
+  return suggestDraw(getPlayerView(state, turn.seat), turn.seat, random);
+}
+
+/** What a sensible player in `seat` would pick now (bots, and the coach's hint). `view` must be that seat's view. */
+export function suggestDraw(view: GameState, seat: number, random: () => number = Math.random): number[] {
+  const turn = getDrawTurn(view);
+  if (!turn || turn.seat !== seat) return [];
+  const cards = view.seats[seat].holeCards.map(cardToInt);
+  const fallback = Array.from({ length: turn.minDiscard }, (_, k) => k);
   try {
-    return chooseDiscards(cards, random, wildRuleFor(state.config, state.hand)).slice(0, turn.maxDiscard);
+    const id = view.config.variantId;
+    if (turn.mode !== 'draw') {
+      const pick = pickExactly(id, turn.mode, cards, view.hand!.board.map(cardToInt), turn.minDiscard, random);
+      return pick.length === turn.minDiscard ? pick : fallback;
+    }
+    const left = drawsLeft(view, getVariant(id), seat);
+    return drawDiscards(id, cards, Math.max(1, left), random, wildRuleFor(view.config, view.hand)).slice(0, turn.maxDiscard);
   } catch {
-    return [];
+    return fallback;
   }
 }
 export { getCoachAdvice, reviewDecision, LEAKS } from './coach';

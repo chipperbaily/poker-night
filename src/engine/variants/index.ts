@@ -4,6 +4,12 @@ import { omahaHiLo } from './omahaHiLo';
 import { shortDeck } from './shortDeck';
 import { sevenCardStud } from './stud';
 import { fiveCardDraw } from './draw';
+import { pineapple, crazyPineapple } from './pineapple';
+import { bigO } from './bigO';
+import { razz } from './razz';
+import { deuceSeven } from './deuceSeven';
+import { badugi } from './badugi';
+import { passTheTrash } from './passTrash';
 import { PokerVariant } from './types';
 
 export * from './types';
@@ -17,6 +23,13 @@ const registry = new Map<string, PokerVariant>([
   [shortDeck.id, shortDeck],
   [sevenCardStud.id, sevenCardStud],
   [fiveCardDraw.id, fiveCardDraw],
+  [pineapple.id, pineapple],
+  [crazyPineapple.id, crazyPineapple],
+  [bigO.id, bigO],
+  [razz.id, razz],
+  [deuceSeven.id, deuceSeven],
+  [badugi.id, badugi],
+  [passTheTrash.id, passTheTrash],
 ]);
 
 export function registerVariant(v: PokerVariant): void {
