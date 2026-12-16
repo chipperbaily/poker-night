@@ -61,7 +61,14 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
     const p = seatPos(i);
     // On narrow screens bets sit closer to the player so they don't cover the board.
     // Your own bet goes beside your cards rather than on top of them.
-    if (i === HUMAN_SEAT) return { left: narrow ? 29 : 40, top: p.top - 12 };
+    if (i === HUMAN_SEAT) {
+      // More cards (Omaha, Stud, Draw) make a wider fan, so the chips move further out.
+      const cards = game.seats[HUMAN_SEAT].holeCards.length;
+      // Phones: wide hands put the chips beside your name plate, clear of the other seats.
+      if (narrow && cards >= 3) return { left: 74, top: p.top + 6 };
+      const left = cards >= 5 ? 25 : cards >= 3 ? 32 : narrow ? 29 : 40;
+      return { left, top: p.top - 12 };
+    }
     const k = narrow ? 0.72 : 0.55;
     return { left: 50 + (p.left - 50) * k, top: 50 + (p.top - 50) * k };
   };
