@@ -43,6 +43,10 @@ export type ClientMsg =
   /** Ready for the next hand (everyone ready deals at once). */
   | { t: 'deal' }
   | { t: 'leave' }
+  /** Change the name others see. */
+  | { t: 'rename'; name: string }
+  /** Pause or resume the table; only allowed while you're the only person in the room. */
+  | { t: 'pause'; on: boolean }
   | { t: 'ping' }
   // Host only:
   | { t: 'start' }
@@ -74,6 +78,10 @@ export interface RoomInfo {
   ready: string[];
   /** Milliseconds until the next hand is dealt, while waiting between hands. */
   nextHandIn: number | null;
+  /** The table is paused (only possible while one person is in the room). */
+  paused: boolean;
+  /** You may pause: you're the only person here. */
+  canPause: boolean;
 }
 
 export type ServerMsg =
@@ -113,6 +121,10 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
         : null;
     case 'chat':
       return typeof o.text === 'string' && o.text.trim() ? { t: 'chat', text: o.text.trim().slice(0, MAX_CHAT) } : null;
+    case 'rename':
+      return typeof o.name === 'string' && o.name.trim() ? { t: 'rename', name: cleanName(o.name) } : null;
+    case 'pause':
+      return typeof o.on === 'boolean' ? { t: 'pause', on: o.on } : null;
     case 'pick-game':
       return o.variantId === null || typeof o.variantId === 'string' ? { t: 'pick-game', variantId: o.variantId as string | null } : null;
     case 'kick':

@@ -13,7 +13,7 @@ import { SaveStore } from '../../storage/saves';
 import { QrCode } from '../components/ShareDialog';
 import { NewGameScreen } from '../screens/NewGameScreen';
 import { GameScreen, GameController, OnlineProps } from '../screens/GameScreen';
-import { ConnStatus, createRoom, findRoom, forgetRoom, getOnlineName, hasOnlineName, roomLink, roomServer, RoomConnection, setOnlineName, setUrlRoom } from './connection';
+import { ConnStatus, createRoom, findRoom, forgetRoom, getOnlineName, hasTokenFor, roomLink, roomServer, RoomConnection, setOnlineName, setUrlRoom } from './connection';
 
 interface Props {
   /** A room code from a shared link. */
@@ -29,9 +29,9 @@ interface Props {
 }
 
 export function OnlineScreen(props: Props) {
-  // A friend's link goes straight into the room once you've played online before; the first time you
-  // see your name (a fun nickname, ready to change) and one Join button.
-  const [step, setStep] = useState<'menu' | 'setup' | 'room'>(() => (props.code && hasOnlineName() ? 'room' : 'menu'));
+  // A friend's link shows "Join room 12345" with your name ready to change and one Join button.
+  // Coming back to a room you're already in (a reload) goes straight to your seat.
+  const [step, setStep] = useState<'menu' | 'setup' | 'room'>(() => (props.code && hasTokenFor(props.code) ? 'room' : 'menu'));
   const [name, setName] = useState(getOnlineName);
   /** The name to use: what's typed, or the saved one if the box was cleared. */
   const useName = () => {
@@ -251,7 +251,7 @@ function OnlineTable({
   room, view, status, rtt, receivedAt, send, onLeave, notice, ...props
 }: Omit<Props, 'code' | 'initialSettings' | 'onExit'> & { room: RoomInfo; view: GameSession; status: ConnStatus; rtt: number | null; receivedAt: number; send: (m: Parameters<RoomConnection['send']>[0]) => void; onLeave: () => void; notice: string | null }) {
   const controller = useOnlineController(room, view, send);
-  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} /> };
+  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} myName={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />, onPause: (on) => send({ t: 'pause', on }) };
   return (
     <GameScreen
       initial={view}
@@ -304,7 +304,7 @@ function useOnlineController(room: RoomInfo, session: GameSession, send: (m: Par
 }
 
 /** The room code, a QR code and the link, for bringing friends in. */
-export function InviteBox({ code }: { code: string }) {
+export function InviteBox({ code, myName, onRename }: { code: string; myName?: string; onRename?: (name: string) => void }) {
   const link = roomLink(code);
   const [copied, setCopied] = useState(false);
   const canShare = typeof navigator.share === 'function';
@@ -338,6 +338,28 @@ export function InviteBox({ code }: { code: string }) {
         </button>
       </div>
       <small className="muted">Friends scan the code or open the link, or tap 👥 Play with friends and type {code}.</small>
+      {onRename && myName !== undefined && <NameEdit name={myName} onRename={onRename} />}
+    </div>
+  );
+}
+
+/** Your name at the table, changeable any time. */
+function NameEdit({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+  const [text, setText] = useState(name);
+  useEffect(() => setText(name), [name]);
+  const save = () => {
+    const n = text.trim();
+    if (!n || n === name) return;
+    setOnlineName(n);
+    onRename(n);
+  };
+  return (
+    <div className="field" style={{ width: '100%', textAlign: 'left' }}>
+      <span>Your name at the table</span>
+      <div className="lobby-name">
+        <input value={text} maxLength={16} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === 'Enter' && save()} aria-label="Your name" />
+        <button className="btn btn-call" disabled={!text.trim() || text.trim() === name} onClick={save}>Save</button>
+      </div>
     </div>
   );
 }
@@ -357,6 +379,7 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
       ) : (
         <InviteBox code={room.code} />
       )}
+      <NameEdit name={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />
       <div className="field">
         <span>At the table ({room.players.length})</span>
         <ul className="lobby-players">

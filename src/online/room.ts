@@ -123,6 +123,8 @@ export class Room {
   private ready = new Set<string>();
   /** The finished-hands list each player was last sent, so it's only resent when it changes. */
   private sentHistory = new Map<string, string>();
+  /** Paused by the only person in the room. Ends as soon as someone else joins. */
+  private paused = false;
 
   constructor(public data: RoomData, private deps: RoomDeps) {}
 
@@ -151,6 +153,10 @@ export class Room {
     const id = this.newId();
     const clean = this.uniqueName(cleanName(name));
     this.data.players.push({ id, token, name: clean, seat: null, buyIns: 0, rebuys: 0, timeouts: 0 });
+    if (this.paused) {
+      this.paused = false;
+      this.chat('Play resumes: someone joined.');
+    }
     if (this.data.session) this.chat(`${clean} joined the room and sits in next hand.`);
     return { id };
   }
@@ -172,6 +178,11 @@ export class Room {
     return this.connected.size > 0;
   }
 
+  /** Only one person (everyone else is a bot): they may pause the table. */
+  private get solo(): boolean {
+    return this.data.players.filter((p) => !p.leaving).length === 1;
+  }
+
   private canSeatNewcomer(): boolean {
     const s = this.data.session;
     if (!s) return this.data.players.length < MAX_SEATS;
@@ -180,8 +191,12 @@ export class Room {
     return humans < MAX_SEATS;
   }
 
-  private uniqueName(name: string): string {
-    const taken = new Set([...this.data.players.map((p) => p.name.toLowerCase()), ...(this.data.session?.game.seats.map((p) => p.name.toLowerCase()) ?? [])]);
+  private uniqueName(name: string, self?: RoomPlayer): string {
+    const mine = self?.seat ?? -1;
+    const taken = new Set([
+      ...this.data.players.filter((p) => p !== self).map((p) => p.name.toLowerCase()),
+      ...(this.data.session?.game.seats.filter((_, i) => i !== mine).map((p) => p.name.toLowerCase()) ?? []),
+    ]);
     if (!taken.has(name.toLowerCase())) return name;
     for (let k = 2; ; k++) if (!taken.has(`${name} ${k}`.toLowerCase())) return `${name} ${k}`;
   }
@@ -238,6 +253,22 @@ export class Room {
           if (s) this.chat(`${p.name} left the room.`);
           this.leave(p);
           return this.changed(true);
+        case 'rename': {
+          const name = this.uniqueName(msg.name, p);
+          if (name === p.name) return;
+          const old = p.name;
+          p.name = name;
+          if (s && p.seat !== null) {
+            const seat = p.seat;
+            this.data.session = addChat({ ...s, game: { ...s.game, seats: s.game.seats.map((x, i) => (i === seat ? { ...x, name } : x)) } }, null, 'Dealer', `${old} is now ${name}.`);
+          }
+          return this.changed(true);
+        }
+        case 'pause':
+          if (!s || (msg.on && !this.solo) || msg.on === this.paused) return;
+          this.paused = msg.on;
+          this.chat(msg.on ? `${p.name} paused the game.` : 'Play resumes.');
+          return this.changed(false);
         case 'chat':
           if (!s) return;
           return this.update(addChat(s, p.seat, p.name, msg.text));
@@ -246,12 +277,14 @@ export class Room {
         case 'deal':
           if (!s || handInProgress(s)) return;
           this.ready.add(id);
+          this.paused = false;
           return this.changed(false);
         case 'act': {
           if (!s || p.seat === null) return;
           const l = getLegalActions(s.game);
           if (!l || l.seat !== p.seat) return;
           p.timeouts = 0;
+          this.paused = false;
           return this.update(act(s, p.seat, msg.action));
         }
         case 'draw': {
@@ -259,6 +292,7 @@ export class Room {
           const t = getDrawTurn(s.game);
           if (!t || t.seat !== p.seat) return;
           p.timeouts = 0;
+          this.paused = false;
           return this.update(drawCards(s, p.seat, msg.discard.slice(0, t.maxDiscard)));
         }
         case 'hello':
@@ -441,6 +475,9 @@ export class Room {
     const s = this.data.session;
     // Nobody here: the table waits until someone comes back.
     if (!s || !this.anyoneHere) return;
+    if (this.paused && !this.solo) this.paused = false;
+    // Paused: nothing moves, no clocks run.
+    if (this.paused) return;
     const g = s.game;
     const h = g.hand;
     const v = this.version;
@@ -523,6 +560,8 @@ export class Room {
       turn: this.turn ? { seat: f(this.turn.seat), msLeft: this.turn.deadline === null ? null : Math.max(0, this.turn.deadline - now) } : null,
       ready: [...this.ready],
       nextHandIn: this.nextDealAt === null ? null : Math.max(0, this.nextDealAt - now),
+      paused: this.paused,
+      canPause: !!s && this.solo,
     };
     if (!s || me === null) return { t: 'state', room, view: null };
     const view = seatView(s, me, p.buyIns, p.rebuys);

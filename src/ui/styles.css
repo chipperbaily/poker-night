@@ -1122,3 +1122,9 @@ html.ios-app body { background: var(--panel); }
 .topbar-btns > .btn, .topbar-btns > .topbar-stat, .topbar > .nav-toggle { height: 32px; box-sizing: border-box; display: inline-block; padding-top: 0; padding-bottom: 0; line-height: 30px; white-space: nowrap; }
 .topbar-btns > .topbar-stat { border: 1px solid transparent; }
 @media (max-width: 900px) { .topbar-btns > .btn, .topbar-btns > .topbar-stat, .topbar > .nav-toggle { height: 29px; line-height: 27px; } }
+/* Online: people and bots at a glance */
+.bot-tag { font-size: 0.6em; font-weight: 800; padding: 1px 4px; border-radius: 4px; background: #3a4450; color: #cfe0f0; margin-left: 4px; letter-spacing: 0.3px; white-space: nowrap; }
+.seat-person .seat-plate { box-shadow: 0 0 0 2px #4f8fe8; }
+.seat-person.seat-active .seat-plate { box-shadow: 0 0 0 2px var(--gold), 0 0 14px rgba(242, 193, 78, 0.6); }
+.lobby-name { display: flex; gap: 8px; }
+.lobby-name input { flex: 1; }
