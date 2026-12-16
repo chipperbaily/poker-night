@@ -189,7 +189,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             <span className="hide-narrow">Session </span>{net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
           <button className="btn btn-small" onClick={() => setDialog('save')}>Save</button>
-          {realTable && <span className="real-tag hide-phone" title="Real table mode: no hints (change in ⚙ Settings)">Real table</span>}
+          <button className={`btn btn-small real-toggle ${realTable ? 'btn-on' : ''}`} onClick={() => toggleReal(!realTable)} title="Real table mode: no hints, odds, board notes or coach. Just you and the cards.">
+            Real<span className="hide-phone"> table</span>
+          </button>
           <button className={`btn btn-small ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
             🎓{coachOn && <span className="hide-phone"> Coach on</span>}
           </button>
