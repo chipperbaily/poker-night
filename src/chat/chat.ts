@@ -10,7 +10,7 @@ export interface TalkRequest {
   personality: string; // e.g. "Shark: tight and aggressive"
   /** How the character talks. */
   voice?: string;
-  /** What the table has learned about each player's style, e.g. "Ava: plays lots of hands, bluffs often". */
+  /** What the table has learned about each player's style, e.g. "Arthur: plays lots of hands, bluffs often". */
   tableReads?: string[];
   /** The game being played and its own words for the betting rounds. */
   game?: string;
