@@ -289,4 +289,42 @@ describe('online rooms', () => {
     h.room.handle(bob, { t: 'leave' });
     expect(h.room.data.hostId).toBe('host01');
   });
+
+  it('plays a sit-and-go to the end, tallies the standings, and starts a rematch', async () => {
+    const h = harness(10, { opponents: 1, mode: 'tournament', turnSeconds: 0 });
+    h.room.connect('host01');
+    const bob = (h.room.join('bob-token-1', 'Bob') as { id: string }).id;
+    h.room.connect(bob);
+    h.room.handle('host01', { t: 'start' });
+    // Both shove every hand, so the game ends quickly.
+    const auto = () => {
+      const s = h.room.data.session;
+      const l = s && getLegalActions(s.game);
+      const p = l && h.room.data.players.find((x) => x.seat === l.seat);
+      if (l && p) h.room.handle(p.id, { t: 'act', action: l.canRaise && l.maxRaiseTo !== null ? { type: 'raise', to: l.maxRaiseTo } : { type: 'call' } });
+    };
+    for (let k = 0; k < 200 && !h.last(bob)!.room.gameOver; k++) await h.run(5_000, auto);
+    const info = h.last(bob)!.room;
+    expect(info.gameOver).toBe(true);
+    expect(info.gamesPlayed).toBe(1);
+    expect(info.standings.map((x) => x.name).sort()).toEqual(['Ann', 'Bob']);
+    expect(info.standings.reduce((a, x) => a + x.wins, 0)).toBe(1);
+    expect(info.standings.reduce((a, x) => a + x.net, 0)).toBe(0);
+    // Emotes show over the sender's seat (from each viewer's own point of view).
+    h.room.handle(bob, { t: 'emote', emote: 'GG' });
+    expect(h.last(bob)!.room.emotes).toEqual([{ seat: 0, emote: 'GG', msAgo: 0 }]);
+    expect(h.last('host01')!.room.emotes[0].seat).toBe(1);
+    expect(parseClientMsg(JSON.stringify({ t: 'emote', emote: 'anything' }))).toBeNull();
+    // Only the owner can call a rematch.
+    h.room.handle(bob, { t: 'rematch' });
+    expect(h.last(bob)!.room.gamesPlayed).toBe(1);
+    expect(h.last(bob)!.room.gameOver).toBe(true);
+    h.room.handle('host01', { t: 'rematch' });
+    const again = h.last(bob)!;
+    expect(again.room.gameOver).toBe(false);
+    expect(again.view!.game.seats.every((x) => x.stack === h.room.data.settings.startingStack)).toBe(true);
+    expect(again.room.gamesPlayed).toBe(1);
+    h.room.handle('host01', { t: 'rematch', lobby: true });
+    expect(h.last(bob)!.room.started).toBe(false);
+  });
 });

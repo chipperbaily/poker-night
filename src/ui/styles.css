@@ -1196,3 +1196,20 @@ html.ios-top-fix .update-pill { top: 52px; }
 .seat-cards .seat-up .card + .card { margin-left: 0; }
 .seat-cards .seat-down .card + .card { margin-left: calc(var(--card-w) * -0.62); }
 .seat-cards .seat-up:not(:empty) { margin-left: 4px; }
+/* ---------- Online extras: emotes and standings */
+.emote-wrap { position: absolute; top: 6px; right: 8px; z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.emote-btn { font-size: 1.1em; padding: 2px 8px; border-radius: 999px; }
+.emote-pick { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }
+.emote-pick .btn { font-size: 0.9em; padding: 4px 8px; white-space: nowrap; }
+.emote-bubble { position: absolute; top: 50%; z-index: 7; background: #fff; color: #111; font-weight: 800; font-size: 0.8em; border-radius: 14px; padding: 3px 10px; white-space: nowrap; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45); pointer-events: none; animation: emote-in 3.5s ease forwards; }
+.emote-bubble.emote-big { font-size: 1.5em; padding: 0 6px; background: transparent; box-shadow: none; }
+.emote-right { left: calc(100% + 6px); transform: translateY(-50%); }
+.emote-left { right: calc(100% + 6px); transform: translateY(-50%); }
+@keyframes emote-in { 0% { opacity: 0; margin-top: 8px; } 10% { opacity: 1; margin-top: 0; } 80% { opacity: 1; } 100% { opacity: 0; } }
+.standings { width: 100%; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 8px 0; text-align: left; }
+.standings-head { font-weight: 700; margin-bottom: 4px; }
+.standings table { width: 100%; border-collapse: collapse; font-size: 0.9em; font-variant-numeric: tabular-nums; }
+.standings th { color: var(--muted); font-weight: 600; text-align: left; padding: 2px 6px; }
+.standings td { padding: 2px 6px; border-top: 1px solid var(--line); }
+.standings .pos { color: #5fd38a; }
+.standings .neg { color: #e57373; }

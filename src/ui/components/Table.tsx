@@ -24,6 +24,8 @@ interface Props {
   corner?: React.ReactNode;
   /** Shown in the bottom-left corner (your hand). */
   cornerLeft?: React.ReactNode;
+  /** Online: quick reactions shown beside seats for a few seconds. */
+  emotes?: Record<number, string>;
   /** Your turn: buttons on either side of your seat. */
   seatActions?: { left: React.ReactNode; right: React.ReactNode } | null;
 }
@@ -50,7 +52,7 @@ function seatPosition(index: number, count: number, narrow = false) {
   return { left: 50 + 45 * Math.cos(angle), top: 50 + 41 * Math.sin(angle) };
 }
 
-export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false, tellNotes, corner, cornerLeft, seatActions }: Props) {
+export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false, tellNotes, corner, cornerLeft, seatActions, emotes }: Props) {
   const { game } = session;
   const hand = game.hand;
   const seats = visibleSeats(session);
@@ -210,6 +212,8 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
                 rivals={rivals}
                 tellNotes={tellNotes}
                 dealer={!!hand && hand.dealerSeat === i}
+                emote={emotes?.[i]}
+                emoteSide={pos.left > 55 ? 'left' : 'right'}
               />
               <BetStack amount={(hand && hand.phase !== 'complete') ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
             </div>
@@ -256,6 +260,8 @@ interface SeatProps {
   open?: boolean;
   rivals?: Record<string, RivalRecord>;
   tellNotes?: TellNotes;
+  emote?: string;
+  emoteSide?: 'left' | 'right';
 }
 
 /** A bot's face and description: the regular's own look, or its personality's for older saves. */
@@ -269,7 +275,7 @@ export function botLook(meta: BotMeta | undefined): { avatar: string; title: str
   return { avatar: c.avatar, title: `${c.name} "${c.nickname}" (${pers.name}: ${pers.style}). ${c.bio}` };
 }
 
-function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, best, manyCards, open, dealer, rivals, tellNotes }: SeatProps) {
+function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, best, manyCards, open, dealer, rivals, tellNotes, emote, emoteSide = 'right' }: SeatProps) {
   const hand = session.game.hand;
   const meta = seat.meta as BotMeta | undefined;
   const look = botLook(meta);
@@ -342,6 +348,7 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
       </div>
       <div className="seat-plate">
         {dealer && <span className="dealer-btn" title="Dealer button">D</span>}
+        {emote && <span key={emote} className={`emote-bubble emote-${emoteSide} ${[...emote].length <= 2 ? 'emote-big' : ''}`}>{emote}</span>}
         <div className="seat-avatar" title={look.title}>
           {look.avatar}
         </div>
