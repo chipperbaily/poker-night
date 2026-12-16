@@ -3,7 +3,7 @@ import { RulesDialog } from '../components/RulesDialog';
 import { ShareDialog } from '../components/ShareDialog';
 import { SaveStore, SaveSummary, SlotId } from '../../storage/saves';
 import { money } from '../describe';
-import { bestSession, PlayerProfile, ratingTitle, TABLES, TablePreset, tableUnlocked } from '../../session';
+import { bestSession, PlayerProfile, rankOf, ratingTitle, tableLevel, TABLES, TablePreset, tableUnlocked } from '../../session';
 
 interface Props {
   store: SaveStore;
@@ -88,7 +88,10 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
                 <span className="table-icon">{t.icon}</span>
                 <strong>{t.name}</strong>
                 <span className="small muted">{t.blurb}</span>
-                {!open && <span className="small table-lock">🔒 Unlocks at ⭐{t.minRating.toLocaleString()} ({ratingTitle(t.minRating)})</span>}
+                <span className={`small table-level ${t.minRating > profile.rating ? 'table-stretch' : ''}`}>
+                  {tableLevel(t)}
+                  {t.minRating > 0 && <> · suggested ⭐{t.minRating.toLocaleString()}+ ({ratingTitle(t.minRating)})</>}
+                </span>
               </button>
             );
           })}
@@ -127,7 +130,10 @@ function ProfileCard({ p }: { p: PlayerProfile }) {
     <div className="profile-card">
       <div className="profile-rating">
         <div className="big">⭐ {Math.round(p.rating).toLocaleString()}</div>
-        <div className="title">{ratingTitle(p.rating)}</div>
+        <div className="title">{rankOf(p.rating).icon} {ratingTitle(p.rating)}</div>
+        {rankOf(p.rating).next && (
+          <div className="muted small">{Math.ceil(rankOf(p.rating).next!.min - p.rating)} to {rankOf(p.rating).next!.title}</div>
+        )}
         <div className="muted small">Peak {Math.round(p.peakRating).toLocaleString()}</div>
       </div>
       {hist.length > 1 && (

@@ -1246,3 +1246,18 @@ html.big .card-lg { --card-w: 64px; font-size: 1.35em; }
 /* Crowded tables: Table.tsx shrinks other players' seats and the middle until nothing covers a card */
 .felt .seat:not(.seat-human), .felt .table-center, .felt .pot, .felt .bet-stack { scale: var(--squeeze, 1); }
 .felt .seat.seat-human { scale: var(--squeeze-me, 1); }
+
+/* Rank badge on people's seats */
+.rank-tag { font-size: 0.62em; font-weight: 800; padding: 1px 4px; margin-left: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); color: var(--text); white-space: nowrap; }
+@media (max-width: 900px) { .rank-tag .rank-name { display: none; } }
+/* Rating-earned looks */
+html.theme-shark { --felt: #0d5560; --felt-dark: #073840; --rail: #10222a; }
+html.theme-pro { --felt: #3a1f5c; --felt-dark: #22113a; --rail: #120a1e; }
+html.theme-pro .felt { box-shadow: 0 0 0 3px #b48cff, inset 0 0 40px rgba(0, 0, 0, 0.45), 0 20px 40px rgba(0, 0, 0, 0.5); }
+html.theme-legend { --felt: #161616; --felt-dark: #050505; --rail: #3a2c08; }
+html.theme-legend .felt { box-shadow: 0 0 0 3px #c9a227, inset 0 0 50px rgba(201, 162, 39, 0.12), 0 20px 40px rgba(0, 0, 0, 0.6); }
+html.back-grinder .card-back { background: repeating-linear-gradient(90deg, #4a5560 0 3px, #6b7884 3px 6px); border-color: #c8d2dc; }
+html.back-shark .card-back { background: repeating-linear-gradient(135deg, #0d5560 0 5px, #14808f 5px 10px); border-color: #9fe6ee; }
+html.back-legend .card-back { background: repeating-linear-gradient(45deg, #101010 0 4px, #c9a227 4px 6px); border-color: #f2d36b; }
+.table-tile .table-level { color: var(--muted); }
+.table-tile .table-stretch { color: var(--gold); }

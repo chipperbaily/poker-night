@@ -69,6 +69,20 @@ describe('online rooms', () => {
     expect(parseClientMsg('{"t":"draw","discard":[0,1,1,9]}')).toBeNull();
   });
 
+  it('shows the rating each person brings as their rank badge', async () => {
+    const h = harness();
+    h.room.connect('host01');
+    const bob = (h.room.join('bob-token-1', 'Bob', 1260) as { id: string }).id;
+    h.room.connect(bob);
+    h.room.handle('host01', { t: 'start' });
+    await h.run(2000);
+    const [a] = views(h, ['host01']);
+    expect(a.room.players.find((p) => p.id === bob)!.rating).toBe(1260);
+    const bobSeat = a.view!.game.seats.findIndex((x) => x.name === 'Bob');
+    expect((a.view!.game.seats[bobSeat].meta as { rating?: number }).rating).toBe(1260);
+    expect(parseClientMsg(JSON.stringify({ t: 'hello', token: 'abcdefgh12', name: 'Zed', rating: 99999 }))).toMatchObject({ rating: 4000 });
+  });
+
   it('turns the table so each player sits in seat 0', () => {
     const h = harness();
     const ann = 'host01';

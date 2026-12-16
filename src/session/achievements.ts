@@ -97,4 +97,13 @@ export const TABLES: TablePreset[] = [
   { id: 'legends', icon: '🌟', name: 'Legends Lounge', blurb: '6 hard bots, tournament, $10,000, blinds up every 8 hands', minRating: 1400, settings: { opponents: 6, difficulty: 'hard', mode: 'tournament', smallBlind: 50, bigBlind: 100, startingStack: 10000, handsPerLevel: 8 } },
 ];
 
-export const tableUnlocked = (t: TablePreset, p: PlayerProfile) => p.peakRating >= t.minRating;
+// Every table is open; the rating is a suggestion of who it suits.
+export const tableUnlocked = (_t: TablePreset, _p: PlayerProfile) => true;
+/** Who a table suits, from its suggested rating. */
+export function tableLevel(t: TablePreset): string {
+  if (t.minRating >= 1400) return 'For masters';
+  if (t.minRating >= 1250) return 'For experts';
+  if (t.minRating >= 1150) return 'For advanced players';
+  if (t.minRating >= 1050) return 'For intermediate players';
+  return 'For everyone';
+}

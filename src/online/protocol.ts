@@ -35,7 +35,7 @@ export interface RoomSummary {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; token: string; name: string }
+  | { t: 'hello'; token: string; name: string; /** Your solo rating, shown as a rank badge (optional). */ rating?: number }
   | { t: 'act'; action: PlayerAction }
   | { t: 'draw'; discard: number[] }
   | { t: 'chat'; text: string }
@@ -65,6 +65,8 @@ export interface RoomPlayerInfo {
   isHost: boolean;
   /** Seat from your point of view (you are 0), or null while waiting for a seat. */
   seat: number | null;
+  /** Their solo rating, if their copy of the game sent it. */
+  rating?: number;
 }
 
 /** Quick reactions people can send at the table. */
@@ -129,7 +131,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
   switch (o.t) {
     case 'hello':
       return typeof o.token === 'string' && o.token.length >= 8 && o.token.length <= 64 && typeof o.name === 'string'
-        ? { t: 'hello', token: o.token, name: cleanName(o.name) }
+        ? { t: 'hello', token: o.token, name: cleanName(o.name), ...(typeof o.rating === 'number' && Number.isFinite(o.rating) ? { rating: Math.round(Math.max(0, Math.min(4000, o.rating))) } : {}) }
         : null;
     case 'act': {
       const a = o.action as Record<string, unknown> | undefined;

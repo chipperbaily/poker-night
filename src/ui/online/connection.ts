@@ -1,3 +1,4 @@
+import { loadProfile } from '../../storage/profile';
 /**
  * The game's side of an online room: finds the room server, creates rooms,
  * and keeps one WebSocket open (reconnecting by itself after a drop, e.g.
@@ -227,7 +228,7 @@ export class RoomConnection {
       if (this.ws !== ws) return;
       this.tries = 0;
       this.lastHeard = Date.now();
-      ws.send(JSON.stringify({ t: 'hello', token: tokenFor(this.code), name: this.name } satisfies ClientMsg));
+      ws.send(JSON.stringify({ t: 'hello', token: tokenFor(this.code), name: this.name, rating: Math.round(loadProfile().rating) } satisfies ClientMsg));
       this.setStatus('open');
       if (this.beat) clearInterval(this.beat);
       // A heartbeat every few seconds: keeps the connection alive and spots a dead one quickly

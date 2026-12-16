@@ -15,6 +15,7 @@ import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption
 import { DrawBar } from '../components/DrawBar';
 import { getBigMode, setBigMode } from '../prefs';
 import { buzz, getCoachOn, getHaptics, getPeekAlways, getRealTable, getStreetBanner, getTourDone, getUndoGrace, setCoachOn, setHaptics, setPeekAlways, setRealTable, setStreetBanner, setTourDone, setUndoGrace } from '../prefs';
+import { rankOf } from '../../session';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, nextDealerSeat, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus, localChatPossible } from '../../chat/chat';
@@ -93,6 +94,15 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const [replay, setReplay] = useState<number | null>(null);
   /** The hand the AI coach is reviewing. */
   const [aiHand, setAiHand] = useState<number | null>(null);
+  // Moving up (or down) a rank is announced.
+  const lastRank = useRef(rankOf(profile.rating).title);
+  useEffect(() => {
+    const r = rankOf(profile.rating);
+    if (r.title === lastRank.current) return;
+    const up = TITLE_ORDER.indexOf(r.title) > TITLE_ORDER.indexOf(lastRank.current);
+    lastRank.current = r.title;
+    if (!online) flash(up ? `${r.icon} Promoted to ${r.title}!` : `${r.icon} Down to ${r.title}. Win it back!`);
+  }, [profile.rating]); // eslint-disable-line react-hooks/exhaustive-deps
   // Newly earned achievements pop up for a few seconds.
   useEffect(() => {
     if (!g.newAchievements.length) return;
@@ -326,6 +336,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             thinking={tableReplay ? null : g.thinking}
             peekSeat={tableReplay ? null : peekSeat}
             rivals={profile.rivals}
+            myRating={profile.rating}
             tellNotes={profile.tellNotes}
             corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : !tableReplay && g.humanDrawTurn && drawSuggest ? <div id="draw-coach-slot" /> : null}
             cornerLeft={insightEl}
@@ -593,6 +604,8 @@ const SAMPLE_CARDS = [
   { rank: 12, suit: 'd' },
   { rank: 11, suit: 'c' },
 ] as const;
+
+const TITLE_ORDER = ['Fish', 'Rookie', 'Regular', 'Grinder', 'Shark', 'Pro', 'Legend'];
 
 function SettingsDialog({
   online,
@@ -947,10 +960,10 @@ function LookPicker({ label, options, value, profile, onPick }: { label: string;
               className={`look-swatch ${value === o.id ? 'on' : ''}`}
               disabled={!open}
               onClick={() => onPick(o.id)}
-              title={open ? o.name : `${o.name}: earn ${o.needs} achievements to unlock`}
+              title={open ? o.name : o.minRating ? `${o.name}: reach ⭐${o.minRating.toLocaleString()} (${ratingTitle(o.minRating)}) to unlock` : `${o.name}: earn ${o.needs} achievements to unlock`}
             >
               <span className="look-chip" style={{ background: o.swatch }}>{open ? '' : '🔒'}</span>
-              <small>{open ? o.name : `${o.needs} 🏆`}</small>
+              <small>{open ? o.name : o.minRating ? `⭐${o.minRating.toLocaleString()}` : `${o.needs} 🏆`}</small>
             </button>
           );
         })}

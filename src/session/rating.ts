@@ -90,6 +90,21 @@ export function emptyProfile(): PlayerProfile {
 const TITLES: [number, string][] = [
   [1600, 'Legend'], [1400, 'Pro'], [1250, 'Shark'], [1100, 'Grinder'], [1000, 'Regular'], [900, 'Rookie'], [0, 'Fish'],
 ];
+/** Rank badges: the title for a rating, with its icon. */
+const RANK_ICONS: Record<string, string> = { Legend: '🏆', Pro: '🎖️', Shark: '🦈', Grinder: '⚙️', Regular: '🃏', Rookie: '🌱', Fish: '🐟' };
+export interface Rank {
+  title: string;
+  icon: string;
+  min: number;
+  /** The next rank up and the rating it needs, if any. */
+  next: { title: string; min: number } | null;
+}
+export function rankOf(rating: number): Rank {
+  const i = TITLES.findIndex(([min]) => rating >= min);
+  const [min, title] = TITLES[i];
+  const up = i > 0 ? TITLES[i - 1] : null;
+  return { title, icon: RANK_ICONS[title] ?? '⭐', min, next: up ? { title: up[1], min: up[0] } : null };
+}
 export function ratingTitle(rating: number): string {
   return TITLES.find(([min]) => rating >= min)![1];
 }

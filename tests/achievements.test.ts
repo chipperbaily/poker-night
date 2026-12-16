@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HandCategory } from '../src/engine';
-import { checkAchievements, emptyProfile, HandFacts, TABLES, tableUnlocked } from '../src/session';
+import { checkAchievements, emptyProfile, HandFacts, TABLES, tableLevel, tableUnlocked } from '../src/session';
 
 const facts = (over: Partial<HandFacts> = {}): HandFacts => ({
   won: 0, net: 0, bigBlind: 10, showdownWin: null, royal: false, bluffWin: false, stack: 1000, startingStack: 1000,
@@ -24,13 +24,10 @@ describe('achievements', () => {
     expect(checkAchievements(p, null).some((a) => a.id === 'all-games')).toBe(true);
   });
 
-  it('unlocks tables by best-ever rating', () => {
+  it('opens every table and labels who it suits', () => {
     const p = emptyProfile();
-    const open = () => TABLES.filter((t) => tableUnlocked(t, p)).map((t) => t.id);
-    expect(open()).toEqual(['kitchen', 'card-room']);
-    p.peakRating = 1260;
-    p.rating = 900; // a bad run doesn't lock you out again
-    expect(open()).toContain('shark-tank');
-    expect(open()).not.toContain('legends');
+    expect(TABLES.every((t) => tableUnlocked(t, p))).toBe(true);
+    expect(tableLevel(TABLES.find((t) => t.id === 'kitchen')!)).toBe('For everyone');
+    expect(tableLevel(TABLES.find((t) => t.id === 'legends')!)).toBe('For masters');
   });
 });

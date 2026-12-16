@@ -29,6 +29,8 @@ export interface RoomPlayer {
   leaving?: boolean;
   /** Time-outs in a row; reset when the player acts. */
   timeouts: number;
+  /** Solo rating they brought, shown as a rank badge. */
+  rating?: number;
 }
 
 export interface RoomData {
@@ -155,17 +157,18 @@ export class Room {
   }
 
   /** A player says hello (new or coming back). Returns their id, or an error to show them. */
-  join(token: string, name: string): { id: string } | { error: string } {
+  join(token: string, name: string, rating?: number): { id: string } | { error: string } {
     if (this.data.banned.includes(token)) return { error: 'The room owner removed you from this room.' };
     const known = this.data.players.find((p) => p.token === token);
     if (known) {
+      if (rating !== undefined) known.rating = rating;
       if (known.leaving && known.seat === null) known.leaving = false;
       return { id: known.id };
     }
     if (!this.canSeatNewcomer()) return { error: this.data.session && this.data.settings.mode === 'tournament' ? 'This tournament has already started.' : 'This table is full.' };
     const id = this.newId();
     const clean = this.uniqueName(cleanName(name));
-    this.data.players.push({ id, token, name: clean, seat: null, buyIns: 0, rebuys: 0, timeouts: 0 });
+    this.data.players.push({ id, token, name: clean, seat: null, buyIns: 0, rebuys: 0, timeouts: 0, ...(rating !== undefined ? { rating } : {}) });
     if (this.paused) {
       this.paused = false;
       this.chat('Play resumes: someone joined.');
@@ -657,6 +660,7 @@ export class Room {
         connected: this.connected.has(x.id),
         isHost: x.id === this.data.hostId,
         seat: x.seat === null ? null : f(x.seat),
+        ...(x.rating !== undefined ? { rating: x.rating } : {}),
       })),
       settings: this.data.settings,
       turnSeconds: this.data.turnSeconds,
@@ -684,6 +688,8 @@ export class Room {
     // Other people show as people, not as bots.
     view.game.seats.forEach((seat, i) => {
       if (i > 0 && seat.isHuman) seat.meta = { ...seat.meta, online: true, connected: room.players.some((x) => x.seat === i && x.connected) };
+      const rating = room.players.find((x) => x.seat === i)?.rating;
+      if (seat.isHuman && rating !== undefined) seat.meta = { ...seat.meta, rating };
     });
     const ownerSeat = room.players.find((x) => x.isHost)?.seat;
     if (ownerSeat !== null && ownerSeat !== undefined && view.game.seats[ownerSeat]) view.game.seats[ownerSeat].meta = { ...view.game.seats[ownerSeat].meta, online: true, owner: true };

@@ -188,7 +188,7 @@ export class PokerRoom extends DurableObject<Env> {
     if (who === undefined) return;
     if (who === null) {
       if (msg.t !== 'hello') return;
-      const res = room.join(msg.token, msg.name);
+      const res = room.join(msg.token, msg.name, msg.rating);
       if ('error' in res) {
         ws.send(JSON.stringify({ t: 'error', message: res.error, fatal: true } satisfies ServerMsg));
         ws.close(4003, 'Refused');

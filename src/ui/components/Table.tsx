@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, sameCard, Seat } from '../../engine';
 import { BotMeta, getCharacter, getCue, getPersonality } from '../../bots';
-import { GameSession, HUMAN_SEAT, RivalRecord, rivalryLabel, visibleSeats } from '../../session';
+import { GameSession, HUMAN_SEAT, rankOf, RivalRecord, rivalryLabel, visibleSeats } from '../../session';
 import { actionBadge, money, streetLabel, youify } from '../describe';
 import { CardView, EmptyCardSlot } from './CardView';
 import { BetStack, ChipStack, FlightLayer, Pos, POT_POS, PotCounter, useTableEffects } from './Chips';
@@ -16,6 +16,8 @@ interface Props {
   peekSeat?: number | null;
   /** Your record against the regulars, for rivalry badges. */
   rivals?: Record<string, RivalRecord>;
+  /** Your rating, for the rank badge on your seat (solo games; online seats carry their own). */
+  myRating?: number;
   /** Practice: show everyone's cards once you've answered. */
   revealAll?: boolean;
   /** What you've learned about each regular's tells. */
@@ -52,7 +54,7 @@ function seatPosition(index: number, count: number, narrow = false) {
   return { left: 50 + 45 * Math.cos(angle), top: 50 + 41 * Math.sin(angle) };
 }
 
-export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false, tellNotes, corner, cornerLeft, seatActions, emotes }: Props) {
+export function Table({ session, thinking, peekSeat = null, rivals, myRating, revealAll = false, tellNotes, corner, cornerLeft, seatActions, emotes }: Props) {
   const { game } = session;
   const hand = game.hand;
   const seats = visibleSeats(session);
@@ -257,6 +259,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
                 open={showdown && shown.has(i)}
                 best={showdown ? shown.get(i)?.hand.cards : undefined}
                 rivals={rivals}
+                rating={(game.seats[i].meta as { rating?: number } | undefined)?.rating ?? (i === HUMAN_SEAT && !game.seats.some((p) => p.meta?.online) ? myRating : undefined)}
                 tellNotes={tellNotes}
                 dealer={!!hand && hand.dealerSeat === i}
                 emote={emotes?.[i]}
@@ -305,6 +308,8 @@ interface SeatProps {
   dealer?: boolean;
   /** Showdown: spread shown cards out so they're easy to read. */
   open?: boolean;
+  /** People only: their rating, shown as a rank badge. */
+  rating?: number;
   rivals?: Record<string, RivalRecord>;
   tellNotes?: TellNotes;
   emote?: string;
@@ -322,7 +327,7 @@ export function botLook(meta: BotMeta | undefined): { avatar: string; title: str
   return { avatar: c.avatar, title: `${c.name} "${c.nickname}" (${pers.name}: ${pers.style}). ${c.bio}` };
 }
 
-function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, best, manyCards, open, dealer, rivals, tellNotes, emote, emoteSide = 'right' }: SeatProps) {
+function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, best, manyCards, open, dealer, rivals, rating, tellNotes, emote, emoteSide = 'right' }: SeatProps) {
   const hand = session.game.hand;
   const meta = seat.meta as BotMeta | undefined;
   const look = botLook(meta);
@@ -406,6 +411,10 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
           <div className="seat-name">
             {seat.name}
             {rivalry && <span className="rival-badge" title={`${rivalry.label}: ${rivalry.detail}`}>{rivalry.icon}</span>}
+            {rating !== undefined && (() => {
+              const r = rankOf(rating);
+              return <span className="rank-tag" title={`${r.title}: rated ${Math.round(rating).toLocaleString()}`}>{r.icon}<span className="rank-name"> {r.title}</span></span>;
+            })()}
             {onlineTable && !seat.isHuman && <span className="bot-tag" title="A bot, played by the game">🤖 BOT</span>}
             {onlineTable && !!meta?.owner && <span className="owner-tag" title="Room owner: picks the game and table settings">{index === HUMAN_SEAT ? '👑' : '👑 OWNER'}</span>}
             {meta?.difficulty && <span className={`diff diff-${meta.difficulty}`}>{meta.difficulty[0].toUpperCase()}</span>}
