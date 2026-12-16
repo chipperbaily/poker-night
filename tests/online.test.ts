@@ -301,7 +301,7 @@ describe('online rooms', () => {
       const s = h.room.data.session;
       const l = s && getLegalActions(s.game);
       const p = l && h.room.data.players.find((x) => x.seat === l.seat);
-      if (l && p) h.room.handle(p.id, { t: 'act', action: l.canRaise ? { type: 'raise', to: l.maxRaiseTo } : { type: 'call' } });
+      if (l && p) h.room.handle(p.id, { t: 'act', action: l.canRaise && l.maxRaiseTo !== null ? { type: 'raise', to: l.maxRaiseTo } : { type: 'call' } });
     };
     for (let k = 0; k < 200 && !h.last(bob)!.room.gameOver; k++) await h.run(5_000, auto);
     const info = h.last(bob)!.room;
