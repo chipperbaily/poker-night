@@ -91,7 +91,7 @@ export function ShareDialog({ onClose }: { onClose: () => void }) {
           <input readOnly value={url} onFocus={(e) => e.target.select()} />
           <button className="btn btn-small" onClick={copy}>{copied ? 'Copied ✓' : 'Copy'}</button>
           {canShare && (
-            <button className="btn btn-small" onClick={() => navigator.share({ title: "Hold'em Table", text: 'Play poker against bots', url }).catch(() => {})}>
+            <button className="btn btn-small" onClick={() => navigator.share({ title: "Chipper's Poker Night", text: 'Play poker against bots', url }).catch(() => {})}>
               Share…
             </button>
           )}

@@ -25,7 +25,7 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
   const [share, setShare] = useState(false);
   return (
     <div className="home">
-      <h1 className="logo">♠ Hold'em Table ♥</h1>
+      <h1 className="logo">♠ Chipper's Poker Night ♥</h1>
       <p className="tagline">Texas Hold'em against bots that think for themselves.</p>
       <ProfileCard p={profile} />
       <div className="home-actions">

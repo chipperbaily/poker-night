@@ -1,6 +1,6 @@
 {
-  "name": "Hold'em Table",
-  "short_name": "Poker",
+  "name": "Chipper's Poker Night",
+  "short_name": "Poker Night",
   "description": "Poker against bots that think for themselves: Hold'em, Omaha, Stud, Draw and more.",
   "start_url": "./",
   "scope": "./",

@@ -1,4 +1,4 @@
-# Hold'em Table
+# Chipper's Poker Night
 
 Texas Hold'em against 1 to 6 AI bots. Runs in a browser now; built to be wrapped as a phone app later (Capacitor).
 
