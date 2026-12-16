@@ -133,7 +133,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     if (humanTurn || g.humanDrawTurn) buzz(online ? [90, 70, 90] : 25);
   }, [humanTurn, !!g.humanDrawTurn]); // eslint-disable-line react-hooks/exhaustive-deps
   // Online, in another tab or app: the page title says it's your turn.
-  const myTurnOnline = !!online && !!(humanTurn || g.humanDrawTurn);
+  const myTurnOnline = !!online && !online.room.paused && !!(humanTurn || g.humanDrawTurn);
   useEffect(() => {
     if (!myTurnOnline) return;
     const before = document.title;
@@ -347,7 +347,21 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               <>
                 {online ? (
                   <div className="turn-wrap">
-                    <div className="your-turn-banner">🔔 Your turn</div>
+                    {online.room.paused ? (
+                      <div className="your-turn-banner turn-paused">
+                        <span>⏸ Paused · your turn</span>
+                        <button className="btn btn-small turn-pause" onClick={() => online.onPause(false)}>▶ Resume</button>
+                      </div>
+                    ) : (
+                    <div className="your-turn-banner">
+                      <span>🔔 Your turn</span>
+                      {online.room.canPause && (
+                        <button className="btn btn-small turn-pause" onClick={() => online.onPause(true)} title="You're the only person here, so you can pause the game">
+                          ⏸ Pause
+                        </button>
+                      )}
+                    </div>
+                    )}
                     <TurnClock online={online} />
                     <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={act} coach={advice} coachOn={coachOn} seatButtons />
                   </div>
