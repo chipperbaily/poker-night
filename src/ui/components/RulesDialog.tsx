@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getVariant, listBettingStructures, listVariants, parseCard, TableConfig } from '../../engine';
 import { GameGuide } from './GameGuide';
 import { CardView } from './CardView';
+import { useEscape } from './useEscape';
 
 /** Hand rankings with tie-breakers, how each game is played, betting styles and table lingo. */
 const RANKINGS: { name: string; cards: string; what: string; ties: string }[] = [
@@ -40,6 +41,7 @@ export type Tab = 'game' | 'rankings' | 'games' | 'betting' | 'lingo';
 
 export function RulesDialog({ onClose, variantId, config, start = 'rankings', onTour }: { onClose: () => void; variantId?: string; config?: TableConfig; start?: Tab; onTour?: () => void }) {
   const [tab, setTab] = useState<Tab>(start === 'game' && !variantId ? 'rankings' : start);
+  useEscape(onClose);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>

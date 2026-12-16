@@ -347,20 +347,56 @@ export function InviteBox({ code, myName, onRename }: { code: string; myName?: s
 /** Your name at the table, changeable any time. */
 function NameEdit({ name, onRename }: { name: string; onRename: (name: string) => void }) {
   const [text, setText] = useState(name);
-  useEffect(() => setText(name), [name]);
+  // What you asked for, until the room answers with your new name.
+  const [asked, setAsked] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    setText(name);
+    if (asked !== null) {
+      setAsked(null);
+      setSaved(true);
+    }
+  }, [name]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(false), 2500);
+    return () => clearTimeout(t);
+  }, [saved]);
+  // No answer (e.g. the name was already yours): stop waiting after a moment.
+  useEffect(() => {
+    if (asked === null) return;
+    const t = setTimeout(() => setAsked(null), 4000);
+    return () => clearTimeout(t);
+  }, [asked]);
+  const changed = !!text.trim() && text.trim() !== name;
   const save = () => {
     const n = text.trim();
     if (!n || n === name) return;
     setOnlineName(n);
+    setSaved(false);
+    setAsked(n);
     onRename(n);
   };
   return (
     <div className="field" style={{ width: '100%', textAlign: 'left' }}>
       <span>Your name at the table</span>
       <div className="lobby-name">
-        <input value={text} maxLength={16} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === 'Enter' && save()} aria-label="Your name" />
-        <button className="btn btn-call" disabled={!text.trim() || text.trim() === name} onClick={save}>Save</button>
+        <input
+          value={text}
+          maxLength={16}
+          onChange={(e) => {
+            setText(e.target.value);
+            setSaved(false);
+          }}
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => e.key === 'Enter' && save()}
+          aria-label="Your name"
+        />
+        <button className={`btn ${saved ? 'btn-raise' : 'btn-call'}`} disabled={!changed || asked !== null} onClick={save}>
+          {asked !== null ? 'Saving…' : saved ? 'Saved ✓' : 'Save'}
+        </button>
       </div>
+      {saved && asked === null && <small className="muted">Everyone at the table now sees you as {name}.</small>}
     </div>
   );
 }
