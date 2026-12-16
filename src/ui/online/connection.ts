@@ -108,7 +108,7 @@ export function setUrlRoom(code: string | null) {
   const url = new URL(location.href);
   if (code) url.searchParams.set('room', code);
   else url.searchParams.delete('room');
-  history.replaceState(null, '', url.toString());
+  history.replaceState(history.state, '', url.toString());
 }
 
 // ---- Talking to the server.
