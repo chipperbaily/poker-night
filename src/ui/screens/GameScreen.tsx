@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { canStartHand, cardToInt, getLegalActions, getPlayerView, getVariant } from '../../engine';
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
+import { ShareDialog } from '../components/ShareDialog';
 import { GameSwitchDialog, NextGameRow } from '../components/GameSwitch';
 import { AiCoachDialog } from '../components/AiCoachDialog';
 import { AI_COACH_SYSTEM, handPrompt } from '../aiCoach';
@@ -13,7 +14,7 @@ import { DrawBar } from '../components/DrawBar';
 import { getCoachOn, getPeekAlways, getRealTable, setCoachOn, setPeekAlways, setRealTable } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
-import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus } from '../../chat/chat';
+import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus, localChatPossible } from '../../chat/chat';
 import { applyDeckStyle, DeckStyle, getDeckStyle } from '../prefs';
 import { CardView } from '../components/CardView';
 import { SaveStore, SLOT_IDS, SlotId } from '../../storage/saves';
@@ -43,7 +44,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const [tableReplay, setTableReplay] = useState<{ number: number; steps: ReplayStep[]; k: number } | null>(null);
   const g = useGame(initial, store, chat, profile, onProfile, tableReplay !== null);
   const { session, legal, humanTurn } = g;
-  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'game-rules' | 'games'>(null);
+  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'game-rules' | 'games' | 'share'>(null);
   const [toast, setToast] = useState<string | null>(null);
   // Hide the right-hand column (log, history, chat) to give the table more room.
   const [sideHidden, setSideHiddenState] = useState(() => localStorage.getItem('holdem.sideHidden') === '1');
@@ -188,6 +189,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           </button>
           <button className="btn btn-small hide-narrow" onClick={() => setDialog('games')} title="Switch games">🔀</button>
           <button className="btn btn-small" onClick={() => setDialog('rules')} title="How to play this game, hand rankings and rules">?</button>
+          <button className="btn btn-small hide-narrow" onClick={() => setDialog('share')} title="Share, or play on your phone (QR code)">📲</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
           <button className="btn btn-small hide-phone" onClick={() => setSideHidden(!sideHidden)} title={sideHidden ? 'Show the side panel (hand log, history, chat)' : 'Hide the side panel for a bigger table'}>
             {sideHidden ? '⇤' : '⇥'}
@@ -291,6 +293,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       {(dialog === 'rules' || dialog === 'game-rules') && (
         <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} start={dialog === 'game-rules' ? 'game' : 'rankings'} />
       )}
+      {dialog === 'share' && <ShareDialog onClose={() => setDialog(null)} />}
       {dialog === 'games' && (
         <GameSwitchDialog session={session} onPick={g.pickNextGame} onChange={g.updateSettings} onClose={() => setDialog(null)} onRules={() => setDialog('game-rules')} />
       )}
@@ -364,7 +367,8 @@ function EndPanel({ session, onRebuy, onNewGame, onExit }: { session: GameSessio
 
 const CHAT_MODES: { mode: ChatMode; label: string }[] = [
   { mode: 'off', label: 'Off' },
-  { mode: 'local', label: 'Claude Code (this PC)' },
+  // Only offered when it can work: under `npm run dev`, opened on the PC itself.
+  ...(localChatPossible() ? [{ mode: 'local' as ChatMode, label: 'Claude Code (this PC)' }] : []),
   { mode: 'api', label: 'API key' },
 ];
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings, PlayerProfile, TablePreset } from '../session';
+import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings, emptyProfile, PlayerProfile, TablePreset } from '../session';
 import { loadProfile, saveProfile } from '../storage/profile';
 import { LocalSaveStore, SlotId } from '../storage/saves';
 import { ChatConfig, createChat, getChatConfig, saveChatConfig } from '../chat/chat';
@@ -52,7 +52,19 @@ export function App() {
   };
 
   if (screen.name === 'practice') return <PracticeScreen onBack={() => setScreen({ name: 'home' })} />;
-  if (screen.name === 'stats') return <StatsScreen profile={profile} chat={chat} onBack={() => setScreen({ name: 'home' })} />;
+  if (screen.name === 'stats')
+    return (
+      <StatsScreen
+        profile={profile}
+        chat={chat}
+        onBack={() => setScreen({ name: 'home' })}
+        onReset={() => {
+          updateProfile(emptyProfile());
+          localStorage.removeItem('holdem.practice');
+          localStorage.removeItem('holdem.daily');
+        }}
+      />
+    );
   if (screen.name === 'setup') {
     return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => setScreen({ name: 'home' })} />;
   }

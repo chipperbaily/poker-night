@@ -94,6 +94,11 @@ function sameOrigin(req: IncomingMessage): boolean {
   }
 }
 
+function fromThisPc(req: IncomingMessage): boolean {
+  const a = req.socket.remoteAddress ?? '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+
 function send(res: ServerResponse, code: number, body: unknown) {
   res.statusCode = code;
   res.setHeader('Content-Type', 'application/json');
@@ -119,6 +124,9 @@ export function claudeCodeChat(): Plugin {
     configureServer(server) {
       server.middlewares.use('/api/claude-chat', async (req, res) => {
         if (!sameOrigin(req)) return send(res, 403, { error: 'forbidden' });
+        // Claude Code runs on this PC with your sign-in: only this PC may use it, even when the
+        // game is shared on your Wi-Fi with `npm run dev -- --host`.
+        if (!fromThisPc(req)) return send(res, 403, { error: 'Table talk through Claude Code only works on the PC running the game' });
         if (req.method === 'GET' && (req.url === '/status' || req.url?.startsWith('/status?'))) {
           return send(res, 200, await checkStatus());
         }

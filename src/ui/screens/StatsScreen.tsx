@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { CATEGORY_NAMES, HandCategory, listVariants } from '../../engine';
 import { ACHIEVEMENTS, bestSession, PlayerProfile, ratingTitle, rivalryLabel } from '../../session';
 import { CAST, getCue, getPersonality } from '../../bots';
@@ -66,7 +67,8 @@ function StyleCard({ p }: { p: PlayerProfile }) {
   );
 }
 
-export function StatsScreen({ profile: p, onBack, chat }: { profile: PlayerProfile; onBack: () => void; chat?: ChatService }) {
+export function StatsScreen({ profile: p, onBack, chat, onReset }: { profile: PlayerProfile; onBack: () => void; chat?: ChatService; onReset?: () => void }) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const next = TITLE_STEPS.find((t) => t > p.rating);
   const grades = p.coachGrades;
   const graded = grades.good + grades.ok + grades.mistake;
@@ -78,6 +80,19 @@ export function StatsScreen({ profile: p, onBack, chat }: { profile: PlayerProfi
         <button className="btn btn-small" onClick={onBack}>← Back</button>
         <h2>Your stats</h2>
       </div>
+      {confirmReset && onReset && (
+        <div className="modal-bg" onClick={() => setConfirmReset(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Start your record over?</h3>
+            <p>This erases your rating (back to 1,000), lifetime stats, achievements, rivalries, coach notebook and practice scores. <strong>It can't be undone.</strong></p>
+            <p className="muted">Saved games and your settings are kept.</p>
+            <div className="reset-btns">
+              <button className="btn btn-fold" onClick={() => { onReset(); setConfirmReset(false); }}>Yes, reset everything</button>
+              <button className="btn btn-call" onClick={() => setConfirmReset(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <section className="stats-card">
         <div className="stats-rating">
@@ -213,6 +228,11 @@ export function StatsScreen({ profile: p, onBack, chat }: { profile: PlayerProfi
           })}
         </div>
       </section>
+      {onReset && (
+        <section className="stats-card stats-reset">
+          <button className="btn btn-small btn-fold" onClick={() => setConfirmReset(true)}>Reset rating & stats…</button>
+        </section>
+      )}
     </div>
   );
 }

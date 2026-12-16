@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { RulesDialog } from '../components/RulesDialog';
+import { ShareDialog } from '../components/ShareDialog';
 import { SaveStore, SaveSummary, SlotId } from '../../storage/saves';
 import { money } from '../describe';
 import { bestSession, PlayerProfile, ratingTitle, TABLES, TablePreset, tableUnlocked } from '../../session';
@@ -21,6 +22,7 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
   const auto = saves.find((s) => s.slot === 'auto');
   const slots = saves.filter((s) => s.slot !== 'auto');
   const [rules, setRules] = useState(false);
+  const [share, setShare] = useState(false);
   return (
     <div className="home">
       <h1 className="logo">♠ Hold'em Table ♥</h1>
@@ -54,8 +56,12 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
           <button className="btn btn-small" onClick={() => setRules(true)}>
             📖 Hand rankings & rules
           </button>
+          <button className="btn btn-small" onClick={() => setShare(true)}>
+            📲 Share / play on phone
+          </button>
         </div>
       </div>
+      {share && <ShareDialog onClose={() => setShare(false)} />}
       <div className="tables">
         <h3>Tables</h3>
         <div className="table-grid">

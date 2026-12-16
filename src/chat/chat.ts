@@ -69,10 +69,22 @@ export function chatModelFor(c: ChatConfig): ChatModel {
   return c.model ?? (c.mode === 'api' ? 'opus' : 'haiku');
 }
 
+/**
+ * "Claude Code (this PC)" only works under `npm run dev`, opened on the PC itself:
+ * not on a hosted copy (Netlify) and not from a phone on the Wi-Fi.
+ */
+export function localChatPossible(): boolean {
+  if (!import.meta.env.DEV || typeof location === 'undefined') return false;
+  const h = location.hostname;
+  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]';
+}
+
 export function getChatConfig(): ChatConfig {
   const apiKey = getStoredApiKey();
   const saved = localStorage.getItem(MODE_STORAGE) as ChatMode | null;
-  const mode: ChatMode = saved === 'off' || saved === 'local' || saved === 'api' ? saved : apiKey ? 'api' : 'off';
+  let mode: ChatMode = saved === 'off' || saved === 'local' || saved === 'api' ? saved : apiKey ? 'api' : 'off';
+  // Hosted or on a phone: fall back from Claude Code to the API key (if there is one) or off.
+  if (mode === 'local' && !localChatPossible()) mode = apiKey ? 'api' : 'off';
   const m = localStorage.getItem(MODEL_STORAGE);
   const model = CHAT_MODELS.some((x) => x.id === m) ? (m as ChatModel) : undefined;
   return { mode, apiKey, model };
@@ -86,7 +98,7 @@ export function saveChatConfig(c: ChatConfig) {
 }
 
 export function createChat(c: ChatConfig): ChatService {
-  if (c.mode === 'local') return new LocalClaudeCodeChat(chatModelFor(c));
+  if (c.mode === 'local' && localChatPossible()) return new LocalClaudeCodeChat(chatModelFor(c));
   if (c.mode === 'api' && c.apiKey) return new ClaudeChat(c.apiKey, chatModelFor(c));
   return noChat;
 }
