@@ -1168,3 +1168,6 @@ html.ios-top-fix .update-pill { top: 52px; }
 .update-pill button { border: 0; background: none; color: #1a1200; font: inherit; font-weight: 800; cursor: pointer; }
 .update-go { padding: 7px 6px 7px 16px; font-size: 0.95em; }
 .update-x { padding: 0 14px 0 8px; font-size: 1.2em; opacity: 0.7; }
+.owner-tag { font-size: 0.6em; font-weight: 800; padding: 1px 4px; border-radius: 4px; background: var(--gold); color: #1a1200; margin-left: 4px; letter-spacing: 0.3px; white-space: nowrap; }
+.lobby-players .owner-tag { font-size: 0.72em; margin-left: 6px; }
+.owner-note { background: var(--panel-2); border: 1px solid var(--gold); border-radius: 8px; padding: 8px 12px; font-size: 0.9em; margin-bottom: 10px; }

@@ -429,7 +429,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         <Modal title={`Room ${online.room.code}`} onClose={() => setDialog(null)}>
           {online.invite}
           <div className="small muted">
-            {online.rtt !== null && <>Connection: {online.rtt} ms{online.rtt > 1500 ? ' (slow: try Wi-Fi)' : ''} · </>}At the table: {online.room.players.map((p) => `${p.name}${p.isHost ? ' 👑' : ''}${p.connected ? '' : ' (away)'}`).join(', ')}
+            {online.rtt !== null && <>Connection: {online.rtt} ms{online.rtt > 1500 ? ' (slow: try Wi-Fi)' : ''} · </>}At the table: {online.room.players.map((p) => `${p.name}${p.isHost ? ' 👑 (owner)' : ''}${p.connected ? '' : ' (away)'}`).join(', ')}
           </div>
           <div className="setup-btns">
             <button className="btn btn-fold" onClick={online.onLeave}>🚪 Leave room</button>
@@ -478,7 +478,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           onRealTable={toggleReal}
           onGames={() => setDialog('games')}
           onSave={() => setDialog('save')}
-          online={online ? { isHost } : undefined}
+          online={online ? { isHost, owner: online.room.players.find((p) => p.isHost)?.name ?? 'the room owner' } : undefined}
         />
       )}
 
@@ -552,7 +552,7 @@ function SettingsDialog({
   realTable: boolean;
   onRealTable: (on: boolean) => void;
   /** Online rooms: only the host sets the bot speed, and bot table talk is off. */
-  online?: { isHost: boolean };
+  online?: { isHost: boolean; owner: string };
   session: GameSession;
   onClose: () => void;
   onChange: (p: Partial<GameSession['settings']>) => void;
@@ -580,6 +580,13 @@ function SettingsDialog({
   };
   return (
     <Modal title="Settings" onClose={onClose}>
+      {online && (
+        <div className="owner-note">
+          {online.isHost
+            ? <>👑 You own this room: you pick the game and the table settings. If you leave (or are away for 30 seconds), the room passes to someone still here.</>
+            : <>👑 <strong>{online.owner}</strong> owns this room and picks the game and table settings. If they leave, the room passes to someone still here.</>}
+        </div>
+      )}
       {(!online || online.isHost) && (
         <div className="field">
           <span>Game</span>

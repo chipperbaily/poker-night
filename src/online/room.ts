@@ -56,6 +56,8 @@ export interface RoomDeps {
 
 /** How long a disconnected player gets before the game checks or folds for them. */
 export const AWAY_MS = 6000;
+/** How long the room owner can be away before someone who's here takes over. */
+export const OWNER_AWAY_MS = 30_000;
 /** Pause between hands, unless everyone presses Next sooner. */
 export const NEXT_HAND_MS = 7000;
 const FIRST_HAND_MS = 1200;
@@ -125,6 +127,8 @@ export class Room {
   private sentHistory = new Map<string, string>();
   /** Paused by the only person in the room. Ends as soon as someone else joins. */
   private paused = false;
+  /** When the owner's connection dropped. */
+  private ownerAwaySince: number | null = null;
 
   constructor(public data: RoomData, private deps: RoomDeps) {}
 
@@ -143,7 +147,7 @@ export class Room {
 
   /** A player says hello (new or coming back). Returns their id, or an error to show them. */
   join(token: string, name: string): { id: string } | { error: string } {
-    if (this.data.banned.includes(token)) return { error: 'The host removed you from this room.' };
+    if (this.data.banned.includes(token)) return { error: 'The room owner removed you from this room.' };
     const known = this.data.players.find((p) => p.token === token);
     if (known) {
       if (known.leaving && known.seat === null) known.leaving = false;
@@ -163,6 +167,7 @@ export class Room {
 
   connect(id: string): void {
     this.connected.add(id);
+    this.checkOwner();
     // A new connection has nothing yet: send it everything.
     this.sentHistory.delete(id);
     this.touch();
@@ -171,6 +176,7 @@ export class Room {
 
   disconnect(id: string): void {
     this.connected.delete(id);
+    this.checkOwner();
     this.changed(false);
   }
 
@@ -222,6 +228,9 @@ export class Room {
     const p = this.player(id);
     if (!p) return;
     this.touch();
+    const ownerBefore = this.data.hostId;
+    this.checkOwner();
+    if (this.data.hostId !== ownerBefore) this.changed(true);
     const isHost = id === this.data.hostId;
     const s = this.data.session;
     try {
@@ -229,11 +238,11 @@ export class Room {
         case 'ping':
           return this.deps.send(id, { t: 'pong' });
         case 'start':
-          if (!isHost) return this.err(id, 'Only the host can start the game.');
+          if (!isHost) return this.err(id, 'Only the room owner can start the game.');
           if (!s) this.start();
           return;
         case 'settings':
-          if (!isHost) return this.err(id, 'Only the host can change the table.');
+          if (!isHost) return this.err(id, 'Only the room owner can change the game and table.');
           return this.updateSettings(msg.patch, msg.turnSeconds);
         case 'pick-game':
           if (!isHost || !s) return;
@@ -244,9 +253,9 @@ export class Room {
           const target = this.player(msg.playerId);
           if (!target) return;
           this.data.banned.push(target.token);
-          this.chat(`The host removed ${target.name}.`);
+          this.chat(`The room owner removed ${target.name}.`);
           this.leave(target);
-          this.deps.send(target.id, { t: 'error', message: 'The host removed you from this room.', fatal: true });
+          this.deps.send(target.id, { t: 'error', message: 'The room owner removed you from this room.', fatal: true });
           return this.changed(true);
         }
         case 'leave':
@@ -315,15 +324,30 @@ export class Room {
       p.leaving = true;
     }
     this.connected.delete(p.id);
-    if (this.data.hostId === p.id) {
-      const next = this.data.players.find((x) => x !== p && !x.leaving && this.connected.has(x.id)) ?? this.data.players.find((x) => x !== p && !x.leaving);
-      if (next) {
-        this.data.hostId = next.id;
-        if (this.data.session) this.chat(`${next.name} is the host now.`);
-      }
-    }
+    if (this.data.hostId === p.id) this.passOwnership(p);
     // Between hands the seat can change hands right away.
     if (this.data.session && !handInProgress(this.data.session)) this.applySeatChanges();
+  }
+
+  /** The owner left (or has been away too long): the next person here owns the room. */
+  private passOwnership(from: RoomPlayer, onlyIfHere = false) {
+    const next = this.data.players.find((x) => x !== from && !x.leaving && this.connected.has(x.id)) ?? (onlyIfHere ? undefined : this.data.players.find((x) => x !== from && !x.leaving));
+    if (!next) return;
+    this.data.hostId = next.id;
+    this.ownerAwaySince = null;
+    this.chat(`${next.name} owns the room now${from.leaving || !this.data.players.includes(from) ? '' : ` (${from.name} is away)`}.`);
+  }
+
+  /** An owner who has been gone for a while hands the room to someone who's here. */
+  private checkOwner() {
+    const owner = this.player(this.data.hostId);
+    if (!owner) return;
+    if (this.connected.has(owner.id)) {
+      this.ownerAwaySince = null;
+      return;
+    }
+    this.ownerAwaySince ??= this.deps.now();
+    if (this.deps.now() - this.ownerAwaySince >= OWNER_AWAY_MS) this.passOwnership(owner, true);
   }
 
   private updateSettings(patch: Partial<GameSettings>, turnSeconds?: number) {
@@ -575,6 +599,8 @@ export class Room {
     view.game.seats.forEach((seat, i) => {
       if (i > 0 && seat.isHuman) seat.meta = { ...seat.meta, online: true, connected: room.players.some((x) => x.seat === i && x.connected) };
     });
+    const ownerSeat = room.players.find((x) => x.isHost)?.seat;
+    if (ownerSeat !== null && ownerSeat !== undefined && view.game.seats[ownerSeat]) view.game.seats[ownerSeat].meta = { ...view.game.seats[ownerSeat].meta, online: true, owner: true };
     return { t: 'state', room, view, ...(sameHistory ? { sameHistory: true } : {}) };
   }
 
