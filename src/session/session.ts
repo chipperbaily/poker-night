@@ -274,9 +274,9 @@ function reviewHumanAction(prev: GameSession, action: PlayerAction): DecisionRev
     if (!legal || !h || legal.seat !== HUMAN_SEAT) return [];
     const advice = getCoachAdvice(getPlayerView(prev.game, HUMAN_SEAT), HUMAN_SEAT, legal, prev.model, 800);
     const move: CoachMove = action.type === 'raise' ? (legal.isOpeningBet ? 'bet' : 'raise') : action.type;
-    const { verdict, tip } = reviewDecision(advice, move);
+    const { verdict, tip, leak } = reviewDecision(advice, move);
     const { equity, potOdds, raiseTo, close, reason, callAmount } = advice;
-    return [{ eventIndex: h.events.length, street: h.street, move, advice: { equity, potOdds, move: advice.move, raiseTo, close, reason, callAmount }, verdict, tip }];
+    return [{ eventIndex: h.events.length, street: h.street, move, advice: { equity, potOdds, move: advice.move, raiseTo, close, reason, callAmount }, verdict, tip, ...(leak ? { leak } : {}) }];
   } catch {
     return [];
   }

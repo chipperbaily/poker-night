@@ -19,8 +19,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
 const IS_WIN = process.platform === 'win32';
-const TIMEOUT_MS = 45_000;
-const MAX_PROMPT = 4000;
+const TIMEOUT_MS = 90_000;
+const MAX_PROMPT = 12000;
 const MODEL = process.env.HOLDEM_CHAT_MODEL || 'haiku';
 /** Models the game may ask for (Claude Code's aliases for the latest of each). */
 const MODELS = new Set(['haiku', 'sonnet', 'opus']);

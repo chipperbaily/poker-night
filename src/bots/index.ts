@@ -73,7 +73,7 @@ export function getBotDraw(state: GameState, random: () => number = Math.random)
     return [];
   }
 }
-export { getCoachAdvice, reviewDecision } from './coach';
+export { getCoachAdvice, reviewDecision, LEAKS } from './coach';
 export type { CoachAdvice, CoachMove, DecisionReview, Verdict } from './coach';
 export { CAST, getCharacter } from './cast';
 export type { Character } from './cast';

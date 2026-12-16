@@ -721,3 +721,13 @@ html.real-table .insight, html.real-table .odds, html.real-table .splash-sub,
 html.real-table .result-review-marks, html.real-table .result-review-tip, html.real-table .coach-pick-tag { display: none !important; }
 html.real-table .btn.coach-pick { box-shadow: none; }
 .real-tag { align-self: center; font-size: 0.8em; color: var(--gold); padding: 4px 8px; border: 1px solid var(--gold); border-radius: 12px; white-space: nowrap; }
+
+/* ---------- AI coach */
+.ai-coach-text p { margin: 0 0 8px; line-height: 1.45; }
+.ai-coach-btn { border-color: #8f7bd8; }
+.leak-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.leak-row:last-child { border-bottom: none; }
+.leak-head { display: flex; justify-content: space-between; gap: 8px; }
+.leak-tip { color: var(--muted); font-size: 0.9em; margin-top: 3px; }
+.strategy-list { margin: 0; padding-left: 20px; }
+.strategy-list li { margin-bottom: 6px; }

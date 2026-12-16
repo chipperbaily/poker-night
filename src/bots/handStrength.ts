@@ -14,8 +14,10 @@ const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x
 export function preflopActions(view: GameState) {
   const vpip = new Set<number>();
   const raised = new Set<number>();
+  // The first betting round: preflop in Hold'em, before the draw in Draw, third street in Stud.
+  const first = getVariant(view.config.variantId).streets[0].name;
   for (const e of view.hand!.events) {
-    if (e.kind !== 'action' || e.street !== 'preflop') continue;
+    if (e.kind !== 'action' || e.street !== first) continue;
     if (e.action === 'call' || e.action === 'raise' || e.action === 'bet') vpip.add(e.seat);
     if (e.action === 'raise' || e.action === 'bet') raised.add(e.seat);
   }
@@ -26,8 +28,9 @@ export function preflopActions(view: GameState) {
 export function postflopActions(view: GameState) {
   const aggressors = new Set<number>();
   const callers = new Set<number>();
+  const first = getVariant(view.config.variantId).streets[0].name;
   for (const e of view.hand!.events) {
-    if (e.kind !== 'action' || e.street === 'preflop') continue;
+    if (e.kind !== 'action' || e.street === first) continue;
     if (e.action === 'bet' || e.action === 'raise') aggressors.add(e.seat);
     if (e.action === 'call') callers.add(e.seat);
   }
@@ -38,7 +41,9 @@ export function postflopActions(view: GameState) {
 export function drawFloor(view: GameState, seat: number): number {
   const d = [...view.hand!.events].reverse().find((e) => e.kind === 'draw' && e.seat === seat);
   if (!d || d.kind !== 'draw') return 0.3;
-  return d.count === 0 ? 0.9 : d.count === 1 ? 0.6 : d.count === 2 ? 0.8 : 0.5;
+  // After drawing: standing pat usually means a made hand; one card is two pair or a draw that may miss;
+  // two cards is usually trips; three is a pair that may or may not have improved.
+  return d.count === 0 ? 0.85 : d.count === 1 ? 0.4 : d.count === 2 ? 0.7 : 0.45;
 }
 
 export interface StrengthOptions {
@@ -91,14 +96,19 @@ export function seatEquity(view: GameState, seat: number, model: OpponentModel, 
     return 0;
   });
   if (generic) {
+    const drew = (i: number) => h.events.some((e) => e.kind === 'draw' && e.seat === i);
+    const isDraw = variantId === 'draw';
     return estimateGameEquity({
+      meDraws: isDraw && !drew(seat),
+      looseChance: isDraw ? 0.2 : 0,
       variantId,
       mine: hole,
       board: h.board.map(cardToInt),
       opponents: opponents.map(({ s, i }, k) => ({
         known: s.holeCards.map(cardToInt), // Stud: their face-up cards (nothing hidden is ever visible)
         hidden: variantId === 'stud' ? me.holeCards.length - s.holeCards.length : variant.holeCards,
-        floor: variantId === 'draw' ? drawFloor(view, i) : floors[k] * (variantId === 'stud' ? 0.6 : 1),
+        floor: isDraw ? (drew(i) ? drawFloor(view, i) : floors[k]) : floors[k] * (variantId === 'stud' ? 0.6 : 1),
+        drawsLeft: isDraw && !drew(i),
       })),
       dead: view.seats.flatMap((s, i) => (i !== seat && s.status === 'folded' ? s.holeCards.map(cardToInt) : [])),
       iterations: Math.ceil(opts.iterations / 4),

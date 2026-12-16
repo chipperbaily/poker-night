@@ -230,6 +230,8 @@ export interface OpponentInfo {
   hidden: number;
   /** Weakest starting hand they are assumed to hold (0 = anything). */
   floor: number;
+  /** Five Card Draw: they still get to draw this hand. */
+  drawsLeft?: boolean;
 }
 
 export interface GameEquityInput {
@@ -241,6 +243,10 @@ export interface GameEquityInput {
   dead: number[];
   iterations: number;
   random: () => number;
+  /** Five Card Draw: you still get to draw this hand. */
+  meDraws?: boolean;
+  /** Chance an opponent plays a weaker hand than their range (bluffs, loose calls). */
+  looseChance?: number;
 }
 
 /**
@@ -248,21 +254,33 @@ export interface GameEquityInput {
  * Hi-Lo games the high and low halves are scored separately. Opponents'
  * hidden cards and all future cards are simulated, never peeked at.
  */
-export function estimateGameEquity({ variantId, mine, board, opponents, dead, iterations, random }: GameEquityInput): number {
+export function estimateGameEquity({ variantId, mine, board, opponents, dead, iterations, random, meDraws = false, looseChance = 0 }: GameEquityInput): number {
   if (!opponents.length) return 1;
   const g = scorerFor(variantId);
   const known = new Set([...mine, ...board, ...dead, ...opponents.flatMap((o) => o.known)]);
   const deck = g.deck.filter((c) => !known.has(c));
   const used = new Uint8Array(52);
+  // Draw games: thrown-away cards are shuffled back in if the deck runs low, as at a real table.
+  const discarded: number[] = [];
   const draw = (): number => {
-    for (let guard = 0; guard < 1000; guard++) {
-      const c = deck[Math.floor(random() * deck.length)];
-      if (!used[c]) {
-        used[c] = 1;
-        return c;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let guard = 0; guard < 1000; guard++) {
+        const c = deck[Math.floor(random() * deck.length)];
+        if (!used[c]) {
+          used[c] = 1;
+          return c;
+        }
       }
+      for (const d of discarded) used[d] = 0;
+      discarded.length = 0;
     }
     throw new Error('ran out of cards');
+  };
+  const swap = (cards: number[]) => {
+    for (const k of chooseDiscards(cards, random)) {
+      discarded.push(cards[k]);
+      cards[k] = draw();
+    }
   };
   const isDraw = variantId === 'draw';
   const myFuture = isDraw ? 0 : g.privateSize - mine.length;
@@ -270,24 +288,29 @@ export function estimateGameEquity({ variantId, mine, board, opponents, dead, it
   let total = 0;
   for (let it = 0; it < iterations; it++) {
     used.fill(0);
+    discarded.length = 0;
     // Opponents' hidden cards, re-dealt a few times to respect their likely range.
     const opp: number[][] = [];
     for (const o of opponents) {
       let cards: number[] = [];
       const hiddenNow = isDraw ? 5 : o.hidden;
+      const floor = looseChance > 0 && random() < looseChance ? 0 : o.floor;
       for (let tries = 0; tries < 20; tries++) {
         cards = [...o.known];
         for (let k = 0; k < hiddenNow; k++) cards.push(draw());
         const startCards = variantId === 'stud' ? cards.slice(0, 3) : cards;
-        if (o.floor <= 0 || tries === 19 || startPercentile(variantId, startCards) >= o.floor) break;
+        if (floor <= 0 || tries === 19 || startPercentile(variantId, startCards) >= floor) break;
         for (let k = o.known.length; k < cards.length; k++) used[cards[k]] = 0;
       }
+      // Still to draw: they swap cards the way a sensible player would.
+      if (isDraw && o.drawsLeft) swap(cards);
       opp.push(cards);
     }
     const fullBoard = board.slice();
     for (let k = 0; k < boardNeed; k++) fullBoard.push(draw());
     const me = mine.slice();
     for (let k = 0; k < myFuture; k++) me.push(draw());
+    if (isDraw && meDraws) swap(me);
     for (const o of opp) while (!isDraw && o.length < g.privateSize) o.push(draw());
 
     const myHi = g.hi(me, fullBoard);

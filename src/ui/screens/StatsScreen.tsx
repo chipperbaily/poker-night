@@ -2,6 +2,8 @@ import { CATEGORY_NAMES, HandCategory, listVariants } from '../../engine';
 import { ACHIEVEMENTS, bestSession, PlayerProfile, ratingTitle, rivalryLabel } from '../../session';
 import { CAST, getCue, getPersonality } from '../../bots';
 import { money } from '../describe';
+import { ChatService } from '../../chat/chat';
+import { CoachNotebook } from '../components/CoachNotebook';
 
 const TITLE_STEPS = [900, 1000, 1100, 1250, 1400, 1600];
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
@@ -64,7 +66,7 @@ function StyleCard({ p }: { p: PlayerProfile }) {
   );
 }
 
-export function StatsScreen({ profile: p, onBack }: { profile: PlayerProfile; onBack: () => void }) {
+export function StatsScreen({ profile: p, onBack, chat }: { profile: PlayerProfile; onBack: () => void; chat?: ChatService }) {
   const next = TITLE_STEPS.find((t) => t > p.rating);
   const grades = p.coachGrades;
   const graded = grades.good + grades.ok + grades.mistake;
@@ -106,6 +108,11 @@ export function StatsScreen({ profile: p, onBack }: { profile: PlayerProfile; on
       <section className="stats-card">
         <h3>Your style</h3>
         <StyleCard p={p} />
+      </section>
+
+      <section className="stats-card">
+        <h3>🎓 Coach's notebook</h3>
+        <CoachNotebook p={p} chat={chat} />
       </section>
 
       <section className="stats-card">

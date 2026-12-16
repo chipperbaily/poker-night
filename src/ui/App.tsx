@@ -52,7 +52,7 @@ export function App() {
   };
 
   if (screen.name === 'practice') return <PracticeScreen onBack={() => setScreen({ name: 'home' })} />;
-  if (screen.name === 'stats') return <StatsScreen profile={profile} onBack={() => setScreen({ name: 'home' })} />;
+  if (screen.name === 'stats') return <StatsScreen profile={profile} chat={chat} onBack={() => setScreen({ name: 'home' })} />;
   if (screen.name === 'setup') {
     return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => setScreen({ name: 'home' })} />;
   }

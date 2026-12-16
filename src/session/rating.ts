@@ -60,6 +60,11 @@ export interface PlayerProfile {
   winningHands: Record<string, number>;
   /** How the coach graded your decisions. */
   coachGrades: { good: number; ok: number; mistake: number };
+  /**
+   * Your leaks, weighted toward recent play: every reviewed decision fades the old counts a little.
+   * `decisions` is the faded number of decisions reviewed; `counts` the faded number showing each leak.
+   */
+  leaks?: { decisions: number; counts: Record<string, number>; lifetime: Record<string, number> };
   /** Pots won in a row right now, and the best run ever. */
   streak: number;
   bestStreak: number;
@@ -152,7 +157,22 @@ export function recordHand(profile: PlayerProfile, s: GameSession): { profile: P
   p.streak = net > 0 ? p.streak + 1 : net < 0 ? 0 : p.streak;
   p.bestStreak = Math.max(p.bestStreak, p.streak);
   const record = s.history[s.history.length - 1];
-  if (record?.number === h.number) for (const d of record.decisions ?? []) p.coachGrades[d.verdict]++;
+  if (record?.number === h.number) {
+    for (const d of record.decisions ?? []) {
+      p.coachGrades[d.verdict]++;
+      // About the last 300 decisions count most.
+      const fade = 0.997;
+      const prev = p.leaks ?? { decisions: 0, counts: {}, lifetime: {} };
+      const counts: Record<string, number> = {};
+      for (const [k, v] of Object.entries(prev.counts)) counts[k] = v * fade;
+      if (d.leak) counts[d.leak] = (counts[d.leak] ?? 0) + 1;
+      p.leaks = {
+        decisions: prev.decisions * fade + 1,
+        counts,
+        lifetime: d.leak ? { ...prev.lifetime, [d.leak]: (prev.lifetime[d.leak] ?? 0) + 1 } : prev.lifetime,
+      };
+    }
+  }
 
   // Rivalries with the regulars at the table.
   const iWonPot = r.pots.some((x) => x.winners.includes(HUMAN_SEAT));

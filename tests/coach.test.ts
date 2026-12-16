@@ -82,3 +82,17 @@ describe('coach', () => {
     expect(reviewDecision({ ...base, equity: 0.8, move: 'raise' }, 'bet').verdict).toBe('good');
   });
 });
+
+describe('leaks', () => {
+  const base: CoachAdvice = { equity: 0.1, potOdds: 0.3, callAmount: 20, pot: 60, opponents: 2, move: 'fold', close: false, reason: 'Weak.' };
+  it('names the leak behind a mistake', () => {
+    expect(reviewDecision({ ...base, move: 'check', callAmount: 0, potOdds: 0 }, 'fold').leak).toBe('folds-free-check');
+    expect(reviewDecision(base, 'call').leak).toBe('calls-too-much');
+    expect(reviewDecision({ ...base, startRank: 0.2 }, 'call').leak).toBe('loose-start');
+    expect(reviewDecision({ ...base, equity: 0.8, move: 'raise' }, 'call').leak).toBe('too-passive');
+    expect(reviewDecision({ ...base, move: 'call', equity: 0.5 }, 'call').leak).toBeUndefined();
+  });
+  it('never claims 0% to win', () => {
+    expect(reviewDecision({ ...base, equity: 0.001 }, 'call').tip).toContain('under 1%');
+  });
+});

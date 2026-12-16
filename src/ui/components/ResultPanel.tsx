@@ -19,12 +19,14 @@ interface Props {
   onReview?: () => void;
   /** The coach's notes on your decisions this hand. */
   decisions?: DecisionReview[];
+  /** Ask the AI coach about this hand (only when an AI is set up). */
+  onAskAi?: () => void;
 }
 
 /** Shows who won, with what, and why: each shown hand and how it compared. */
 const COMPARE_KEY = 'holdem.showCompare';
 
-export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek, onReview, decisions = [] }: Props) {
+export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek, onReview, decisions = [], onAskAi }: Props) {
   const [compare, setCompare] = useState(() => localStorage.getItem(COMPARE_KEY) === '1');
   const toggleCompare = () => {
     localStorage.setItem(COMPARE_KEY, compare ? '0' : '1');
@@ -125,6 +127,11 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
           {onReview && (
             <button className="btn btn-small" onClick={onReview}>
               🎬 Replay on table
+            </button>
+          )}
+          {onAskAi && (
+            <button className="btn btn-small ai-coach-btn" onClick={onAskAi} title="A longer review of this hand from the AI coach">
+              🤖 Ask the coach
             </button>
           )}
         </div>

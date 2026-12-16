@@ -3,6 +3,8 @@ import { canStartHand, cardToInt, getLegalActions, getPlayerView, getVariant } f
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
 import { GameSwitchDialog, NextGameRow } from '../components/GameSwitch';
+import { AiCoachDialog } from '../components/AiCoachDialog';
+import { AI_COACH_SYSTEM, handPrompt } from '../aiCoach';
 import { ReplayDialog } from '../components/ReplayDialog';
 import { ReplayBar } from '../components/ReplayBar';
 import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
@@ -50,6 +52,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     setSideHiddenState(v);
   };
   const [replay, setReplay] = useState<number | null>(null);
+  /** The hand the AI coach is reviewing. */
+  const [aiHand, setAiHand] = useState<number | null>(null);
   // Newly earned achievements pop up for a few seconds.
   useEffect(() => {
     if (!g.newAchievements.length) return;
@@ -228,6 +232,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 autoDeal={session.settings.autoDeal}
                 ratingDelta={g.ratingDelta}
                 decisions={session.history.find((r) => r.number === hand.number)?.decisions}
+                onAskAi={chat.enabled && !realTable && session.history.some((r) => r.number === hand.number) ? () => setAiHand(hand.number) : undefined}
                 onReview={session.history.some((r) => r.number === hand.number) ? () => openReplay(hand.number) : undefined}
                 onPeek={uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
               />
@@ -271,6 +276,16 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             </div>
           ))}
         </div>
+      )}
+      {aiHand !== null && (
+        <AiCoachDialog
+          title={`Coach's review of hand #${aiHand}`}
+          onClose={() => setAiHand(null)}
+          ask={() => {
+            const rec = session.history.find((r) => r.number === aiHand);
+            return rec ? chat.ask(AI_COACH_SYSTEM, handPrompt(rec, session.game.seats, session.game)) : Promise.resolve(null);
+          }}
+        />
       )}
       {replayRecord && <ReplayDialog record={replayRecord} seats={session.game.seats} onClose={() => setReplay(null)} />}
       {(dialog === 'rules' || dialog === 'game-rules') && (

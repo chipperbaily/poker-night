@@ -25,9 +25,11 @@ export interface TalkRequest {
 export interface ChatService {
   readonly enabled: boolean;
   say(req: TalkRequest): Promise<string | null>;
+  /** Longer free-form answer (the AI coach). Null when unavailable. */
+  ask(system: string, prompt: string): Promise<string | null>;
 }
 
-export const noChat: ChatService = { enabled: false, say: async () => null };
+export const noChat: ChatService = { enabled: false, say: async () => null, ask: async () => null };
 
 const KEY_STORAGE = 'holdem.claudeApiKey';
 const MODE_STORAGE = 'holdem.chatMode';
@@ -147,6 +149,22 @@ export class LocalClaudeCodeChat implements ChatService {
   private failures = 0;
   constructor(private model: ChatModel = 'haiku') {}
 
+  async ask(system: string, prompt: string): Promise<string | null> {
+    try {
+      const r = await fetch('api/claude-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: `${system}\n\n${prompt}`, model: this.model }),
+      });
+      if (!r.ok) throw new Error(`status ${r.status}`);
+      const { text } = (await r.json()) as { text?: string };
+      return text?.trim() || null;
+    } catch (e) {
+      console.warn('AI coach (Claude Code) unavailable', e);
+      return null;
+    }
+  }
+
   async say(req: TalkRequest): Promise<string | null> {
     if (this.failures >= 3) return null; // stop trying if Claude Code isn't working
     try {
@@ -169,6 +187,27 @@ export class LocalClaudeCodeChat implements ChatService {
 
 /** Claude-backed table talk. The API key stays in this browser only (prototype use). */
 export class ClaudeChat implements ChatService {
+  async ask(system: string, prompt: string): Promise<string | null> {
+    if (!this.client) return null;
+    try {
+      const client = await this.client;
+      const modelId = CHAT_MODELS.find((m) => m.id === this.model)!.api;
+      const res = await client.beta.messages.create({
+        model: modelId,
+        max_tokens: 2048,
+        output_config: { effort: 'medium' },
+        ...(this.model === 'haiku' ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
+        system,
+        messages: [{ role: 'user', content: prompt }],
+      });
+      if (res.stop_reason === 'refusal') return null;
+      return res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n').trim() || null;
+    } catch (e) {
+      console.warn('AI coach unavailable', e);
+      return null;
+    }
+  }
+
   private client: Promise<Anthropic> | null;
   constructor(apiKey: string, private model: ChatModel = 'opus') {
     // The SDK is loaded only when chat is switched on, keeping the game itself small.

@@ -4,7 +4,7 @@ import type { DecisionReview } from '../../bots';
 import { HandRecord, ReplayStep } from '../../session';
 import { describeEvent, money, youify } from '../describe';
 
-const pct = (x: number) => `${Math.round(x * 100)}%`;
+const pct = (x: number) => (x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
 const LABEL = { good: '✓ Good play', ok: '≈ Fine', mistake: '✗ Worth a look' } as const;
 
 function moveText(move: string, amount?: number): string {
