@@ -7,7 +7,7 @@ const STEPS: { sel?: string; title: string; text: string }[] = [
   { sel: '.dock', title: 'Bet and raise', text: 'Raise sits right under your seat, with quick sizes and a slider. All-ins and big bets can be undone for a couple of seconds.' },
   { sel: '.coach-toggle', title: 'Coach and Real table', text: 'The coach shows your chances and a suggested play. Real turns every hint off for a true table feel.' },
   { sel: '.side-panel', title: 'Hand log, history and chat', text: 'Follow each hand, replay old ones with coach tips, and read the table talk.' },
-  { sel: '.menu-wrap', title: 'Menu', text: 'Save your game, take this tour again, or go back home. Your game also saves itself after every hand.' },
+  { sel: '.topbar > button:first-child', title: 'Home and back', text: '☰ jumps to the home screen and back to your game. Your game saves itself after every hand. Save slots and Switch games are in ⚙ Settings, and this tour is under ?.' },
 ];
 
 export function Tour({ onDone }: { onDone: () => void }) {

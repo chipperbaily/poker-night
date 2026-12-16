@@ -1041,3 +1041,10 @@ html[data-anim="0"] .grace-timer { animation-duration: 2500ms !important; }
 }
 @media (max-width: 520px) and (max-height: 760px) { .felt { max-height: 47vh; } }
 @media (max-width: 520px) and (max-height: 700px) { .felt { max-height: 44vh; } }
+
+/* ---------- ☰ toggles between the game and the home screen */
+.home { position: relative; }
+.home-back { position: absolute; top: 10px; left: 10px; z-index: 5; }
+.settings-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.settings-row .btn { flex: 1; min-width: 140px; }
+.modal-head .btn-tour { margin-left: auto; margin-right: 6px; }

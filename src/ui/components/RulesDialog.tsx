@@ -38,13 +38,18 @@ const LINGO: [string, string][] = [
 
 export type Tab = 'game' | 'rankings' | 'games' | 'betting' | 'lingo';
 
-export function RulesDialog({ onClose, variantId, config, start = 'rankings' }: { onClose: () => void; variantId?: string; config?: TableConfig; start?: Tab }) {
+export function RulesDialog({ onClose, variantId, config, start = 'rankings', onTour }: { onClose: () => void; variantId?: string; config?: TableConfig; start?: Tab; onTour?: () => void }) {
   const [tab, setTab] = useState<Tab>(start === 'game' && !variantId ? 'rankings' : start);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>Rules & hand rankings</h3>
+          {onTour && (
+            <button className="btn btn-small btn-tour" onClick={onTour}>
+              🧭 Quick tour
+            </button>
+          )}
           <button className="btn btn-small" onClick={onClose}>✕</button>
         </div>
         <div className="choice">

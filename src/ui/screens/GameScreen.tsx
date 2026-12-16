@@ -141,7 +141,6 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const canDeal = handOver && session.status === 'playing' && canStartHand(session.game);
 
   // Coach mode: work out advice from the player's own view once it's their turn.
-  const [menuOpen, setMenuOpen] = useState(false);
   const [realTable, setRealTableState] = useState(getRealTable);
   const toggleReal = (on: boolean) => {
     setRealTable(on);
@@ -226,19 +225,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     <WildContext.Provider value={wildRule}>
     <div className="game">
       <header className="topbar">
-        <div className="menu-wrap">
-          <button className={`btn btn-small ${menuOpen ? 'btn-on' : ''}`} onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen}>☰<span className="hide-narrow"> Menu</span></button>
-          {menuOpen && (
-            <>
-              <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
-              <div className="menu-pop" role="menu">
-                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setDialog('save'); }}>💾 Save game…</button>
-                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setTourOpen(true); }}>🧭 Quick tour</button>
-                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); onExit(); }}>🏠 Home screen <span className="muted">(autosaved)</span></button>
-              </div>
-            </>
-          )}
-        </div>
+        <button className="btn btn-small" onClick={onExit} title="Home screen (your game is saved; tap ☰ there to come back)">☰<span className="hide-narrow"> Home</span></button>
         <div className="topbar-info">{tableInfo}</div>
         <div className="topbar-btns">
           <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
@@ -365,7 +352,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       )}
       {replayRecord && <ReplayDialog record={replayRecord} seats={session.game.seats} onClose={() => setReplay(null)} />}
       {(dialog === 'rules' || dialog === 'game-rules') && (
-        <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} start={dialog === 'game-rules' ? 'game' : 'rankings'} />
+        <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} start={dialog === 'game-rules' ? 'game' : 'rankings'} onTour={() => { setDialog(null); setTourOpen(true); }} />
       )}
       {dialog === 'share' && <ShareDialog onClose={() => setDialog(null)} />}
       {dialog === 'games' && (
@@ -407,6 +394,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           realTable={realTable}
           onRealTable={toggleReal}
           onGames={() => setDialog('games')}
+          onSave={() => setDialog('save')}
         />
       )}
 
@@ -466,8 +454,10 @@ function SettingsDialog({
   realTable,
   onRealTable,
   onGames,
+  onSave,
 }: {
   onGames: () => void;
+  onSave: () => void;
   realTable: boolean;
   onRealTable: (on: boolean) => void;
   session: GameSession;
@@ -499,9 +489,14 @@ function SettingsDialog({
     <Modal title="Settings" onClose={onClose}>
       <div className="field">
         <span>Game</span>
-        <button type="button" className="btn btn-call settings-games" onClick={onGames}>
-          🔀 Switch games / dealer's choice…
-        </button>
+        <div className="settings-row">
+          <button type="button" className="btn btn-call" onClick={onSave}>
+            💾 Save game…
+          </button>
+          <button type="button" className="btn btn-call" onClick={onGames}>
+            🔀 Switch games…
+          </button>
+        </div>
       </div>
       <div className="field">
         <span>Bot speed</span>
