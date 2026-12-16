@@ -5,6 +5,7 @@ import './ui/styles.css';
 import { applyDeckStyle } from './ui/prefs';
 import { applyBack, applyTheme } from './ui/look';
 import { applyRealTable, applyStreetBanner } from './ui/prefs';
+import { startUpdateCheck } from './ui/updateCheck';
 
 applyDeckStyle();
 applyTheme();
@@ -26,6 +27,8 @@ if ((navigator as Navigator & { standalone?: boolean }).standalone || matchMedia
     if (inset < 10) document.documentElement.classList.add('ios-top-fix');
   }
 }
+
+if (import.meta.env.PROD && !('Capacitor' in window)) startUpdateCheck();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

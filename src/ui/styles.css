@@ -1161,3 +1161,10 @@ html[data-anim='none'] .turn-glow { animation: none; }
 /* ---------- Real table: wild cards look like ordinary cards */
 html.real-table .card-wild-tag { display: none; }
 html.real-table .card-wild { background: #fff; }
+
+/* ---------- "New version ready" pill: over the top bar (never over cards), dismissible */
+.update-pill { position: fixed; top: calc(env(safe-area-inset-top) + 6px); left: 50%; transform: translateX(-50%); z-index: 400; display: flex; align-items: stretch; border-radius: 999px; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); background: var(--gold); white-space: nowrap; }
+html.ios-top-fix .update-pill { top: 52px; }
+.update-pill button { border: 0; background: none; color: #1a1200; font: inherit; font-weight: 800; cursor: pointer; }
+.update-go { padding: 7px 6px 7px 16px; font-size: 0.95em; }
+.update-x { padding: 0 14px 0 8px; font-size: 1.2em; opacity: 0.7; }
