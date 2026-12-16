@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getVariant, listBettingStructures, listVariants, parseCard, TableConfig } from '../../engine';
+import { getVariant, listBettingStructures, listVariants, parseCard, TableConfig, WILD_OPTIONS } from '../../engine';
 import { GameGuide } from './GameGuide';
 import { CardView } from './CardView';
 import { useEscape } from './useEscape';
@@ -41,6 +41,8 @@ export type Tab = 'game' | 'rankings' | 'games' | 'betting' | 'lingo';
 
 export function RulesDialog({ onClose, variantId, config, start = 'rankings', onTour }: { onClose: () => void; variantId?: string; config?: TableConfig; start?: Tab; onTour?: () => void }) {
   const [tab, setTab] = useState<Tab>(start === 'game' && !variantId ? 'rankings' : start);
+  // Games tab: one sub-tab per game (opens on the one being played) plus wild cards.
+  const [sub, setSub] = useState<string>(variantId ?? listVariants()[0].id);
   useEscape(onClose);
   return (
     <div className="modal-bg" onClick={onClose}>
@@ -102,20 +104,49 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
               </div>
             </>
           )}
-          {tab === 'games' &&
-            listVariants().map((v) => (
-              <div key={v.id} className={`rules-game ${v.id === variantId ? 'current' : ''}`}>
-                <h4>
-                  {v.name} {v.id === variantId && <span className="muted">(this table)</span>}
-                </h4>
-                <p className="muted">{v.summary}</p>
-                <ol>
-                  {v.rules.map((r, i) => (
-                    <li key={i}>{r}</li>
-                  ))}
-                </ol>
+          {tab === 'games' && (
+            <>
+              <div className="choice sub-tabs" role="tablist" aria-label="Games">
+                {listVariants().map((v) => (
+                  <button key={v.id} role="tab" aria-selected={sub === v.id} className={sub === v.id ? 'on' : ''} onClick={() => setSub(v.id)}>
+                    {v.name}
+                  </button>
+                ))}
+                <button role="tab" aria-selected={sub === 'wild'} className={sub === 'wild' ? 'on' : ''} onClick={() => setSub('wild')}>
+                  Wild cards
+                </button>
               </div>
-            ))}
+              {sub === 'wild' ? (
+                WILD_OPTIONS.filter((w) => w.id !== 'none').map((w) => (
+                  <div key={w.id} className="rules-game">
+                    <h4>{w.name}</h4>
+                    <ol>
+                      {w.rules.map((r, i) => (
+                        <li key={i}>{r}</li>
+                      ))}
+                    </ol>
+                  </div>
+                ))
+              ) : (
+                (() => {
+                  const v = getVariant(sub);
+                  return (
+                    <div className={`rules-game ${v.id === variantId ? 'current' : ''}`}>
+                      <h4>
+                        {v.name} {v.id === variantId && <span className="muted">(this table)</span>}
+                      </h4>
+                      <p className="muted">{v.summary}</p>
+                      <ol>
+                        {v.rules.map((r, i) => (
+                          <li key={i}>{r}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  );
+                })()
+              )}
+            </>
+          )}
           {tab === 'betting' && (
             <>
               {listBettingStructures().map((b) => (

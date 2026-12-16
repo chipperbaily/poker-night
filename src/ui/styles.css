@@ -1181,3 +1181,7 @@ html.ios-top-fix .update-pill { top: 52px; }
 
 /* Pop-up title and ✕ stay put while the rest scrolls */
 .modal > .modal-head { position: sticky; top: -16px; z-index: 5; background: var(--panel); margin: -16px -16px 0; padding: 16px 16px 8px; border-radius: 14px 14px 0 0; }
+
+/* Rules > Games: a row of game tabs, smaller than the main tabs */
+.sub-tabs { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.sub-tabs button { font-size: 0.88em; padding: 5px 10px; }
