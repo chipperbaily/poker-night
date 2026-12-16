@@ -1110,7 +1110,7 @@ html.ios-app body { background: var(--panel); }
 .field-head { display: flex; align-items: baseline; gap: 10px; }
 .field-head .link-btn, .wild-help-btn { font-size: 0.85em; }
 .wild-help-btn { align-self: flex-start; margin-top: -6px; }
-.help-pop { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 0.88em; line-height: 1.4; margin-top: 6px; scroll-margin-bottom: 90px; }
+.help-pop { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 0.88em; line-height: 1.4; margin-top: 6px; scroll-margin-bottom: 90px; scroll-margin-top: 70px; }
 .help-pop p { margin: 4px 0; }
 .switch-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; position: sticky; bottom: 0; background: var(--panel); padding-top: 8px; }
 .switch-foot .btn-raise { min-width: 200px; }

@@ -50,6 +50,17 @@ const GAME_BLURB: Record<string, string> = {
   draw: '5 cards each, swap up to 3 once.',
 };
 
+/** The fuller description of each game, unfolded from "More about these" under Next hand. */
+const GAME_MORE: { label: string; text: string }[] = [
+  { label: "Texas Hold'em", text: 'The most popular game. You get 2 private cards, then 5 shared cards come out in the middle: 3 (the flop), 1 (the turn), 1 (the river). Make your best 5-card hand from any of your 2 plus the 5 shared. Four rounds of betting.' },
+  { label: 'Omaha', text: 'Like Hold\'em, but you get 4 private cards and must use exactly 2 of them with exactly 3 shared cards. Hands run bigger, so a straight or a flush is often not enough.' },
+  { label: 'Omaha Hi-Lo', text: 'Omaha where the pot is split: half to the best high hand and half to the best low hand (five different cards 8 or lower, aces count low; best is A-2-3-4-5). If nobody has a low, the high hand takes it all. One hand can win both halves.' },
+  { label: 'Short Deck', text: 'Hold\'em with the 2s through 5s taken out (36 cards). With fewer small cards, a flush is rarer than a full house, so it beats one, and three of a kind beats a straight. An ace can still make the low straight A-6-7-8-9.' },
+  { label: 'Seven Card Stud', text: 'No shared cards. Each player gets 7 cards of their own over five rounds: 2 face down and 1 face up, then three more face up, and the last one face down. Make your best 5 out of 7. Watch what others show to guess their hands. Antes instead of blinds; the lowest card showing opens the betting.' },
+  { label: 'Five Card Draw', text: 'The classic home game. Everyone gets 5 private cards, there is a round of betting, then you may throw away up to 3 and draw new ones (stand pat to keep all 5). Then a last round of betting. No cards are ever shown until the end.' },
+  { label: 'No limit · Pot limit · Fixed limit', text: 'How much you can bet. No limit: any amount up to all your chips. Pot limit: at most the size of the pot. Fixed limit: bets come in set steps (small bets early, big bets later), with up to 4 bets a round.' },
+];
+
 /** The longer story behind each way of changing games, shown from the "What do these mean?" button. */
 const MODE_HELP: { label: string; text: string }[] = [
   { label: 'Stay on one game', text: 'You keep playing the same game. It changes only when you pick another one here.' },
@@ -70,7 +81,7 @@ const WILD_LINGO: { term: string; text: string }[] = [
 ];
 
 /** Bring a just-opened explanation into view (it can open below the fold, above the sticky buttons). */
-const showHelp = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+const showHelp = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: el.offsetHeight > 300 ? 'start' : 'nearest', behavior: 'smooth' });
 
 export function GameSwitchDialog({
   session,
@@ -92,7 +103,7 @@ export function GameSwitchDialog({
   const [next, setNext] = useState<string>(session.nextGame ?? cur);
   const [mix, setMix] = useState<string[]>(mixGames(settings));
   const [wild, setWild] = useState<WildId | undefined>(settings.wild);
-  const [help, setHelp] = useState<null | 'modes' | 'wild'>(null);
+  const [help, setHelp] = useState<null | 'games' | 'modes' | 'wild'>(null);
   const toggleMix = (id: string) => {
     const set = mix.includes(id) ? mix.filter((x) => x !== id) : [...mix, id];
     // Keep at least two games in the mix.
@@ -121,16 +132,30 @@ export function GameSwitchDialog({
           <button className="link-btn" onClick={onRules}>How to play it</button>
         </p>
         <div className="field">
-          <span>Next hand</span>
+          <span className="field-head">
+            Next hand
+            <button type="button" className="link-btn" onClick={() => setHelp(help === 'games' ? null : 'games')}>
+              {help === 'games' ? 'Less' : 'More about these'}
+            </button>
+          </span>
           <div className="game-grid">
             {listVariants().map((v) => (
-              <button key={v.id} type="button" className={`game-pick ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)} title={v.summary}>
+              <button key={v.id} type="button" className={`game-pick ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)}>
                 <strong>{v.name}</strong>
                 <small className="game-blurb">{GAME_BLURB[v.id] ?? v.summary}</small>
                 <small className="muted">{bettingFor(settings, v.id).replace('-', ' ')}</small>
               </button>
             ))}
           </div>
+          {help === 'games' && (
+            <div className="help-pop" ref={showHelp}>
+              {GAME_MORE.map((h) => (
+                <p key={h.label}>
+                  <strong>{h.label}:</strong> {h.text}
+                </p>
+              ))}
+            </div>
+          )}
         </div>
         <div className="field">
           <span className="field-head">
