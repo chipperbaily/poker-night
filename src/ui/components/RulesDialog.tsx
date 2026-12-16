@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { listBettingStructures, listVariants, parseCard } from '../../engine';
+import { getVariant, listBettingStructures, listVariants, parseCard, TableConfig } from '../../engine';
+import { GameGuide } from './GameGuide';
 import { CardView } from './CardView';
 
 /** Hand rankings with tie-breakers, how each game is played, betting styles and table lingo. */
@@ -34,10 +35,10 @@ const LINGO: [string, string][] = [
   ['Button (D)', 'The dealer position. It acts last after the flop, which is a big advantage.'],
 ];
 
-type Tab = 'rankings' | 'games' | 'betting' | 'lingo';
+type Tab = 'game' | 'rankings' | 'games' | 'betting' | 'lingo';
 
-export function RulesDialog({ onClose, variantId }: { onClose: () => void; variantId?: string }) {
-  const [tab, setTab] = useState<Tab>('rankings');
+export function RulesDialog({ onClose, variantId, config }: { onClose: () => void; variantId?: string; config?: TableConfig }) {
+  const [tab, setTab] = useState<Tab>(variantId ? 'game' : 'rankings');
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
@@ -48,6 +49,7 @@ export function RulesDialog({ onClose, variantId }: { onClose: () => void; varia
         <div className="choice">
           {(
             [
+              ...(variantId ? ([['game', getVariant(variantId).name]] as const) : []),
               ['rankings', 'Hand rankings'],
               ['games', 'Games'],
               ['betting', 'Betting'],
@@ -60,6 +62,7 @@ export function RulesDialog({ onClose, variantId }: { onClose: () => void; varia
           ))}
         </div>
         <div className="rules-body">
+          {tab === 'game' && variantId && <GameGuide variantId={variantId} config={config} />}
           {tab === 'rankings' && (
             <>
               <p className="muted">Best to worst. Every hand is exactly five cards.</p>

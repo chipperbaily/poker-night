@@ -1,15 +1,7 @@
 import { useState } from 'react';
 import { getVariant, listBettingStructures, listVariants } from '../../engine';
 
-const USUAL_BETTING: Record<string, string> = {
-  holdem: 'no-limit',
-  'short-deck': 'no-limit',
-  omaha: 'pot-limit',
-  'omaha-hilo': 'pot-limit',
-  stud: 'fixed-limit',
-  draw: 'fixed-limit',
-};
-import { BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings } from '../../session';
+import { BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings, USUAL_BETTING } from '../../session';
 
 interface Props {
   initial?: Partial<GameSettings>;
@@ -100,6 +92,25 @@ export function NewGameScreen({ initial, onStart, onBack }: Props) {
       <div className="field">
         <span>Betting</span>
         <Choice value={s.bettingId} options={listBettingStructures().map((b) => ({ v: b.id, label: b.name }))} onChange={(v) => set('bettingId', v)} />
+      </div>
+      <div className="field">
+        <span>Game changes</span>
+        <Choice
+          value={s.gameSwitch ?? 'fixed'}
+          options={[
+            { v: 'fixed', label: 'Stay on this game' },
+            { v: 'rotate', label: 'Rotate each orbit' },
+            { v: 'dealer', label: "Dealer's choice" },
+          ]}
+          onChange={(v) => set('gameSwitch', v)}
+        />
+        <small className="muted">
+          {(s.gameSwitch ?? 'fixed') === 'fixed'
+            ? 'You can still switch games between hands with the 🔀 button.'
+            : s.gameSwitch === 'rotate'
+              ? 'Every game takes a turn, changing each time the button goes round the table.'
+              : 'Whoever deals calls the game. On your deal, you pick.'}
+        </small>
       </div>
       <div className="field">
         <span>Starting chips</span>

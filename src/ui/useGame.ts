@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDrawTurn, getLegalActions, PlayerAction } from '../engine';
 import { BotMeta, getBotAction, getBotDraw, getCharacter, getPersonality, tendencies } from '../bots';
 import { HandCategory } from '../engine';
-import { Achievement, act, addChat, rivalryLabel, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
+import { Achievement, act, addChat, rivalryLabel, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, queueNextGame, rebuyHuman, recordHand, recordTournament } from '../session';
 import { ChatService } from '../chat/chat';
 import { SaveStore, SlotId } from '../storage/saves';
 
@@ -158,6 +158,7 @@ export function useGame(
     setSession((cur) => nextHand(cur));
   }, []);
   const rebuy = useCallback(() => setSession((cur) => rebuyHuman(cur)), []);
+  const pickNextGame = useCallback((variantId: string | null) => setSession((cur) => queueNextGame(cur, variantId)), []);
   const saveTo = useCallback((slot: SlotId) => store.save(slot, latest.current), [store]);
   const updateSettings = useCallback(
     (patch: Partial<GameSession['settings']>) => setSession((cur) => ({ ...cur, settings: { ...cur.settings, ...patch } })),
@@ -189,7 +190,7 @@ export function useGame(
     [chat],
   );
 
-  return { session, legal, humanTurn, humanDrawTurn, humanDraw, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings, ratingDelta, newAchievements, clearAchievements: () => setNewAchievements([]) };
+  return { session, legal, humanTurn, humanDrawTurn, humanDraw, thinking, humanAct, deal, rebuy, pickNextGame, saveTo, sendChat, updateSettings, ratingDelta, newAchievements, clearAchievements: () => setNewAchievements([]) };
 }
 
 /**

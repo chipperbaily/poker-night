@@ -4,12 +4,12 @@
  * so a session can be saved and loaded as-is.
  */
 import {
-  advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, getLegalActions, getPlayerView, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
+  advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, getLegalActions, getVariant, listVariants, getPlayerView, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
 } from '../engine';
 import { BotMeta, CoachMove, DecisionReview, emptyModel, handStrength, pickTell, Strength, getCoachAdvice, observeHand, OpponentModel, PlayerStats, reviewDecision } from '../bots';
 import { makeBot } from './roster';
 import { blindLevelFor } from './tournament';
-import { GameSettings } from './settings';
+import { GameSettings, USUAL_BETTING } from './settings';
 
 export const HUMAN_SEAT = 0;
 
@@ -22,6 +22,8 @@ export interface HandRecord {
   summary: string[];
   explanations: string[];
   blinds: string;
+  /** The game played (older records: the table's starting game). */
+  variantId?: string;
   /** The coach's look at each of your decisions (hands played since reviews were added). */
   decisions?: DecisionReview[];
   /** The table right after the deal, so the hand can be replayed on the table (recent hands only). */
@@ -69,6 +71,8 @@ export interface GameSession {
   /** For bot creation (names, personalities). Separate from the deck RNG. */
   tableRngState: number;
   botCounter: number;
+  /** A game you picked for the next hand. */
+  nextGame?: string;
 }
 
 const MAX_HISTORY = 100;
@@ -91,8 +95,7 @@ export function createSession(settings: GameSettings, seed = randomSeed(), human
       bettingId: settings.bettingId,
       smallBlind: settings.smallBlind,
       bigBlind: settings.bigBlind,
-      // Stud has no blinds: everyone antes about a tenth of a small bet instead.
-      ante: settings.variantId === 'stud' ? Math.max(1, Math.round(settings.bigBlind / 10)) : 0,
+      ante: anteFor(settings.variantId, settings.bigBlind),
       startingStack: settings.startingStack,
     },
     players,
@@ -115,6 +118,67 @@ export function createSession(settings: GameSettings, seed = randomSeed(), human
     tableRngState: rng.state,
     botCounter: settings.opponents,
   };
+}
+
+/** Stud has no blinds: everyone antes about a tenth of a small bet instead. */
+function anteFor(variantId: string, bigBlind: number): number {
+  return variantId === 'stud' ? Math.max(1, Math.round(bigBlind / 10)) : 0;
+}
+
+/** The games used by rotation and dealer's choice. */
+export function mixGames(settings: GameSettings): string[] {
+  const all = listVariants().map((v) => v.id);
+  const picked = (settings.mixGames ?? []).filter((id) => all.includes(id));
+  return picked.length ? picked : all;
+}
+
+/** The betting a game is played with at this table: your pick for your starting game, the usual one otherwise. */
+export function bettingFor(settings: GameSettings, variantId: string): string {
+  return variantId === settings.variantId ? settings.bettingId : USUAL_BETTING[variantId] ?? 'no-limit';
+}
+
+export function gameLabel(variantId: string, bettingId: string): string {
+  return `${getVariant(variantId).name} (${bettingId.replace('-', ' ')})`;
+}
+
+/** Pick (or clear, with null) the game for the next hand. It takes effect when the next hand is dealt. */
+export function queueNextGame(prev: GameSession, variantId: string | null): GameSession {
+  const s = { ...prev };
+  if (!variantId || (variantId === prev.game.config.variantId && !handInProgress(prev))) delete s.nextGame;
+  else s.nextGame = variantId;
+  return s;
+}
+
+/** Who deals the next hand (the next seat with chips after the last dealer). */
+export function nextDealerSeat(game: GameState): number {
+  const n = game.seats.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (Math.max(game.lastDealer, -1) + k + n) % n;
+    if (game.seats[i].stack > 0 && !game.seats[i].meta?.left) return i;
+  }
+  return 0;
+}
+
+/**
+ * The game for the next hand: your pick if you made one, then the table's rule
+ * (a new game every orbit, or whoever deals chooses).
+ */
+function chooseGame(s: GameSession, game: GameState, rng: Rng): { variantId: string; note?: string } {
+  const cur = game.config.variantId;
+  if (s.nextGame) return { variantId: s.nextGame, note: 'You picked' };
+  const mode = s.settings.gameSwitch ?? 'fixed';
+  if (mode === 'fixed' || game.handsPlayed === 0) return { variantId: cur };
+  const list = mixGames(s.settings);
+  if (mode === 'rotate') {
+    const orbit = game.seats.filter((p) => p.stack > 0 && !p.meta?.left).length;
+    if (game.handsPlayed % Math.max(2, orbit) !== 0 && list.includes(cur)) return { variantId: cur };
+    return { variantId: list[(list.indexOf(cur) + 1) % list.length], note: 'New orbit' };
+  }
+  // Dealer's choice: a bot dealer sometimes sticks with the game, otherwise calls one. You choose when you deal.
+  const dealer = game.seats[nextDealerSeat(game)];
+  if (dealer.isHuman) return { variantId: cur };
+  const pick = rng.next() < 0.35 && list.includes(cur) ? cur : list[Math.floor(rng.next() * list.length)];
+  return { variantId: pick, note: `${dealer.name} deals and calls` };
 }
 
 export function handInProgress(s: GameSession): boolean {
@@ -148,9 +212,18 @@ export function nextHand(prev: GameSession): GameSession {
   if (settings.mode === 'tournament') {
     const lvl = blindLevelFor(game.handsPlayed + 1, settings.handsPerLevel, settings.smallBlind, settings.bigBlind);
     if (lvl.bigBlind !== game.config.bigBlind) {
-      game = { ...game, config: { ...game.config, smallBlind: lvl.smallBlind, bigBlind: lvl.bigBlind } };
+      game = { ...game, config: { ...game.config, smallBlind: lvl.smallBlind, bigBlind: lvl.bigBlind, ante: anteFor(game.config.variantId, lvl.bigBlind) } };
       s = addChat(s, null, 'Dealer', `Blinds go up to $${lvl.smallBlind}/$${lvl.bigBlind} (level ${lvl.level}).`);
     }
+  }
+  const choice = chooseGame(s, game, rng);
+  delete s.nextGame;
+  const bettingId = bettingFor(settings, choice.variantId);
+  if (choice.variantId !== game.config.variantId || bettingId !== game.config.bettingId) {
+    game = { ...game, config: { ...game.config, variantId: choice.variantId, bettingId, ante: anteFor(choice.variantId, game.config.bigBlind) } };
+    s = addChat(s, null, 'Dealer', `${choice.note ? `${choice.note}: ` : 'Next game: '}${gameLabel(choice.variantId, bettingId)}.`);
+  } else if (choice.note && choice.note !== 'You picked' && (settings.gameSwitch ?? 'fixed') === 'dealer') {
+    s = addChat(s, null, 'Dealer', `${choice.note} ${getVariant(choice.variantId).name} again.`);
   }
   s.tableRngState = rng.state;
   s.game = startHand(game);
@@ -248,6 +321,7 @@ function finishHand(prev: GameSession): GameSession {
     summary: r.summary,
     explanations: r.pots.flatMap((p) => p.explanation),
     blinds: `$${s.game.config.smallBlind}/$${s.game.config.bigBlind}`,
+    variantId: s.game.config.variantId,
     decisions: s.pendingDecisions ?? [],
     start: s.handStart?.hand?.number === h.number ? s.handStart : undefined,
   };

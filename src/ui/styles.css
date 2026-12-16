@@ -654,3 +654,22 @@ html.back-royal .card-back { background: repeating-linear-gradient(45deg, #6b4f1
   .table-corner-br { width: 62%; }
   .table-corner-br .coach { font-size: 0.72em; }
 }
+
+/* ---------- Switching games ---------- */
+.next-game-tag { color: var(--gold); }
+.next-game-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; margin-top: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.next-game-row select { background: var(--bg, #111); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+.next-game-row.your-deal { border-color: var(--gold); }
+.game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.game-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+.game-pick.on { background: var(--felt); border-color: var(--green); }
+.mix-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 10px; }
+.mix-list .field-check { display: flex; gap: 6px; }
+.link-btn { background: none; border: none; color: var(--gold); text-decoration: underline; cursor: pointer; padding: 0; font: inherit; }
+.game-guide h4 { margin: 12px 0 6px; color: var(--gold); }
+.game-guide ol { padding-left: 20px; margin: 0; }
+.game-guide li { margin-bottom: 6px; }
+.setup-list { margin: 0; }
+.setup-list div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.setup-list dt { font-weight: 800; }
+.setup-list dd { margin: 0; }

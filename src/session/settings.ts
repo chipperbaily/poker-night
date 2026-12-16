@@ -3,6 +3,18 @@ import { Difficulty } from '../bots';
 export type GameMode = 'cash' | 'tournament';
 export type BustPolicy = 'replace' | 'leave';
 export type DifficultySetting = Difficulty | 'mixed';
+/** How the game changes between hands: never, a new game every orbit, or whoever deals picks. */
+export type GameSwitch = 'fixed' | 'rotate' | 'dealer';
+
+/** The betting each game is usually played with. */
+export const USUAL_BETTING: Record<string, string> = {
+  holdem: 'no-limit',
+  'short-deck': 'no-limit',
+  omaha: 'pot-limit',
+  'omaha-hilo': 'pot-limit',
+  stud: 'fixed-limit',
+  draw: 'fixed-limit',
+};
 
 export interface GameSettings {
   playerName: string;
@@ -22,6 +34,10 @@ export interface GameSettings {
   botDelayMs: number;
   /** Start the next hand automatically after a few seconds. */
   autoDeal: boolean;
+  /** Mixed games. Older saves lack it: 'fixed'. */
+  gameSwitch?: GameSwitch;
+  /** Games used by 'rotate' and 'dealer' (empty or missing: all of them). */
+  mixGames?: string[];
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -38,6 +54,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   handsPerLevel: 10,
   botDelayMs: 800,
   autoDeal: false,
+  gameSwitch: 'fixed',
 };
 
 export const BOT_SPEEDS = [

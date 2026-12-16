@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { canStartHand, cardToInt, getLegalActions, getPlayerView, getVariant } from '../../engine';
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
+import { GameSwitchDialog, NextGameRow } from '../components/GameSwitch';
 import { ReplayDialog } from '../components/ReplayDialog';
 import { ReplayBar } from '../components/ReplayBar';
 import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
@@ -40,7 +41,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const [tableReplay, setTableReplay] = useState<{ number: number; steps: ReplayStep[]; k: number } | null>(null);
   const g = useGame(initial, store, chat, profile, onProfile, tableReplay !== null);
   const { session, legal, humanTurn } = g;
-  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules'>(null);
+  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'games'>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [replay, setReplay] = useState<number | null>(null);
   // Newly earned achievements pop up for a few seconds.
@@ -152,7 +153,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           {session.game.config.variantId === 'stud'
             ? `Ante ${money(session.game.config.ante)} · Bring-in ${money(session.game.config.smallBlind)}`
             : `Blinds ${money(session.game.config.smallBlind)}/${money(session.game.config.bigBlind)}`}
-          {level && ` · Level ${level.level}`} · {session.settings.bettingId.replace('-', ' ')}{session.game.config.variantId !== 'holdem' && ` ${getVariant(session.game.config.variantId).name}`}
+          {level && ` · Level ${level.level}`} · {session.game.config.bettingId.replace('-', ' ')}{session.game.config.variantId !== 'holdem' && ` ${getVariant(session.game.config.variantId).name}`}
+          {session.nextGame && <span className="next-game-tag"> · next: {getVariant(session.nextGame).name}</span>}
         </div>
         <div className="topbar-btns">
           <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
@@ -165,7 +167,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           <button className={`btn btn-small ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
             🎓{coachOn && <span className="hide-phone"> Coach on</span>}
           </button>
-          <button className="btn btn-small" onClick={() => setDialog('rules')} title="Hand rankings and rules">?</button>
+          <button className="btn btn-small" onClick={() => setDialog('games')} title="Switch games">🔀</button>
+          <button className="btn btn-small" onClick={() => setDialog('rules')} title="How to play this game, hand rankings and rules">?</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
         </div>
       </header>
@@ -223,12 +226,15 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               </div>
             )}
           </div>
+          {!tableReplay && session.status === 'playing' && handOver && (
+            <NextGameRow session={session} onPick={g.pickNextGame} onMore={() => setDialog('games')} />
+          )}
           <HandInsight
             hole={tableReplay ? tableReplay.steps[tableReplay.k].state.seats[HUMAN_SEAT].holeCards : me.holeCards}
             board={tableReplay ? tableReplay.steps[tableReplay.k].state.hand?.board ?? [] : hand?.board ?? []}
-            variantId={session.game.config.variantId}
+            variantId={tableReplay ? tableReplay.steps[tableReplay.k].state.config.variantId : session.game.config.variantId}
             idle={tableReplay ? undefined : insightIdle}
-            drawPhase={session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
+            drawPhase={!tableReplay && session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
           />
           </div>
         </div>
@@ -249,7 +255,10 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         </div>
       )}
       {replayRecord && <ReplayDialog record={replayRecord} seats={session.game.seats} onClose={() => setReplay(null)} />}
-      {dialog === 'rules' && <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} />}
+      {dialog === 'rules' && <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} />}
+      {dialog === 'games' && (
+        <GameSwitchDialog session={session} onPick={g.pickNextGame} onChange={g.updateSettings} onClose={() => setDialog(null)} onRules={() => setDialog('rules')} />
+      )}
       {dialog === 'save' && (
         <Modal title="Save game" onClose={() => setDialog(null)}>
           <p className="muted">Your game also autosaves after every hand. Pick a slot to keep a copy.</p>
