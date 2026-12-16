@@ -144,27 +144,56 @@ export class RoomConnection {
   private ws: WebSocket | null = null;
   private tries = 0;
   private stopped = false;
-  private ping: ReturnType<typeof setInterval> | null = null;
+  private beat: ReturnType<typeof setInterval> | null = null;
+  /** When the server last said anything on this connection. */
+  private lastHeard = 0;
   status: ConnStatus = 'connecting';
+  /** Round trip to the room server, in ms (from the last ping). */
+  rtt: number | null = null;
+  private pingSent = 0;
 
   constructor(
     readonly code: string,
     private name: string,
-    private on: { message: (m: ServerMsg) => void; status: (s: ConnStatus) => void },
+    private on: { message: (m: ServerMsg) => void; status: (s: ConnStatus) => void; rtt?: (ms: number) => void },
   ) {
     this.open();
     document.addEventListener('visibilitychange', this.wake);
     window.addEventListener('online', this.wake);
+    window.addEventListener('focus', this.wake);
   }
 
-  /** Back from sleep or offline: reconnect at once instead of waiting. */
+  /**
+   * Back from sleep, another app or another tab: phones often keep a dead connection looking
+   * "open", so check it at once and reconnect if the server doesn't answer quickly.
+   */
   private wake = () => {
-    if (document.visibilityState === 'visible' && !this.stopped && this.ws?.readyState !== WebSocket.OPEN) {
-      this.tries = 0;
-      this.ws?.close();
-      this.open();
-    }
+    if (this.stopped || document.visibilityState !== 'visible') return;
+    if (this.ws?.readyState !== WebSocket.OPEN) return this.reconnect();
+    const asked = Date.now();
+    this.ping();
+    setTimeout(() => {
+      if (!this.stopped && this.lastHeard < asked) this.reconnect();
+    }, 2000);
   };
+
+  private reconnect() {
+    this.tries = 0;
+    const old = this.ws;
+    this.ws = null;
+    try {
+      old?.close();
+    } catch {
+      /* already closed */
+    }
+    this.setStatus('reconnecting');
+    this.open();
+  }
+
+  private ping() {
+    this.pingSent = Date.now();
+    this.send({ t: 'ping' });
+  }
 
   private setStatus(s: ConnStatus) {
     this.status = s;
@@ -180,16 +209,32 @@ export class RoomConnection {
     const ws = new WebSocket(wsUrl(base, this.code));
     this.ws = ws;
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.tries = 0;
+      this.lastHeard = Date.now();
       ws.send(JSON.stringify({ t: 'hello', token: tokenFor(this.code), name: this.name } satisfies ClientMsg));
       this.setStatus('open');
-      if (this.ping) clearInterval(this.ping);
-      // Keeps phone connections from being dropped as idle.
-      this.ping = setInterval(() => this.send({ t: 'ping' }), 25000);
+      if (this.beat) clearInterval(this.beat);
+      // A heartbeat every few seconds: keeps the connection alive and spots a dead one quickly
+      // (no word from the server for a while = reconnect, which also brings the table up to date).
+      this.beat = setInterval(() => {
+        if (this.ws !== ws || this.stopped) return;
+        if (Date.now() - this.lastHeard > 8000) return this.reconnect();
+        this.ping();
+      }, 4000);
     };
     ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
+      this.lastHeard = Date.now();
       try {
         const m = JSON.parse(e.data as string) as ServerMsg;
+        if (m.t === 'pong') {
+          if (this.pingSent) {
+            this.rtt = Date.now() - this.pingSent;
+            this.on.rtt?.(this.rtt);
+          }
+          return;
+        }
         if (m.t === 'error' && m.fatal) this.stop();
         this.on.message(m);
       } catch {
@@ -198,7 +243,7 @@ export class RoomConnection {
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
-      if (this.ping) clearInterval(this.ping);
+      if (this.beat) clearInterval(this.beat);
       if (this.stopped) return this.setStatus('closed');
       this.setStatus('reconnecting');
       const wait = Math.min(8000, 500 * 2 ** this.tries++);
@@ -214,9 +259,10 @@ export class RoomConnection {
 
   stop() {
     this.stopped = true;
-    if (this.ping) clearInterval(this.ping);
+    if (this.beat) clearInterval(this.beat);
     document.removeEventListener('visibilitychange', this.wake);
     window.removeEventListener('online', this.wake);
+    window.removeEventListener('focus', this.wake);
     this.ws?.close();
     this.setStatus('closed');
   }

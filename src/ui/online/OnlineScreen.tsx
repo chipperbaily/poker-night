@@ -176,8 +176,10 @@ function OnlineRoom({ code, name, onLeave, ...props }: Props & { code: string; n
   const [room, setRoom] = useState<RoomInfo | null>(null);
   const [view, setView] = useState<GameSession | null>(null);
   const [status, setStatus] = useState<ConnStatus>('connecting');
+  const [rtt, setRtt] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const conn = useRef<RoomConnection | null>(null);
+  const history = useRef<GameSession['history']>([]);
   /** When the server's countdowns were received, to count down locally. */
   const [receivedAt, setReceivedAt] = useState(Date.now());
 
@@ -186,7 +188,10 @@ function OnlineRoom({ code, name, onLeave, ...props }: Props & { code: string; n
       message: (m: ServerMsg) => {
         if (m.t === 'state') {
           setRoom(m.room);
-          setView(m.view);
+          // The finished hands are only sent when they change.
+          const view = m.view && m.sameHistory ? { ...m.view, history: history.current } : m.view;
+          history.current = view?.history ?? [];
+          setView(view);
           setReceivedAt(Date.now());
         } else if (m.t === 'error') {
           if (m.fatal) onLeave(m.message);
@@ -194,6 +199,7 @@ function OnlineRoom({ code, name, onLeave, ...props }: Props & { code: string; n
         }
       },
       status: setStatus,
+      rtt: setRtt,
     });
     conn.current = c;
     return () => c.stop();
@@ -232,6 +238,7 @@ function OnlineRoom({ code, name, onLeave, ...props }: Props & { code: string; n
       room={room}
       view={view}
       status={status}
+      rtt={rtt}
       receivedAt={receivedAt}
       send={send}
       onLeave={leave}
@@ -241,10 +248,10 @@ function OnlineRoom({ code, name, onLeave, ...props }: Props & { code: string; n
 }
 
 function OnlineTable({
-  room, view, status, receivedAt, send, onLeave, notice, ...props
-}: Omit<Props, 'code' | 'initialSettings' | 'onExit'> & { room: RoomInfo; view: GameSession; status: ConnStatus; receivedAt: number; send: (m: Parameters<RoomConnection['send']>[0]) => void; onLeave: () => void; notice: string | null }) {
+  room, view, status, rtt, receivedAt, send, onLeave, notice, ...props
+}: Omit<Props, 'code' | 'initialSettings' | 'onExit'> & { room: RoomInfo; view: GameSession; status: ConnStatus; rtt: number | null; receivedAt: number; send: (m: Parameters<RoomConnection['send']>[0]) => void; onLeave: () => void; notice: string | null }) {
   const controller = useOnlineController(room, view, send);
-  const online: OnlineProps = { controller, room, status, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} /> };
+  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} /> };
   return (
     <GameScreen
       initial={view}
