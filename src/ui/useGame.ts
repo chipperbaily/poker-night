@@ -1,0 +1,156 @@
+/**
+ * Connects a GameSession to React: runs bot turns on a timer, applies the
+ * human's actions, autosaves, and triggers table talk. All game rules live
+ * in the engine/session layers; this file only handles timing and effects.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getLegalActions, PlayerAction } from '../engine';
+import { BotMeta, getBotAction, getPersonality } from '../bots';
+import { act, addChat, GameSession, handInProgress, HUMAN_SEAT, nextHand, rebuyHuman } from '../session';
+import { ChatService } from '../chat/chat';
+import { SaveStore, SlotId } from '../storage/saves';
+
+export function useGame(initial: GameSession, store: SaveStore, chat: ChatService) {
+  const [session, setSession] = useState(initial);
+  const [thinking, setThinking] = useState<number | null>(null);
+  const latest = useRef(session);
+  latest.current = session;
+
+  const legal = getLegalActions(session.game);
+  const humanTurn = legal?.seat === HUMAN_SEAT;
+  const human = session.game.seats[HUMAN_SEAT];
+  const humanInHand = human.status === 'active' || human.status === 'allin';
+
+  // ---- Bot turns
+  useEffect(() => {
+    if (!legal || legal.seat === HUMAN_SEAT) {
+      setThinking(null);
+      return;
+    }
+    const snapshot = session;
+    const seat = legal.seat;
+    setThinking(seat);
+    // Speed up once the human is out of the hand.
+    const delay = humanInHand ? session.settings.botDelayMs : Math.min(250, session.settings.botDelayMs);
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const action = await getBotAction(snapshot.game, snapshot.model);
+      if (cancelled) return;
+      setSession((cur) => (cur === snapshot ? act(cur, seat, action) : cur));
+    }, delay);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- End of hand: autosave, table talk, auto-deal
+  const lastHandSeen = useRef(session.game.handsPlayed);
+  useEffect(() => {
+    if (session.game.handsPlayed === lastHandSeen.current) return;
+    lastHandSeen.current = session.game.handsPlayed;
+    store.save('auto', session);
+    void maybeTalkAfterHand(session, chat, (seat, name, text) =>
+      setSession((cur) => addChat(cur, seat, name, text)),
+    );
+  }, [session, store, chat]);
+
+  useEffect(() => {
+    if (!session.settings.autoDeal || handInProgress(session) || session.status !== 'playing' || !session.game.hand) return;
+    const t = setTimeout(() => setSession((cur) => nextHand(cur)), 3500);
+    return () => clearTimeout(t);
+  }, [session]);
+
+  // Save before the tab closes, so mid-hand progress isn't lost.
+  useEffect(() => {
+    const onHide = () => store.save('auto', latest.current);
+    window.addEventListener('pagehide', onHide);
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('visibilitychange', onHide);
+    };
+  }, [store]);
+
+  const humanAct = useCallback((action: PlayerAction) => {
+    setSession((cur) => {
+      const l = getLegalActions(cur.game);
+      if (!l || l.seat !== HUMAN_SEAT) return cur;
+      try {
+        return act(cur, HUMAN_SEAT, action);
+      } catch (e) {
+        console.error(e);
+        return cur;
+      }
+    });
+  }, []);
+
+  const deal = useCallback(() => setSession((cur) => nextHand(cur)), []);
+  const rebuy = useCallback(() => setSession((cur) => rebuyHuman(cur)), []);
+  const saveTo = useCallback((slot: SlotId) => store.save(slot, latest.current), [store]);
+  const updateSettings = useCallback(
+    (patch: Partial<GameSession['settings']>) => setSession((cur) => ({ ...cur, settings: { ...cur.settings, ...patch } })),
+    [],
+  );
+
+  const sendChat = useCallback(
+    async (text: string) => {
+      const cur = addChat(latest.current, HUMAN_SEAT, latest.current.game.seats[HUMAN_SEAT].name, text);
+      setSession((s) => addChat(s, HUMAN_SEAT, s.game.seats[HUMAN_SEAT].name, text));
+      if (!chat.enabled) return;
+      // A bot who is still at the table answers; prefer one named in the message.
+      const bots = cur.game.seats.map((p, i) => ({ p, i })).filter(({ p, i }) => i !== HUMAN_SEAT && p.stack + p.totalBet > 0);
+      if (!bots.length) return;
+      const named = bots.find(({ p }) => text.toLowerCase().includes(p.name.toLowerCase()));
+      const pick = named ?? bots[Math.floor(Math.random() * bots.length)];
+      const pers = getPersonality((pick.p.meta as BotMeta).personalityId);
+      const line = await chat.say({
+        speaker: pick.p.name,
+        personality: `${pers.name}: ${pers.style}`,
+        situation: publicSituation(cur),
+        recent: cur.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
+        humanSaid: text,
+      });
+      if (line) setSession((s) => addChat(s, pick.i, pick.p.name, line));
+    },
+    [chat],
+  );
+
+  return { session, legal, humanTurn, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings };
+}
+
+/** Public description of the table, safe to share with the chat service. */
+function publicSituation(s: GameSession): string {
+  const last = s.history[s.history.length - 1];
+  const stacks = s.game.seats
+    .filter((p) => p.stack + p.totalBet > 0)
+    .map((p) => `${p.name} $${p.stack + p.totalBet}`)
+    .join(', ');
+  return `${last ? `Last hand: ${last.summary.join('; ')}. ` : ''}Chip counts: ${stacks}.`;
+}
+
+async function maybeTalkAfterHand(
+  s: GameSession,
+  chat: ChatService,
+  post: (seat: number, name: string, text: string) => void,
+) {
+  if (!chat.enabled || Math.random() > 0.45) return;
+  const r = s.game.hand?.result;
+  if (!r) return;
+  // The biggest winner or loser among the bots speaks.
+  const bots = r.netChange.map((n, i) => ({ n, i })).filter(({ i }) => i !== HUMAN_SEAT && s.game.seats[i].meta);
+  if (!bots.length) return;
+  bots.sort((a, b) => Math.abs(b.n) - Math.abs(a.n));
+  const { i, n } = bots[0];
+  if (n === 0) return;
+  const seat = s.game.seats[i];
+  const pers = getPersonality((seat.meta as BotMeta).personalityId);
+  const shown = r.hands.map((h) => `${s.game.seats[h.seat].name} showed ${h.hand.description}`).join('; ');
+  const line = await chat.say({
+    speaker: seat.name,
+    personality: `${pers.name}: ${pers.style}`,
+    situation: `${r.summary.join('; ')}${shown ? `. ${shown}` : ''}. You ${n > 0 ? 'won' : 'lost'} $${Math.abs(n)} this hand.`,
+    recent: s.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
+  });
+  if (line) post(i, seat.name, line);
+}

@@ -1,0 +1,26 @@
+import { Card, rankChar, SUIT_SYMBOLS } from '../../engine';
+
+interface Props {
+  card?: Card | null;
+  faceDown?: boolean;
+  size?: 'sm' | 'md' | 'lg';
+  highlight?: boolean;
+  dim?: boolean;
+}
+
+export function CardView({ card, faceDown, size = 'md', highlight, dim }: Props) {
+  const cls = ['card', `card-${size}`, highlight ? 'card-hl' : '', dim ? 'card-dim' : ''].join(' ');
+  if (faceDown || !card) return <div className={`${cls} card-back`} aria-label="hidden card" />;
+  const red = card.suit === 'h' || card.suit === 'd';
+  const rank = rankChar(card.rank).replace('T', '10');
+  return (
+    <div className={`${cls} ${red ? 'card-red' : 'card-black'}`} aria-label={`${rank}${card.suit}`}>
+      <span className="card-rank">{rank}</span>
+      <span className="card-suit">{SUIT_SYMBOLS[card.suit]}</span>
+    </div>
+  );
+}
+
+export function EmptyCardSlot({ size = 'md' }: { size?: 'sm' | 'md' | 'lg' }) {
+  return <div className={`card card-${size} card-slot`} />;
+}

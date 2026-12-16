@@ -1,0 +1,31 @@
+// Bot sanity simulation: npx tsx scripts/sim.ts
+import { applyAction, createGame, GameState, Rng, startHand } from '../src/engine';
+import { BotMeta, Difficulty, emptyModel, getBotAction, observeHand, tendencies } from '../src/bots';
+
+async function run(spec: [string, Difficulty][], hands: number, seed: number) {
+  let s: GameState = createGame(
+    { variantId: 'holdem', bettingId: 'no-limit', smallBlind: 5, bigBlind: 10, ante: 0, startingStack: 1000 },
+    spec.map(([p, d], i) => ({ id: `${p}-${d}-${i}`, name: `${p}/${d}`, isHuman: false, meta: { strategyId: 'heuristic', personalityId: p, difficulty: d } as BotMeta })),
+    seed,
+  );
+  const rng = new Rng(seed);
+  let model = emptyModel();
+  const net = spec.map(() => 0);
+  for (let k = 0; k < hands; k++) {
+    s.seats.forEach((p) => { p.stack = 1000; }); // reset stacks each hand: measure win rate per hand
+    s = startHand(s);
+    while (s.hand!.phase === 'betting') s = applyAction(s, s.hand!.toAct!, await getBotAction(s, model, () => rng.next()));
+    s.hand!.result!.netChange.forEach((c, i) => (net[i] += c));
+    model = observeHand(model, s.seats.map((p) => p.id), s.hand!.events, s.hand!.result);
+  }
+  for (let i = 0; i < spec.length; i++) {
+    const t = tendencies(model, s.seats[i].id);
+    console.log(`${s.seats[i].name.padEnd(18)} bb/100=${((net[i] / 10 / hands) * 100).toFixed(1).padStart(7)}  vpip=${(t.looseness * 100).toFixed(0)}% agg=${(t.aggression * 100).toFixed(0)}% foldToBet=${(t.foldToBet * 100).toFixed(0)}%`);
+  }
+  console.log();
+}
+
+const H = Number(process.argv[2] ?? 3000);
+await run([['professor', 'hard'], ['professor', 'easy']], H, 1);
+await run([['shark', 'hard'], ['station', 'medium'], ['maniac', 'medium'], ['rock', 'easy'], ['gambler', 'easy'], ['professor', 'medium']], H, 2);
+await run([['shark', 'hard'], ['shark', 'medium'], ['shark', 'easy']], H, 3);

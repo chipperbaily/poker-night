@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { act, createSession, DEFAULT_SETTINGS, GameSession, HUMAN_SEAT, nextHand, rebuyHuman } from '../src/session';
+import { getBotAction } from '../src/bots';
+import { LocalSaveStore } from '../src/storage/saves';
+import { getLegalActions } from '../src/engine';
+
+class MemStorage {
+  m = new Map<string, string>();
+  getItem(k: string) { return this.m.get(k) ?? null; }
+  setItem(k: string, v: string) { this.m.set(k, v); }
+  removeItem(k: string) { this.m.delete(k); }
+}
+
+/** Play a hand where the human always calls/checks (or folds if asked). */
+async function playHand(s: GameSession, humanFolds = false): Promise<GameSession> {
+  s = nextHand(s);
+  while (s.game.hand!.phase === 'betting') {
+    const l = getLegalActions(s.game)!;
+    if (l.seat === HUMAN_SEAT) {
+      s = act(s, l.seat, humanFolds ? { type: 'fold' } : l.canCheck ? { type: 'check' } : { type: 'call' });
+    } else s = act(s, l.seat, await getBotAction(s.game, s.model));
+  }
+  return s;
+}
+
+describe('session', () => {
+  it('creates a table with the right players', () => {
+    const s = createSession({ ...DEFAULT_SETTINGS, opponents: 3 }, 1);
+    expect(s.game.seats).toHaveLength(4);
+    expect(s.game.seats[0].isHuman).toBe(true);
+    expect(new Set(s.game.seats.map((p) => p.name)).size).toBe(4);
+  });
+
+  it('records history and learns', async () => {
+    let s = createSession({ ...DEFAULT_SETTINGS, opponents: 2 }, 2);
+    for (let i = 0; i < 5; i++) s = await playHand(s);
+    expect(s.history).toHaveLength(5);
+    expect(Object.keys(s.model.players)).toContain('human');
+  });
+
+  it('tournament blinds go up', async () => {
+    let s = createSession({ ...DEFAULT_SETTINGS, opponents: 2, mode: 'tournament', handsPerLevel: 2 }, 3);
+    for (let i = 0; i < 3 && s.status === 'playing'; i++) s = await playHand(s, true);
+    expect(s.game.config.bigBlind).toBe(20);
+  });
+
+  it('replaces busted bots in replace mode, seats them out in leave mode', () => {
+    for (const policy of ['replace', 'leave'] as const) {
+      let s = createSession({ ...DEFAULT_SETTINGS, opponents: 3, bustPolicy: policy }, 4);
+      s.game.seats[2].stack = 0; // simulate a bust
+      const oldName = s.game.seats[2].name;
+      s = nextHand(s);
+      if (policy === 'replace') {
+        expect(s.game.seats[2].name).not.toBe(oldName);
+        expect(s.game.seats[2].status).toBe('active');
+      } else {
+        expect(s.game.seats[2].meta?.left).toBe(true);
+        expect(s.game.seats[2].status).toBe('out');
+      }
+    }
+  });
+
+  it('human bust and rebuy', () => {
+    let s = createSession({ ...DEFAULT_SETTINGS, opponents: 1 }, 5);
+    s = { ...s, status: 'busted', game: { ...s.game, seats: s.game.seats.map((p, i) => (i === 0 ? { ...p, stack: 0 } : p)) } };
+    s = rebuyHuman(s);
+    expect(s.status).toBe('playing');
+    expect(s.game.seats[0].stack).toBe(1000);
+  });
+
+  it('saves and loads mid-hand', async () => {
+    const store = new LocalSaveStore(new MemStorage() as unknown as Storage);
+    let s = createSession(DEFAULT_SETTINGS, 6);
+    s = await playHand(s);
+    s = nextHand(s);
+    store.save('2', s);
+    const loaded = store.load('2')!;
+    expect(loaded).toEqual(JSON.parse(JSON.stringify(s)));
+    expect(store.list()[0]).toMatchObject({ slot: '2', handsPlayed: 1 });
+    store.clear('2');
+    expect(store.load('2')).toBeNull();
+  });
+
+  it('ignores a corrupt save', () => {
+    const mem = new MemStorage();
+    mem.setItem('holdem.save.1', '{not json');
+    const store = new LocalSaveStore(mem as unknown as Storage);
+    expect(store.load('1')).toBeNull();
+    expect(store.list()).toEqual([]);
+  });
+});

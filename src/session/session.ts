@@ -1,0 +1,193 @@
+/**
+ * A game session: one table plus everything around it (mode, settings,
+ * history, learned bot knowledge, chat). Pure functions over plain JSON,
+ * so a session can be saved and loaded as-is.
+ */
+import {
+  applyAction, Card, createGame, GameEvent, GameState, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
+} from '../engine';
+import { emptyModel, observeHand, OpponentModel } from '../bots';
+import { makeBot } from './roster';
+import { blindLevelFor } from './tournament';
+import { GameSettings } from './settings';
+
+export const HUMAN_SEAT = 0;
+
+export interface HandRecord {
+  number: number;
+  dealerSeat: number;
+  board: Card[];
+  players: { seat: number; name: string; holeCards: Card[]; net: number }[];
+  events: GameEvent[];
+  summary: string[];
+  explanations: string[];
+  blinds: string;
+}
+
+export interface ChatLine {
+  at: number;
+  speaker: string;
+  seat: number | null; // null = system/dealer
+  text: string;
+}
+
+export type SessionStatus = 'playing' | 'busted' | 'won' | 'lost';
+
+export interface GameSession {
+  schemaVersion: 1;
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  settings: GameSettings;
+  game: GameState;
+  model: OpponentModel;
+  history: HandRecord[];
+  chat: ChatLine[];
+  status: SessionStatus;
+  rebuys: number;
+  /** For bot creation (names, personalities). Separate from the deck RNG. */
+  tableRngState: number;
+  botCounter: number;
+}
+
+const MAX_HISTORY = 100;
+const MAX_CHAT = 200;
+
+export function createSession(settings: GameSettings, seed = randomSeed()): GameSession {
+  const rng = new Rng(seed ^ 0x5bd1e995);
+  const players = [{ id: 'human', name: settings.playerName || 'You', isHuman: true }];
+  for (let i = 0; i < settings.opponents; i++) {
+    players.push(makeBot(settings.difficulty, players.map((p) => p.name), () => rng.next(), String(i + 1)));
+  }
+  const game = createGame(
+    {
+      variantId: settings.variantId,
+      bettingId: settings.bettingId,
+      smallBlind: settings.smallBlind,
+      bigBlind: settings.bigBlind,
+      ante: 0,
+      startingStack: settings.startingStack,
+    },
+    players,
+    seed,
+  );
+  const now = Date.now();
+  return {
+    schemaVersion: 1,
+    id: `g${now.toString(36)}${Math.floor(rng.next() * 1e6).toString(36)}`,
+    createdAt: now,
+    updatedAt: now,
+    settings: { ...settings },
+    game,
+    model: emptyModel(),
+    history: [],
+    chat: [],
+    status: 'playing',
+    rebuys: 0,
+    tableRngState: rng.state,
+    botCounter: settings.opponents,
+  };
+}
+
+export function handInProgress(s: GameSession): boolean {
+  return !!s.game.hand && s.game.hand.phase === 'betting';
+}
+
+/** Deal the next hand, handling busted bots and tournament blinds first. */
+export function nextHand(prev: GameSession): GameSession {
+  if (prev.status !== 'playing' || handInProgress(prev)) return prev;
+  let s: GameSession = { ...prev };
+  let game = s.game;
+  const { settings } = s;
+  const rng = new Rng(s.tableRngState);
+
+  // Busted bots: replace (cash + replace policy) or leave the table.
+  game.seats.forEach((seat, i) => {
+    if (seat.isHuman || seat.stack > 0) return;
+    if (seat.meta?.left) return;
+    const leaving = settings.mode === 'tournament' || settings.bustPolicy === 'leave';
+    s = addChat(s, null, 'Dealer', `${seat.name} is out of chips and ${leaving ? 'leaves the table' : 'leaves. A new player sits down'}.`);
+    if (leaving) {
+      game = { ...game, seats: game.seats.map((p, j) => (j === i ? { ...p, meta: { ...p.meta, left: true } } : p)) };
+    } else {
+      s.botCounter += 1;
+      const bot = makeBot(settings.difficulty, game.seats.map((p) => p.name), () => rng.next(), String(s.botCounter));
+      game = setSeat(game, i, bot);
+      s = addChat(s, null, 'Dealer', `${bot.name} joins the table with $${settings.startingStack}.`);
+    }
+  });
+
+  if (settings.mode === 'tournament') {
+    const lvl = blindLevelFor(game.handsPlayed + 1, settings.handsPerLevel, settings.smallBlind, settings.bigBlind);
+    if (lvl.bigBlind !== game.config.bigBlind) {
+      game = { ...game, config: { ...game.config, smallBlind: lvl.smallBlind, bigBlind: lvl.bigBlind } };
+      s = addChat(s, null, 'Dealer', `Blinds go up to $${lvl.smallBlind}/$${lvl.bigBlind} (level ${lvl.level}).`);
+    }
+  }
+  s.tableRngState = rng.state;
+  s.game = startHand(game);
+  s.updatedAt = Date.now();
+  return s;
+}
+
+/** Apply an action for whoever is to act, then wrap up the hand if it ended. */
+export function act(prev: GameSession, seat: number, action: PlayerAction): GameSession {
+  const game = applyAction(prev.game, seat, action);
+  let s: GameSession = { ...prev, game, updatedAt: Date.now() };
+  if (game.hand?.phase === 'complete') s = finishHand(s);
+  return s;
+}
+
+function finishHand(prev: GameSession): GameSession {
+  const s = { ...prev };
+  const h = s.game.hand!;
+  const r = h.result!;
+  s.model = observeHand(s.model, s.game.seats.map((p) => p.id), h.events, r);
+  const revealed = new Set(r.hands.map((x) => x.seat));
+  const record: HandRecord = {
+    number: h.number,
+    dealerSeat: h.dealerSeat,
+    board: h.board,
+    players: s.game.seats
+      .map((p, i) => ({
+        seat: i,
+        name: p.name,
+        holeCards: i === HUMAN_SEAT || revealed.has(i) ? h.startStacks[i] > 0 ? p.holeCards : [] : [],
+        net: r.netChange[i],
+      }))
+      .filter((p) => h.startStacks[p.seat] > 0),
+    events: h.events,
+    summary: r.summary,
+    explanations: r.pots.flatMap((p) => p.explanation),
+    blinds: `$${s.game.config.smallBlind}/$${s.game.config.bigBlind}`,
+  };
+  s.history = [...s.history, record].slice(-MAX_HISTORY);
+
+  const human = s.game.seats[HUMAN_SEAT];
+  const botsLeft = s.game.seats.filter((p, i) => i !== HUMAN_SEAT && p.stack > 0).length;
+  if (human.stack === 0) s.status = s.settings.mode === 'tournament' ? 'lost' : 'busted';
+  else if (botsLeft === 0 && (s.settings.mode === 'tournament' || s.settings.bustPolicy === 'leave')) s.status = 'won';
+  return s;
+}
+
+/** Cash game: top the human back up to the starting stack. */
+export function rebuyHuman(prev: GameSession): GameSession {
+  if (prev.settings.mode !== 'cash' || handInProgress(prev)) return prev;
+  const amount = prev.settings.startingStack - prev.game.seats[HUMAN_SEAT].stack;
+  if (amount <= 0) return prev;
+  return {
+    ...addChat(prev, null, 'Dealer', `${prev.game.seats[HUMAN_SEAT].name} rebuys for $${amount}.`),
+    game: rebuy(prev.game, HUMAN_SEAT, amount),
+    status: 'playing',
+    rebuys: prev.rebuys + 1,
+  };
+}
+
+export function addChat(s: GameSession, seat: number | null, speaker: string, text: string): GameSession {
+  return { ...s, chat: [...s.chat, { at: Date.now(), seat, speaker, text }].slice(-MAX_CHAT) };
+}
+
+/** Seats still at the table (bots that left are hidden). */
+export function visibleSeats(s: GameSession): number[] {
+  return s.game.seats.flatMap((p, i) => (p.meta?.left && p.stack === 0 ? [] : [i]));
+}

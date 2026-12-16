@@ -1,0 +1,48 @@
+import { Difficulty } from '../bots';
+
+export type GameMode = 'cash' | 'tournament';
+export type BustPolicy = 'replace' | 'leave';
+export type DifficultySetting = Difficulty | 'mixed';
+
+export interface GameSettings {
+  playerName: string;
+  opponents: number; // 1..6
+  difficulty: DifficultySetting;
+  mode: GameMode;
+  bettingId: string; // 'no-limit' | 'pot-limit' | 'fixed-limit'
+  variantId: string; // 'holdem'
+  startingStack: number;
+  smallBlind: number;
+  bigBlind: number;
+  /** Cash games: what happens when a bot runs out of chips. Tournaments always 'leave'. */
+  bustPolicy: BustPolicy;
+  /** Tournaments: blinds go up every N hands. */
+  handsPerLevel: number;
+  /** Milliseconds a bot "thinks" before acting. */
+  botDelayMs: number;
+  /** Start the next hand automatically after a few seconds. */
+  autoDeal: boolean;
+}
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  playerName: 'You',
+  opponents: 5,
+  difficulty: 'medium',
+  mode: 'cash',
+  bettingId: 'no-limit',
+  variantId: 'holdem',
+  startingStack: 1000,
+  smallBlind: 5,
+  bigBlind: 10,
+  bustPolicy: 'replace',
+  handsPerLevel: 10,
+  botDelayMs: 800,
+  autoDeal: false,
+};
+
+export const BOT_SPEEDS = [
+  { label: 'Slow', ms: 1400 },
+  { label: 'Normal', ms: 800 },
+  { label: 'Fast', ms: 350 },
+  { label: 'Instant', ms: 0 },
+];

@@ -1,0 +1,76 @@
+import { useMemo, useState } from 'react';
+import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings } from '../session';
+import { LocalSaveStore, SlotId } from '../storage/saves';
+import { ClaudeChat, getStoredApiKey } from '../chat/chat';
+import { HomeScreen } from './screens/HomeScreen';
+import { NewGameScreen } from './screens/NewGameScreen';
+import { GameScreen } from './screens/GameScreen';
+
+type Screen = { name: 'home' } | { name: 'setup' } | { name: 'game'; session: GameSession; key: number };
+
+const LAST_SETTINGS = 'holdem.lastSettings';
+
+function lastSettings(): Partial<GameSettings> {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_SETTINGS) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+export function App() {
+  const store = useMemo(() => new LocalSaveStore(), []);
+  const [apiKey, setApiKey] = useState(getStoredApiKey());
+  const chat = useMemo(() => new ClaudeChat(apiKey), [apiKey]);
+  const [screen, setScreen] = useState<Screen>({ name: 'home' });
+  const [savesVersion, setSavesVersion] = useState(0);
+  const saves = useMemo(() => store.list(), [store, savesVersion, screen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const start = (settings: GameSettings) => {
+    localStorage.setItem(LAST_SETTINGS, JSON.stringify(settings));
+    const session = createSession(settings);
+    store.save('auto', session);
+    setScreen({ name: 'game', session, key: Date.now() });
+  };
+
+  const load = (slot: SlotId) => {
+    const session = store.load(slot);
+    if (session) setScreen({ name: 'game', session, key: Date.now() });
+  };
+
+  if (screen.name === 'setup') {
+    return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => setScreen({ name: 'home' })} />;
+  }
+  if (screen.name === 'game') {
+    return (
+      <GameScreen
+        key={screen.key}
+        initial={screen.session}
+        store={store}
+        chat={chat}
+        onExit={() => setScreen({ name: 'home' })}
+        onNewGame={() => setScreen({ name: 'setup' })}
+        onApiKeyChange={setApiKey}
+      />
+    );
+  }
+  return (
+    <HomeScreen
+      store={store}
+      saves={saves}
+      onQuickStart={() => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']) })}
+      onNewGame={() => setScreen({ name: 'setup' })}
+      onLoad={load}
+      onDelete={(slot) => {
+        store.clear(slot);
+        setSavesVersion((v) => v + 1);
+      }}
+    />
+  );
+}
+
+function pick<T extends object, K extends keyof T>(o: T, keys: K[]): Partial<T> {
+  const out: Partial<T> = {};
+  for (const k of keys) if (o[k] !== undefined) out[k] = o[k];
+  return out;
+}

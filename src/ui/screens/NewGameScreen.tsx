@@ -1,0 +1,132 @@
+import { useState } from 'react';
+import { listBettingStructures } from '../../engine';
+import { BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings } from '../../session';
+
+interface Props {
+  initial?: Partial<GameSettings>;
+  onStart: (s: GameSettings) => void;
+  onBack: () => void;
+}
+
+const STAKES = [
+  [1, 2],
+  [5, 10],
+  [10, 20],
+  [25, 50],
+  [50, 100],
+];
+
+function Choice<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div className="choice">
+      {options.map((o) => (
+        <button key={String(o.v)} type="button" className={o.v === value ? 'on' : ''} onClick={() => onChange(o.v)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function NewGameScreen({ initial, onStart, onBack }: Props) {
+  const [s, setS] = useState<GameSettings>({ ...DEFAULT_SETTINGS, ...initial });
+  const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => setS((cur) => ({ ...cur, [k]: v }));
+
+  return (
+    <form
+      className="setup"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onStart(s);
+      }}
+    >
+      <h2>New game</h2>
+      <label className="field">
+        <span>Your name</span>
+        <input value={s.playerName} maxLength={16} onChange={(e) => set('playerName', e.target.value)} />
+      </label>
+      <div className="field">
+        <span>Opponents</span>
+        <Choice value={s.opponents} options={[1, 2, 3, 4, 5, 6].map((n) => ({ v: n, label: String(n) }))} onChange={(v) => set('opponents', v)} />
+      </div>
+      <div className="field">
+        <span>Bot difficulty</span>
+        <Choice
+          value={s.difficulty}
+          options={[
+            { v: 'easy', label: 'Easy' },
+            { v: 'medium', label: 'Medium' },
+            { v: 'hard', label: 'Hard' },
+            { v: 'mixed', label: 'Mixed' },
+          ]}
+          onChange={(v) => set('difficulty', v)}
+        />
+      </div>
+      <div className="field">
+        <span>Game type</span>
+        <Choice
+          value={s.mode}
+          options={[
+            { v: 'cash', label: 'Cash game' },
+            { v: 'tournament', label: 'Tournament' },
+          ]}
+          onChange={(v) => set('mode', v)}
+        />
+        <small className="muted">
+          {s.mode === 'cash'
+            ? 'Blinds stay the same. Play as long as you like; rebuy if you go broke.'
+            : 'Blinds rise over time, no rebuys. Last player with chips wins.'}
+        </small>
+      </div>
+      <div className="field">
+        <span>Betting</span>
+        <Choice value={s.bettingId} options={listBettingStructures().map((b) => ({ v: b.id, label: b.name }))} onChange={(v) => set('bettingId', v)} />
+      </div>
+      <div className="field">
+        <span>Starting chips</span>
+        <Choice value={s.startingStack} options={[500, 1000, 2000, 5000].map((n) => ({ v: n, label: `$${n.toLocaleString()}` }))} onChange={(v) => set('startingStack', v)} />
+      </div>
+      <div className="field">
+        <span>Blinds{s.mode === 'tournament' ? ' (starting)' : ''}</span>
+        <Choice
+          value={`${s.smallBlind}/${s.bigBlind}`}
+          options={STAKES.map(([a, b]) => ({ v: `${a}/${b}`, label: `$${a}/$${b}` }))}
+          onChange={(v) => {
+            const [a, b] = v.split('/').map(Number);
+            setS((cur) => ({ ...cur, smallBlind: a, bigBlind: b }));
+          }}
+        />
+      </div>
+      {s.mode === 'cash' ? (
+        <div className="field">
+          <span>When a bot goes broke</span>
+          <Choice
+            value={s.bustPolicy}
+            options={[
+              { v: 'replace', label: 'New bot sits down' },
+              { v: 'leave', label: 'Table gets smaller' },
+            ]}
+            onChange={(v) => set('bustPolicy', v)}
+          />
+        </div>
+      ) : (
+        <div className="field">
+          <span>Blinds go up every</span>
+          <Choice value={s.handsPerLevel} options={[5, 10, 15, 20].map((n) => ({ v: n, label: `${n} hands` }))} onChange={(v) => set('handsPerLevel', v)} />
+        </div>
+      )}
+      <div className="field">
+        <span>Bot speed</span>
+        <Choice value={s.botDelayMs} options={BOT_SPEEDS.map((b) => ({ v: b.ms, label: b.label }))} onChange={(v) => set('botDelayMs', v)} />
+      </div>
+      <label className="field field-check">
+        <input type="checkbox" checked={s.autoDeal} onChange={(e) => set('autoDeal', e.target.checked)} />
+        <span>Deal the next hand automatically</span>
+      </label>
+      <div className="setup-btns">
+        <button type="button" className="btn btn-fold" onClick={onBack}>Back</button>
+        <button type="submit" className="btn btn-raise btn-big">Deal me in</button>
+      </div>
+    </form>
+  );
+}
