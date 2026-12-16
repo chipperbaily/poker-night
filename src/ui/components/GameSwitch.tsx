@@ -50,17 +50,6 @@ const GAME_BLURB: Record<string, string> = {
   draw: '5 cards each, swap up to 3 once.',
 };
 
-/** The fuller description of each game, unfolded from "More about these" under Next hand. */
-const GAME_MORE: { label: string; text: string }[] = [
-  { label: "Texas Hold'em", text: 'The most popular game. You get 2 private cards, then 5 shared cards come out in the middle: 3 (the flop), 1 (the turn), 1 (the river). Make your best 5-card hand from any of your 2 plus the 5 shared. Four rounds of betting.' },
-  { label: 'Omaha', text: 'Like Hold\'em, but you get 4 private cards and must use exactly 2 of them with exactly 3 shared cards. Hands run bigger, so a straight or a flush is often not enough.' },
-  { label: 'Omaha Hi-Lo', text: 'Omaha where the pot is split: half to the best high hand and half to the best low hand (five different cards 8 or lower, aces count low; best is A-2-3-4-5). If nobody has a low, the high hand takes it all. One hand can win both halves.' },
-  { label: 'Short Deck', text: 'Hold\'em with the 2s through 5s taken out (36 cards). With fewer small cards, a flush is rarer than a full house, so it beats one, and three of a kind beats a straight. An ace can still make the low straight A-6-7-8-9.' },
-  { label: 'Seven Card Stud', text: 'No shared cards. Each player gets 7 cards of their own over five rounds: 2 face down and 1 face up, then three more face up, and the last one face down. Make your best 5 out of 7. Watch what others show to guess their hands. Antes instead of blinds; the lowest card showing opens the betting.' },
-  { label: 'Five Card Draw', text: 'The classic home game. Everyone gets 5 private cards, there is a round of betting, then you may throw away up to 3 and draw new ones (stand pat to keep all 5). Then a last round of betting. No cards are ever shown until the end.' },
-  { label: 'No limit · Pot limit · Fixed limit', text: 'How much you can bet. No limit: any amount up to all your chips. Pot limit: at most the size of the pot. Fixed limit: bets come in set steps (small bets early, big bets later), with up to 4 bets a round.' },
-];
-
 /** The longer story behind each way of changing games, shown from the "What do these mean?" button. */
 const MODE_HELP: { label: string; text: string }[] = [
   { label: 'Stay on one game', text: 'You keep playing the same game. It changes only when you pick another one here.' },
@@ -133,9 +122,11 @@ export function GameSwitchDialog({
         </p>
         <div className="field">
           <span className="field-head">
-            Next hand
+            <span>
+              Next hand: <span className="next-pick">{getVariant(next).name}</span>
+            </span>
             <button type="button" className="link-btn" onClick={() => setHelp(help === 'games' ? null : 'games')}>
-              {help === 'games' ? 'Less' : 'More about these'}
+              {help === 'games' ? 'Less' : 'More about this'}
             </button>
           </span>
           <div className="game-grid">
@@ -149,11 +140,12 @@ export function GameSwitchDialog({
           </div>
           {help === 'games' && (
             <div className="help-pop" ref={showHelp}>
-              {GAME_MORE.map((h) => (
-                <p key={h.label}>
-                  <strong>{h.label}:</strong> {h.text}
-                </p>
-              ))}
+              <p className="muted">{getVariant(next).summary}</p>
+              <ol>
+                {getVariant(next).rules.map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ol>
             </div>
           )}
         </div>

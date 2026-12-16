@@ -1185,3 +1185,7 @@ html.ios-top-fix .update-pill { top: 52px; }
 /* Rules > Games: a row of game tabs, smaller than the main tabs */
 .sub-tabs { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .sub-tabs button { font-size: 0.88em; padding: 5px 10px; }
+
+.next-pick { color: var(--gold); }
+.help-pop ol { margin: 4px 0; padding-left: 20px; }
+.help-pop li { margin: 3px 0; }
