@@ -4,7 +4,7 @@
  * so a session can be saved and loaded as-is.
  */
 import {
-  advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, getLegalActions, getVariant, listVariants, getPlayerView, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand, wildRuleFor, wildAllowed, getWildOption, WildId,
+  advance, applyAction, applyDraw, Card, createGame, NewPlayer, GameEvent, GameState, getLegalActions, getVariant, listVariants, getPlayerView, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand, wildRuleFor, wildAllowed, getWildOption, WildId,
 } from '../engine';
 import { BotMeta, CoachMove, DecisionReview, emptyModel, handStrength, pickTell, Strength, getCoachAdvice, observeHand, OpponentModel, PlayerStats, reviewDecision } from '../bots';
 import { makeBot } from './roster';
@@ -87,10 +87,19 @@ const MAX_CHAT = 200;
  */
 export function createSession(settings: GameSettings, seed = randomSeed(), humanStyle?: PlayerStats | null): GameSession {
   const rng = new Rng(seed ^ 0x5bd1e995);
-  const players = [{ id: 'human', name: settings.playerName || 'You', isHuman: true }];
+  const players: NewPlayer[] = [{ id: 'human', name: settings.playerName || 'You', isHuman: true }];
   for (let i = 0; i < settings.opponents; i++) {
     players.push(makeBot(settings.difficulty, players.map((p) => p.name), () => rng.next(), String(i + 1)));
   }
+  const model = humanStyle ? { players: { human: structuredClone(humanStyle) } } : emptyModel();
+  return tableSession(settings, players, seed, rng, model, settings.opponents);
+}
+
+/**
+ * A session around any set of players (online tables seat several people).
+ * `rng` is the table's own random source, already used to pick the bots.
+ */
+export function tableSession(settings: GameSettings, players: NewPlayer[], seed: number, rng: Rng, model: OpponentModel, botCounter: number): GameSession {
   const game = createGame(
     {
       variantId: settings.variantId,
@@ -112,14 +121,14 @@ export function createSession(settings: GameSettings, seed = randomSeed(), human
     updatedAt: now,
     settings: { ...settings },
     game,
-    model: humanStyle ? { players: { human: structuredClone(humanStyle) } } : emptyModel(),
+    model,
     history: [],
     chat: [],
     status: 'playing',
     rebuys: 0,
     buyIns: settings.startingStack,
     tableRngState: rng.state,
-    botCounter: settings.opponents,
+    botCounter,
   };
 }
 
@@ -252,7 +261,7 @@ export function nextHand(prev: GameSession): GameSession {
 export function act(prev: GameSession, seat: number, action: PlayerAction): GameSession {
   const game = applyAction(prev.game, seat, action);
   let s: GameSession = { ...prev, game, updatedAt: Date.now() };
-  if (seat === HUMAN_SEAT) s.pendingDecisions = [...(prev.pendingDecisions ?? []), ...reviewHumanAction(prev, action)];
+  if (prev.game.seats[seat]?.isHuman) s.pendingDecisions = [...(prev.pendingDecisions ?? []), ...reviewHumanAction(prev, seat, action)];
   else if (action.type === 'raise') {
     const t = tellFor(prev, seat);
     if (t) s.tells = [...(prev.tells ?? []), t];
@@ -281,16 +290,17 @@ export function advanceHand(prev: GameSession): GameSession {
  * The coach's review of one of your decisions, worked out from your own view
  * of the table just before you acted. Never throws: a review is optional.
  */
-function reviewHumanAction(prev: GameSession, action: PlayerAction): DecisionReview[] {
+function reviewHumanAction(prev: GameSession, seat: number, action: PlayerAction): DecisionReview[] {
   try {
     const legal = getLegalActions(prev.game);
     const h = prev.game.hand;
-    if (!legal || !h || legal.seat !== HUMAN_SEAT) return [];
-    const advice = getCoachAdvice(getPlayerView(prev.game, HUMAN_SEAT), HUMAN_SEAT, legal, prev.model, 800);
+    if (!legal || !h || legal.seat !== seat) return [];
+    const advice = getCoachAdvice(getPlayerView(prev.game, seat), seat, legal, prev.model, 800);
     const move: CoachMove = action.type === 'raise' ? (legal.isOpeningBet ? 'bet' : 'raise') : action.type;
     const { verdict, tip, leak } = reviewDecision(advice, move);
     const { equity, potOdds, raiseTo, close, reason, callAmount } = advice;
-    return [{ eventIndex: h.events.length, street: h.street, move, advice: { equity, potOdds, move: advice.move, raiseTo, close, reason, callAmount }, verdict, tip, ...(leak ? { leak } : {}) }];
+    // Online tables have several people; reviews for anyone but seat 0 say whose they are.
+    return [{ ...(seat !== HUMAN_SEAT ? { seat } : {}), eventIndex: h.events.length, street: h.street, move, advice: { equity, potOdds, move: advice.move, raiseTo, close, reason, callAmount }, verdict, tip, ...(leak ? { leak } : {}) }];
   } catch {
     return [];
   }
@@ -327,7 +337,7 @@ function finishHand(prev: GameSession): GameSession {
       .map((p, i) => ({
         seat: i,
         name: p.name,
-        holeCards: i === HUMAN_SEAT || revealed.has(i) ? h.startStacks[i] > 0 ? p.holeCards : [] : [],
+        holeCards: p.isHuman || revealed.has(i) ? h.startStacks[i] > 0 ? p.holeCards : [] : [],
         net: r.netChange[i],
       }))
       .filter((p) => h.startStacks[p.seat] > 0),

@@ -13,12 +13,13 @@ interface Props {
   onNewGame: () => void;
   onStats: () => void;
   onPractice: () => void;
+  onOnline: () => void;
   onTable: (t: TablePreset) => void;
   onLoad: (slot: SlotId) => void;
   onDelete: (slot: SlotId) => void;
 }
 
-export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, onPractice, onTable, onLoad, onDelete }: Props) {
+export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, onPractice, onOnline, onTable, onLoad, onDelete }: Props) {
   const auto = saves.find((s) => s.slot === 'auto');
   const slots = saves.filter((s) => s.slot !== 'auto');
   const [rules, setRules] = useState(false);
@@ -44,6 +45,10 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
         <button className="btn btn-call btn-big" onClick={onNewGame}>
           New custom game
           <span className="btn-sub">Choose the game, opponents, stakes, limits, mode</span>
+        </button>
+        <button className="btn btn-call btn-big" onClick={onOnline}>
+          👥 Play with friends
+          <span className="btn-sub">Make a room, share the 5-digit code; bots fill empty seats</span>
         </button>
         <button className="btn btn-call btn-big" onClick={onPractice}>
           🎯 Practice & daily challenge

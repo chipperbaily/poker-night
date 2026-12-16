@@ -24,6 +24,10 @@ Other commands:
 
 Texas Hold'em, Short Deck (flush beats full house), Omaha, Omaha Hi-Lo (split high/low pots), Seven Card Stud and Five Card Draw. Pick one under **New custom game → Game**; each starts on its usual betting style. The **?** button explains the rules of each.
 
+## Playing with friends
+
+**👥 Play with friends** on the home screen. One person taps **Create a room**, picks the game and stakes, and gets a five-digit room code with a QR code and a link to send. Friends scan it, open the link, or type the code. The host taps **Start game**; bots fill any empty seats, and a friend who joins later takes a bot's seat at the next hand. Everyone sees only their own cards. If a phone drops its connection it rejoins its seat by itself; meanwhile the game checks or folds for that player after a few seconds. The room server runs on Cloudflare's free plan: see [worker/README.md](worker/README.md) to deploy it or run it on your PC (`npm run rooms`).
+
 ## Playing
 
 - **Quick game** deals you in at once: 5 medium bots, $1,000, $5/$10 No Limit.
@@ -67,11 +71,13 @@ src/
     personalities.ts          Rock, Shark, Maniac, Calling Station, Professor, Gambler
     index.ts                  strategy registry: plug in a new bot type here
   session/    A game around the table: cash/tournament, busts, rebuys, history
+  online/     Online rooms: the room's rules and clock, what each player may see, messages
   storage/    Save slots (localStorage today, swappable later)
   (server/claudeCodeChat.ts: dev-server helper for local Claude Code chat)
   chat/       Optional Claude table talk (API key or local Claude Code)
   lingo/      Poker lingo: hand reading, draws, showdown drama, street splashes
-  ui/         React screens and components
+  ui/         React screens and components (ui/online: create/join, lobby, connection)
+worker/       Room server for online play (Cloudflare Worker + Durable Objects)
 tests/        Automated tests
 scripts/sim.ts  Bot-vs-bot simulation
 ```

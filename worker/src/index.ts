@@ -1,0 +1,209 @@
+/**
+ * Room server for online games: a Cloudflare Worker plus one Durable Object
+ * per room. The object shuffles, deals and runs the table (the same engine,
+ * bots and session code as the game itself, in src/online/room.ts); each
+ * player only ever receives their own view over a WebSocket.
+ *
+ *   POST /rooms               create a room  -> { code }
+ *   GET  /rooms/:code         is it there?    -> RoomSummary
+ *   GET  /rooms/:code/ws      WebSocket for one player (first message: hello)
+ */
+import { DurableObject } from 'cloudflare:workers';
+import { CODE_RE, CreateRoomRequest, parseClientMsg, ServerMsg } from '../../src/online/protocol';
+import { createRoomData, Room, RoomData } from '../../src/online/room';
+
+interface Env {
+  ROOMS: DurableObjectNamespace<PokerRoom>;
+}
+
+/** Rooms nobody has used for this long are deleted. */
+const IDLE_MS = 12 * 60 * 60 * 1000;
+/** Saves wait this long, so a busy hand is written once, not on every click. */
+const SAVE_DELAY_MS = 1500;
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS } });
+}
+
+function secureRandom(): number {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return a[0] / 2 ** 32;
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    if (url.pathname === '/' || url.pathname === '/health') return json({ ok: true, service: 'poker-night-rooms' });
+
+    if (url.pathname === '/rooms' && req.method === 'POST') {
+      let body: CreateRoomRequest;
+      try {
+        body = await req.json();
+      } catch {
+        return json({ error: 'Bad request' }, 400);
+      }
+      if (!body || typeof body.token !== 'string' || body.token.length < 8 || body.token.length > 64) return json({ error: 'Bad request' }, 400);
+      // Pick a free five-digit code.
+      for (let tries = 0; tries < 12; tries++) {
+        const code = String(10000 + Math.floor(secureRandom() * 90000));
+        const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
+        const res = await stub.create(code, body);
+        if (res === 'ok') return json({ code });
+      }
+      return json({ error: 'No free room codes right now. Try again.' }, 503);
+    }
+
+    const m = url.pathname.match(/^\/rooms\/(\d{5})(\/ws)?$/);
+    if (m && CODE_RE.test(m[1])) {
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(m[1]));
+      if (m[2]) {
+        if (req.headers.get('Upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket' }, 426);
+        return stub.fetch(req);
+      }
+      const info = await stub.info();
+      return info ? json(info) : json({ error: 'No room with that code' }, 404);
+    }
+    return json({ error: 'Not found' }, 404);
+  },
+};
+
+export class PokerRoom extends DurableObject<Env> {
+  private room: Room | null = null;
+  /** Open sockets and whose they are (null until they say hello). */
+  private sockets = new Map<WebSocket, string | null>();
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      const data = await ctx.storage.get<RoomData>('room');
+      if (data) this.room = this.makeRoom(data);
+    });
+  }
+
+  private makeRoom(data: RoomData): Room {
+    return new Room(data, {
+      now: () => Date.now(),
+      setTimer: (fn, ms) => setTimeout(fn, ms),
+      clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      send: (id, msg) => this.sendTo(id, msg),
+      save: (d) => this.scheduleSave(d),
+      random: secureRandom,
+    });
+  }
+
+  /** Saves are batched so a busy hand isn't written on every click. */
+  private scheduleSave(data: RoomData) {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      void this.ctx.storage.put('room', data);
+      void this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+    }, SAVE_DELAY_MS);
+  }
+
+  private sendTo(id: string, msg: ServerMsg) {
+    const text = JSON.stringify(msg);
+    for (const [ws, who] of this.sockets) {
+      if (who !== id) continue;
+      try {
+        ws.send(text);
+      } catch {
+        // The socket is closing; its close event tidies up.
+      }
+    }
+  }
+
+  async create(code: string, req: CreateRoomRequest): Promise<'ok' | 'taken'> {
+    if (this.room && Date.now() - this.room.data.lastActive < IDLE_MS) return 'taken';
+    const data = createRoomData(code, req.settings, req.turnSeconds, { token: req.token, name: req.settings?.playerName ?? 'Host', id: 'h' + code }, Date.now());
+    this.room = this.makeRoom(data);
+    await this.ctx.storage.put('room', data);
+    await this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
+    return 'ok';
+  }
+
+  async info() {
+    return this.room ? this.room.summary() : null;
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    server.accept();
+    this.sockets.set(server, null);
+    if (!this.room) {
+      server.send(JSON.stringify({ t: 'error', message: 'No room with that code. It may have closed.', fatal: true } satisfies ServerMsg));
+      server.close(4004, 'No room');
+      this.sockets.delete(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    server.addEventListener('message', (e) => this.onMessage(server, typeof e.data === 'string' ? e.data : ''));
+    const gone = () => this.onClose(server);
+    server.addEventListener('close', gone);
+    server.addEventListener('error', gone);
+    void req;
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private onMessage(ws: WebSocket, raw: string) {
+    const room = this.room;
+    if (!room || raw.length > 20000) return;
+    const msg = parseClientMsg(raw);
+    if (!msg) return;
+    const who = this.sockets.get(ws);
+    if (who === undefined) return;
+    if (who === null) {
+      if (msg.t !== 'hello') return;
+      const res = room.join(msg.token, msg.name);
+      if ('error' in res) {
+        ws.send(JSON.stringify({ t: 'error', message: res.error, fatal: true } satisfies ServerMsg));
+        ws.close(4003, 'Refused');
+        this.sockets.delete(ws);
+        return;
+      }
+      this.sockets.set(ws, res.id);
+      room.connect(res.id);
+      return;
+    }
+    room.handle(who, msg);
+    if (msg.t === 'leave' || !room.data.players.some((p) => p.id === who)) {
+      this.sockets.delete(ws);
+      try {
+        ws.close(1000, 'Left');
+      } catch {
+        /* already closed */
+      }
+    }
+  }
+
+  private onClose(ws: WebSocket) {
+    const who = this.sockets.get(ws);
+    this.sockets.delete(ws);
+    if (!who || !this.room) return;
+    // Still connected on another tab or device?
+    if ([...this.sockets.values()].includes(who)) return;
+    this.room.disconnect(who);
+  }
+
+  async alarm() {
+    const room = this.room;
+    if (!room) return this.ctx.storage.deleteAll();
+    if (Date.now() - room.data.lastActive >= IDLE_MS && !room.anyoneHere) {
+      this.room = null;
+      for (const ws of this.sockets.keys()) ws.close(4004, 'Room closed');
+      this.sockets.clear();
+      await this.ctx.storage.deleteAll();
+    } else {
+      await this.ctx.storage.setAlarm(room.data.lastActive + IDLE_MS);
+    }
+  }
+}

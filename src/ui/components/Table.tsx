@@ -261,6 +261,8 @@ interface SeatProps {
 /** A bot's face and description: the regular's own look, or its personality's for older saves. */
 export function botLook(meta: BotMeta | undefined): { avatar: string; title: string } {
   if (!meta) return { avatar: '🙂', title: 'You' };
+  // Online: another person at the table.
+  if (meta.online) return meta.connected === false ? { avatar: '💤', title: 'A friend (connection lost; the game checks or folds for them)' } : { avatar: '🧑', title: 'A friend playing online' };
   const pers = getPersonality(meta.personalityId);
   const c = getCharacter(meta.castId);
   if (!c) return { avatar: pers.avatar, title: `${pers.name}: ${pers.style}` };
@@ -327,7 +329,7 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
           <div className="seat-name">
             {seat.name}
             {rivalry && <span className="rival-badge" title={`${rivalry.label}: ${rivalry.detail}`}>{rivalry.icon}</span>}
-            {meta && <span className={`diff diff-${meta.difficulty}`}>{meta.difficulty[0].toUpperCase()}</span>}
+            {meta?.difficulty && <span className={`diff diff-${meta.difficulty}`}>{meta.difficulty[0].toUpperCase()}</span>}
           </div>
           <div className="seat-stack">{out ? (seat.stack === 0 ? 'Busted' : 'Sitting out') : money(seat.stack)}</div>
         </div>

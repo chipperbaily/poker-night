@@ -198,6 +198,8 @@ export interface DecisionReview {
   tip: string;
   /** The kind of mistake, for the long-term leak finder. */
   leak?: LeakId;
+  /** Online tables: whose decision this was (missing: seat 0). */
+  seat?: number;
 }
 
 const MOVE_WORD: Record<CoachMove, string> = { fold: 'fold', check: 'check', call: 'call', bet: 'bet', raise: 'raise' };

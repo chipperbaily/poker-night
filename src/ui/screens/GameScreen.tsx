@@ -28,6 +28,7 @@ import { ResultPanel } from '../components/ResultPanel';
 import { HandInsight } from '../components/HandInsight';
 import { CoachBox } from '../components/CoachBox';
 import { SidePanel } from '../components/SidePanel';
+import type { RoomInfo } from '../../online/protocol';
 
 interface Props {
   initial: GameSession;
@@ -39,17 +40,37 @@ interface Props {
   onChatChange: (c: ChatConfig) => void;
   profile: PlayerProfile;
   onProfile: (p: PlayerProfile) => void;
+  /** Playing in an online room: the room server runs the table. */
+  online?: OnlineProps;
+}
+
+/** What the screen needs to run a game: local play (useGame) or an online room. */
+export type GameController = ReturnType<typeof useGame>;
+
+export interface OnlineProps {
+  controller: GameController;
+  room: RoomInfo;
+  status: 'connecting' | 'open' | 'reconnecting' | 'closed';
+  /** When `room` arrived, for counting down its timers. */
+  receivedAt: number;
+  onLeave: () => void;
+  notice: string | null;
+  /** The room code, QR code and link. */
+  invite: React.ReactNode;
 }
 
 /** How long an all-in or big bet can still be undone. */
 const GRACE_MS = 2500;
 
-export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig, onChatChange, profile, onProfile }: Props) {
+export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig, onChatChange, profile, onProfile, online }: Props) {
   // Replaying a finished hand on the table: the steps and where you are.
   const [tableReplay, setTableReplay] = useState<{ number: number; steps: ReplayStep[]; k: number } | null>(null);
-  const g = useGame(initial, store, chat, profile, onProfile, tableReplay !== null);
+  // A screen is either online or local for its whole life, so the hooks called here never change order.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const g = online ? online.controller : useGame(initial, store, chat, profile, onProfile, tableReplay !== null);
+  const isHost = !!online && online.room.you === online.room.hostId;
   const { session, legal, humanTurn } = g;
-  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'game-rules' | 'games' | 'share'>(null);
+  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'game-rules' | 'games' | 'share' | 'invite'>(null);
   const [toast, setToast] = useState<string | null>(null);
   // Hide the right-hand column (log, history, chat) to give the table more room.
   const [sideHidden, setSideHiddenState] = useState(() => localStorage.getItem('holdem.sideHidden') === '1');
@@ -232,18 +253,32 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             <>
               <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
               <div className="menu-pop" role="menu">
-                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setDialog('save'); }}>💾 Save game…</button>
+                {online ? (
+                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setDialog('invite'); }}>📨 Invite friends (room {online.room.code})</button>
+                ) : (
+                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setDialog('save'); }}>💾 Save game…</button>
+                )}
                 <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setTourOpen(true); }}>🧭 Quick tour</button>
-                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); onExit(); }}>🏠 Home screen <span className="muted">(autosaved)</span></button>
+                {online ? (
+                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); online.onLeave(); }}>🚪 Leave room <span className="muted">(a bot takes your seat)</span></button>
+                ) : (
+                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); onExit(); }}>🏠 Home screen <span className="muted">(autosaved)</span></button>
+                )}
               </div>
             </>
           )}
         </div>
         <div className="topbar-info">{tableInfo}</div>
         <div className="topbar-btns">
-          <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
-            ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
-          </span>
+          {online ? (
+            <button className={`btn btn-small room-chip ${online.status !== 'open' ? 'room-chip-lost' : ''}`} onClick={() => setDialog('invite')} title="Room code: tap to invite friends">
+              {online.status !== 'open' ? '⚠ Reconnecting' : <>👥 {online.room.code}</>}
+            </button>
+          ) : (
+            <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
+              ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
+            </span>
+          )}
           <span className={`topbar-stat ${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}`} title="Win/loss this game, counting rebuys">
             <span className="hide-narrow">Session </span>{net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
@@ -287,7 +322,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 onExit={() => setTableReplay(null)}
               />
             ) : session.status !== 'playing' ? (
-              <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} />
+              <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} online={!!online} />
             ) : g.humanDrawTurn ? (
               <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} suggest={drawSuggest} />
             ) : humanTurn && legal && pending ? (
@@ -302,7 +337,14 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               </div>
             ) : humanTurn && legal ? (
               <>
-                <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={act} coach={advice} coachOn={coachOn} seatButtons />
+                {online ? (
+                  <div className="turn-wrap">
+                    <TurnClock online={online} />
+                    <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={act} coach={advice} coachOn={coachOn} seatButtons />
+                  </div>
+                ) : (
+                  <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={act} coach={advice} coachOn={coachOn} seatButtons />
+                )}
                 <div className="insight-under-bet">{insightEl}</div>
                 {coachOn && <div className="coach-under-bet">{<CoachBox advice={advice} />}</div>}
               </>
@@ -315,16 +357,16 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 autoDeal={session.settings.autoDeal}
                 ratingDelta={g.ratingDelta}
                 decisions={session.history.find((r) => r.number === hand.number)?.decisions}
-                onGames={() => setDialog('games')}
-                yourDeal={(session.settings.gameSwitch ?? 'fixed') === 'dealer' && nextDealerSeat(session.game) === HUMAN_SEAT}
+                onGames={!online || isHost ? () => setDialog('games') : undefined}
+                yourDeal={(!online || isHost) && (session.settings.gameSwitch ?? 'fixed') === 'dealer' && nextDealerSeat(session.game) === HUMAN_SEAT}
                 onAskAi={chat.enabled && !realTable && session.history.some((r) => r.number === hand.number) ? () => setAiHand(hand.number) : undefined}
                 onReview={session.history.some((r) => r.number === hand.number) ? () => openReplay(hand.number) : undefined}
-                onPeek={uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
+                onPeek={!online && uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
               />
             ) : (
               <div className="waiting">
                 {g.thinking !== null
-                  ? `Waiting for ${session.game.seats[g.thinking].name}${hand?.phase === 'draw' ? ' to draw' : ''}…`
+                  ? <>{`Waiting for ${session.game.seats[g.thinking].name}${hand?.phase === 'draw' ? ' to draw' : ''}…`}{online && <WaitClock online={online} />}</>
                   : hand?.phase === 'street-end'
                     ? hand.street === 'river' || session.game.seats.filter((p) => p.status === 'active' || p.status === 'allin').length < 2
                       ? 'Betting is over…'
@@ -337,7 +379,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           {!(humanTurn && legal && !pending) && <div className="insight-under-bet">{insightEl}</div>}
           </div>
         </div>
-        <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} onReplay={openReplay} />
+        <SidePanel session={session} chatEnabled={online ? true : chat.enabled} onSendChat={g.sendChat} onReplay={openReplay} />
       </main>
 
       {g.newAchievements.length > 0 && (
@@ -368,6 +410,15 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} start={dialog === 'game-rules' ? 'game' : 'rankings'} />
       )}
       {dialog === 'share' && <ShareDialog onClose={() => setDialog(null)} />}
+      {dialog === 'invite' && online && (
+        <Modal title={`Room ${online.room.code}`} onClose={() => setDialog(null)}>
+          {online.invite}
+          <div className="small muted">
+            At the table: {online.room.players.map((p) => `${p.name}${p.isHost ? ' 👑' : ''}${p.connected ? '' : ' (away)'}`).join(', ')}
+          </div>
+        </Modal>
+      )}
+      {online?.notice && <div className="toast">{online.notice}</div>}
       {dialog === 'games' && (
         <GameSwitchDialog session={session} onPick={g.pickNextGame} onChange={g.updateSettings} onClose={() => setDialog(null)} onRules={() => setDialog('game-rules')} />
       )}
@@ -407,6 +458,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           realTable={realTable}
           onRealTable={toggleReal}
           onGames={() => setDialog('games')}
+          online={online ? { isHost } : undefined}
         />
       )}
 
@@ -417,10 +469,10 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   );
 }
 
-function EndPanel({ session, onRebuy, onNewGame, onExit }: { session: GameSession; onRebuy: () => void; onNewGame: () => void; onExit: () => void }) {
+function EndPanel({ session, onRebuy, onNewGame, onExit, online }: { session: GameSession; onRebuy: () => void; onNewGame: () => void; onExit: () => void; online?: boolean }) {
   const msg =
     session.status === 'won'
-      ? `🏆 You won! You beat every bot in ${session.game.handsPlayed} hands.`
+      ? online ? `🏆 You won! Everyone else is out after ${session.game.handsPlayed} hands.` : `🏆 You won! You beat every bot in ${session.game.handsPlayed} hands.`
       : session.status === 'lost'
         ? `You're out of the tournament after ${session.game.handsPlayed} hands.`
         : `You're out of chips.`;
@@ -428,15 +480,21 @@ function EndPanel({ session, onRebuy, onNewGame, onExit }: { session: GameSessio
     <div className="end-panel">
       <div className="result-head">{msg}</div>
       {session.game.hand?.result && <div className="result-summary">{session.game.hand.result.summary.join(' · ')}</div>}
-      {session.status === 'busted' && <div className="result-why">Going broke cost you {BUST_PENALTY} rating points. Pick your spots!</div>}
+      {session.status === 'busted' && !online && <div className="result-why">Going broke cost you {BUST_PENALTY} rating points. Pick your spots!</div>}
       <div className="action-buttons">
         {session.status === 'busted' && (
           <button className="btn btn-raise" onClick={onRebuy}>
             Rebuy {money(session.settings.startingStack)}
           </button>
         )}
-        <button className="btn btn-call" onClick={onNewGame}>New game</button>
-        <button className="btn btn-fold" onClick={onExit}>Menu</button>
+        {online ? (
+          <button className="btn btn-fold" onClick={onExit}>Leave room</button>
+        ) : (
+          <>
+            <button className="btn btn-call" onClick={onNewGame}>New game</button>
+            <button className="btn btn-fold" onClick={onExit}>Menu</button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -457,6 +515,7 @@ const SAMPLE_CARDS = [
 ] as const;
 
 function SettingsDialog({
+  online,
   session,
   onClose,
   onChange,
@@ -470,6 +529,8 @@ function SettingsDialog({
   onGames: () => void;
   realTable: boolean;
   onRealTable: (on: boolean) => void;
+  /** Online rooms: only the host sets the bot speed, and bot table talk is off. */
+  online?: { isHost: boolean };
   session: GameSession;
   onClose: () => void;
   onChange: (p: Partial<GameSession['settings']>) => void;
@@ -497,26 +558,32 @@ function SettingsDialog({
   };
   return (
     <Modal title="Settings" onClose={onClose}>
-      <div className="field">
-        <span>Game</span>
-        <button type="button" className="btn btn-call settings-games" onClick={onGames}>
-          🔀 Switch games / dealer's choice…
-        </button>
-      </div>
-      <div className="field">
-        <span>Bot speed</span>
-        <div className="choice">
-          {BOT_SPEEDS.map((b) => (
-            <button key={b.ms} className={session.settings.botDelayMs === b.ms ? 'on' : ''} onClick={() => onChange({ botDelayMs: b.ms })}>
-              {b.label}
-            </button>
-          ))}
+      {(!online || online.isHost) && (
+        <div className="field">
+          <span>Game</span>
+          <button type="button" className="btn btn-call settings-games" onClick={onGames}>
+            🔀 Switch games / dealer's choice…
+          </button>
         </div>
-      </div>
-      <label className="field field-check">
-        <input type="checkbox" checked={session.settings.autoDeal} onChange={(e) => onChange({ autoDeal: e.target.checked })} />
-        <span>Deal the next hand automatically</span>
-      </label>
+      )}
+      {(!online || online.isHost) && (
+        <div className="field">
+          <span>Bot speed{online ? ' (for the whole table)' : ''}</span>
+          <div className="choice">
+            {BOT_SPEEDS.map((b) => (
+              <button key={b.ms} className={session.settings.botDelayMs === b.ms ? 'on' : ''} onClick={() => onChange({ botDelayMs: b.ms })}>
+                {b.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {!online && (
+        <label className="field field-check">
+          <input type="checkbox" checked={session.settings.autoDeal} onChange={(e) => onChange({ autoDeal: e.target.checked })} />
+          <span>Deal the next hand automatically</span>
+        </label>
+      )}
       <label className="field field-check">
         <input type="checkbox" checked={realTable} onChange={(e) => onRealTable(e.target.checked)} />
         <span>
@@ -580,6 +647,8 @@ function SettingsDialog({
           ))}
         </div>
       </div>
+      {!online && (
+        <>
       <div className="field">
         <span>Bot table talk</span>
         <small className="muted">Optional. Bots' poker decisions never use it; it only writes what they say.</small>
@@ -633,6 +702,8 @@ function SettingsDialog({
           </>
         )}
       </div>
+        </>
+      )}
     </Modal>
   );
 }
@@ -673,6 +744,36 @@ function LookPicker({ label, options, value, profile, onPick }: { label: string;
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** Seconds left for whoever is acting, counted down from when the room last spoke. */
+function useSecondsLeft(online: OnlineProps): number | null {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, []);
+  const ms = online.room.turn?.msLeft;
+  if (ms === null || ms === undefined) return null;
+  return Math.max(0, Math.ceil((ms - (now - online.receivedAt)) / 1000));
+}
+
+function WaitClock({ online }: { online: OnlineProps }) {
+  const left = useSecondsLeft(online);
+  return left === null ? null : <span className="muted"> {left}s</span>;
+}
+
+/** Your time to act in an online room: a bar that runs down, with the seconds left. */
+function TurnClock({ online }: { online: OnlineProps }) {
+  const left = useSecondsLeft(online);
+  const total = online.room.turnSeconds || 1;
+  if (left === null) return null;
+  return (
+    <div className={`turn-clock ${left <= 5 ? 'turn-clock-low' : ''}`} role="timer" aria-label={`${left} seconds to act`}>
+      <div className="turn-clock-bar" style={{ width: `${Math.min(100, (left / total) * 100)}%` }} />
+      <span>{left}s</span>
     </div>
   );
 }
