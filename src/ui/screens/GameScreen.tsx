@@ -189,7 +189,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             <span className="hide-narrow">Session </span>{net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
           <button className="btn btn-small" onClick={() => setDialog('save')}>Save</button>
-          {realTable && <span className="real-tag hide-phone" title="Real table mode: no hints (change in ⚙ Settings)">🃏 Real table</span>}
+          {realTable && <span className="real-tag hide-phone" title="Real table mode: no hints (change in ⚙ Settings)">Real table</span>}
           <button className={`btn btn-small ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
             🎓{coachOn && <span className="hide-phone"> Coach on</span>}
           </button>
@@ -442,7 +442,7 @@ function SettingsDialog({
       <label className="field field-check">
         <input type="checkbox" checked={realTable} onChange={(e) => onRealTable(e.target.checked)} />
         <span>
-          🃏 Real table mode: no hints. Hides the "Your hand" strip, draw suggestions, odds, board notes, coach marks and the coach.
+          Real table mode: no hints. Hides the "Your hand" strip, draw suggestions, odds, board notes, coach marks and the coach.
         </span>
       </label>
       <label className="field field-check">

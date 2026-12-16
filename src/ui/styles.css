@@ -931,3 +931,12 @@ html.real-table .splash-layer, html.no-street-banner .splash-layer { display: no
   .street-splash .splash-sub { margin-left: auto; }
 }
 @media (max-width: 900px) { .street-splash { max-width: 38vw; } .street-splash .splash-sub { white-space: normal; } }
+
+/* ---------- Scrollbars: slim and dark everywhere, to match the table */
+:root { color-scheme: dark; }
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.22) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.35); }
+::-webkit-scrollbar-corner { background: transparent; }
