@@ -4,9 +4,9 @@
  * so a session can be saved and loaded as-is.
  */
 import {
-  advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
+  advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, getLegalActions, getPlayerView, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
 } from '../engine';
-import { emptyModel, observeHand, OpponentModel, PlayerStats } from '../bots';
+import { CoachMove, DecisionReview, emptyModel, getCoachAdvice, observeHand, OpponentModel, PlayerStats, reviewDecision } from '../bots';
 import { makeBot } from './roster';
 import { blindLevelFor } from './tournament';
 import { GameSettings } from './settings';
@@ -22,6 +22,8 @@ export interface HandRecord {
   summary: string[];
   explanations: string[];
   blinds: string;
+  /** The coach's look at each of your decisions (hands played since reviews were added). */
+  decisions?: DecisionReview[];
 }
 
 export interface ChatLine {
@@ -42,6 +44,8 @@ export interface GameSession {
   game: GameState;
   model: OpponentModel;
   history: HandRecord[];
+  /** Reviews of your decisions in the hand being played; moved into its HandRecord at the end. */
+  pendingDecisions?: DecisionReview[];
   chat: ChatLine[];
   status: SessionStatus;
   rebuys: number;
@@ -134,6 +138,7 @@ export function nextHand(prev: GameSession): GameSession {
   }
   s.tableRngState = rng.state;
   s.game = startHand(game);
+  s.pendingDecisions = [];
   s.updatedAt = Date.now();
   return s;
 }
@@ -142,6 +147,7 @@ export function nextHand(prev: GameSession): GameSession {
 export function act(prev: GameSession, seat: number, action: PlayerAction): GameSession {
   const game = applyAction(prev.game, seat, action);
   let s: GameSession = { ...prev, game, updatedAt: Date.now() };
+  if (seat === HUMAN_SEAT) s.pendingDecisions = [...(prev.pendingDecisions ?? []), ...reviewHumanAction(prev, action)];
   if (game.hand?.phase === 'complete') s = finishHand(s);
   return s;
 }
@@ -160,6 +166,25 @@ export function advanceHand(prev: GameSession): GameSession {
   let s: GameSession = { ...prev, game: advance(prev.game), updatedAt: Date.now() };
   if (s.game.hand?.phase === 'complete') s = finishHand(s);
   return s;
+}
+
+/**
+ * The coach's review of one of your decisions, worked out from your own view
+ * of the table just before you acted. Never throws: a review is optional.
+ */
+function reviewHumanAction(prev: GameSession, action: PlayerAction): DecisionReview[] {
+  try {
+    const legal = getLegalActions(prev.game);
+    const h = prev.game.hand;
+    if (!legal || !h || legal.seat !== HUMAN_SEAT) return [];
+    const advice = getCoachAdvice(getPlayerView(prev.game, HUMAN_SEAT), HUMAN_SEAT, legal, prev.model, 800);
+    const move: CoachMove = action.type === 'raise' ? (legal.isOpeningBet ? 'bet' : 'raise') : action.type;
+    const { verdict, tip } = reviewDecision(advice, move);
+    const { equity, potOdds, raiseTo, close, reason, callAmount } = advice;
+    return [{ eventIndex: h.events.length, street: h.street, move, advice: { equity, potOdds, move: advice.move, raiseTo, close, reason, callAmount }, verdict, tip }];
+  } catch {
+    return [];
+  }
 }
 
 function finishHand(prev: GameSession): GameSession {
@@ -184,7 +209,9 @@ function finishHand(prev: GameSession): GameSession {
     summary: r.summary,
     explanations: r.pots.flatMap((p) => p.explanation),
     blinds: `$${s.game.config.smallBlind}/$${s.game.config.bigBlind}`,
+    decisions: s.pendingDecisions ?? [],
   };
+  s.pendingDecisions = [];
   s.history = [...s.history, record].slice(-MAX_HISTORY);
 
   const human = s.game.seats[HUMAN_SEAT];

@@ -14,12 +14,14 @@ interface Props {
   ratingDelta: number | null;
   /** Offered when everyone folded to a bot: reveal what it had. */
   onPeek?: () => void;
+  /** Opens the replay of this hand, with coach tips. */
+  onReview?: () => void;
 }
 
 /** Shows who won, with what, and why: each shown hand and how it compared. */
 const COMPARE_KEY = 'holdem.showCompare';
 
-export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek }: Props) {
+export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek, onReview }: Props) {
   const [compare, setCompare] = useState(() => localStorage.getItem(COMPARE_KEY) === '1');
   const toggleCompare = () => {
     localStorage.setItem(COMPARE_KEY, compare ? '0' : '1');
@@ -109,6 +111,11 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
         {ranked.length > 0 && (
           <button className="btn btn-small" onClick={toggleCompare}>
             {compare ? 'Hide hands ▴' : 'Compare hands ▾'}
+          </button>
+        )}
+        {onReview && (
+          <button className="btn btn-small" onClick={onReview}>
+            🎬 Review
           </button>
         )}
         {onPeek && (

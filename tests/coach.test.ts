@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { advanceAll, applyAction, createGame, GameState, getLegalActions, getPlayerView, parseCard, startHand } from '../src/engine';
-import { BotMeta, emptyModel, getCoachAdvice } from '../src/bots';
+import { BotMeta, CoachAdvice, emptyModel, getCoachAdvice, reviewDecision } from '../src/bots';
 
 const cards = (s: string) => s.split(' ').map(parseCard);
 const meta: BotMeta = { strategyId: 'heuristic', personalityId: 'professor', difficulty: 'medium' };
@@ -71,5 +71,14 @@ describe('coach', () => {
     expect(a.equity).toBeGreaterThan(0.95);
     expect(['bet', 'raise']).toContain(a.move);
     expect(a.reason.length).toBeGreaterThan(10);
+  });
+
+  it('grades decisions against the advice', () => {
+    const base: CoachAdvice = { equity: 0.2, potOdds: 0.4, callAmount: 50, pot: 75, opponents: 1, move: 'fold', close: false, reason: 'x' };
+    expect(reviewDecision(base, 'call').verdict).toBe('mistake');
+    expect(reviewDecision(base, 'fold').verdict).toBe('good');
+    expect(reviewDecision({ ...base, close: true }, 'call').verdict).toBe('ok');
+    expect(reviewDecision({ ...base, move: 'check', callAmount: 0, potOdds: 0 }, 'fold').verdict).toBe('mistake');
+    expect(reviewDecision({ ...base, equity: 0.8, move: 'raise' }, 'bet').verdict).toBe('good');
   });
 });

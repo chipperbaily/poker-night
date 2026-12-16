@@ -50,7 +50,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
  * Advice for `seat`. Pass getPlayerView(state, seat) as `view`, so the coach
  * never knows anything the player doesn't.
  */
-export function getCoachAdvice(view: GameState, seat: number, legal: LegalActions, model: OpponentModel): CoachAdvice {
+export function getCoachAdvice(view: GameState, seat: number, legal: LegalActions, model: OpponentModel, iterations = 1500): CoachAdvice {
   const h = view.hand!;
   const me = view.seats[seat];
   const variantId = view.config.variantId;
@@ -62,7 +62,7 @@ export function getCoachAdvice(view: GameState, seat: number, legal: LegalAction
   const toCall = legal.callAmount;
   const potOdds = toCall > 0 ? toCall / (pot + toCall) : 0;
   const seed = hole.reduce((a, c) => a * 53 + c, h.number) + h.board.length * 7919 + h.events.length;
-  const equity = seatEquity(view, seat, model, { iterations: 1500, usesModel: true, readsBets: 1 }, seeded(seed));
+  const equity = seatEquity(view, seat, model, { iterations, usesModel: true, readsBets: 1 }, seeded(seed));
   const isFirstStreet = h.streetIndex === 0;
   const isLast = h.streetIndex === variant.streets.length - 1;
   const bb = view.config.bigBlind;
@@ -138,4 +138,40 @@ export function getCoachAdvice(view: GameState, seat: number, legal: LegalAction
     close: edge > -0.05,
     reason: `You need ${pct(potOdds)} to break even but win only about ${pct(equity)}. ${edge > -0.05 ? 'Close; folding is slightly better.' : 'Folding saves chips.'}`,
   };
+}
+
+export type Verdict = 'good' | 'ok' | 'mistake';
+
+export interface DecisionReview {
+  /** Index of the player's action in the hand's event list. */
+  eventIndex: number;
+  street: string;
+  move: CoachMove;
+  advice: Pick<CoachAdvice, 'equity' | 'potOdds' | 'move' | 'raiseTo' | 'close' | 'reason' | 'callAmount'>;
+  verdict: Verdict;
+  tip: string;
+}
+
+const MOVE_WORD: Record<CoachMove, string> = { fold: 'fold', check: 'check', call: 'call', bet: 'bet', raise: 'raise' };
+
+/** Compares what the player did with the coach's suggestion and writes a short tip. */
+export function reviewDecision(advice: CoachAdvice, move: CoachMove): { verdict: Verdict; tip: string } {
+  const a = advice.move;
+  const aggressive = (m: CoachMove) => m === 'bet' || m === 'raise';
+  const e = pct(advice.equity);
+  const need = pct(advice.potOdds);
+  if (a === move || (aggressive(a) && aggressive(move))) return { verdict: 'good', tip: `Good ${MOVE_WORD[move]}. ${advice.reason}` };
+  if (advice.close) return { verdict: 'ok', tip: `Close spot: the coach leaned ${MOVE_WORD[a]}, but ${MOVE_WORD[move]} is fine too. ${advice.reason}` };
+  if (move === 'fold') {
+    if (a === 'check') return { verdict: 'mistake', tip: 'You folded when you could check for free. Never fold when checking costs nothing.' };
+    return { verdict: 'mistake', tip: `Folded too soon: you'd win about ${e} and needed only ${need}. ${advice.reason}` };
+  }
+  if (a === 'fold') {
+    if (move === 'call') return { verdict: 'mistake', tip: `Expensive call: you needed ${need} but would win only about ${e}. Folding saves chips here.` };
+    return { verdict: 'mistake', tip: `Risky ${MOVE_WORD[move]}: with about ${e} to win, this only works if they fold. ${advice.reason}` };
+  }
+  if (aggressive(a)) return { verdict: 'ok', tip: `You could have ${a === 'bet' ? 'bet' : 'raised'} here: with about ${e} to win, make them pay to see more.` };
+  // The coach wanted check/call and the player bet or raised.
+  if (advice.equity >= 0.4) return { verdict: 'ok', tip: `Aggressive, but reasonable with about ${e} to win. The coach preferred to ${MOVE_WORD[a]} and keep the pot smaller.` };
+  return { verdict: 'mistake', tip: `Bluffy ${MOVE_WORD[move]} with about ${e} to win. Pick bluffs where opponents fold often.` };
 }

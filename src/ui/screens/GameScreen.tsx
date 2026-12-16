@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { canStartHand, cardToInt, getLegalActions, getPlayerView, getVariant } from '../../engine';
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
+import { ReplayDialog } from '../components/ReplayDialog';
 import { DrawBar } from '../components/DrawBar';
 import { getCoachOn, getPeekAlways, setCoachOn, setPeekAlways } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, PlayerProfile, ratingTitle, sessionNet } from '../../session';
@@ -35,6 +36,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const { session, legal, humanTurn } = g;
   const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules'>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [replay, setReplay] = useState<number | null>(null);
+  const replayRecord = replay === null ? null : session.history.find((r) => r.number === replay) ?? null;
   const hand = session.game.hand;
   const me = session.game.seats[HUMAN_SEAT];
   const handOver = !hand || hand.phase === 'complete';
@@ -152,6 +155,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 canDeal={canDeal}
                 autoDeal={session.settings.autoDeal}
                 ratingDelta={g.ratingDelta}
+                onReview={session.history.some((r) => r.number === hand.number && r.decisions?.length) ? () => setReplay(hand.number) : undefined}
                 onPeek={uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
               />
             ) : (
@@ -168,9 +172,10 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             )}
           </div>
         </div>
-        <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} />
+        <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} onReplay={setReplay} />
       </main>
 
+      {replayRecord && <ReplayDialog record={replayRecord} seats={session.game.seats} onClose={() => setReplay(null)} />}
       {dialog === 'rules' && <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} />}
       {dialog === 'save' && (
         <Modal title="Save game" onClose={() => setDialog(null)}>

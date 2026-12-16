@@ -9,9 +9,10 @@ interface Props {
   session: GameSession;
   chatEnabled: boolean;
   onSendChat: (text: string) => void;
+  onReplay: (handNumber: number) => void;
 }
 
-export function SidePanel({ session, chatEnabled, onSendChat }: Props) {
+export function SidePanel({ session, chatEnabled, onSendChat, onReplay }: Props) {
   const [tab, setTab] = useState<Tab>('log');
   // On phones the panel starts folded away; tapping a tab opens it, tapping the open tab closes it.
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900);
@@ -32,7 +33,7 @@ export function SidePanel({ session, chatEnabled, onSendChat }: Props) {
         </button>
       </div>
       {tab === 'log' && <HandLog session={session} />}
-      {tab === 'history' && <History session={session} />}
+      {tab === 'history' && <History session={session} onReplay={onReplay} />}
       {tab === 'chat' && <Chat session={session} enabled={chatEnabled} onSend={onSendChat} />}
     </aside>
   );
@@ -67,7 +68,7 @@ function HandLog({ session }: { session: GameSession }) {
   );
 }
 
-function History({ session }: { session: GameSession }) {
+function History({ session, onReplay }: { session: GameSession; onReplay: (n: number) => void }) {
   const [open, setOpen] = useState<number | null>(null);
   const hands = [...session.history].reverse();
   return (
@@ -76,15 +77,18 @@ function History({ session }: { session: GameSession }) {
       {hands.map((h) => {
         const me = h.players.find((p) => p.seat === HUMAN_SEAT);
         const isOpen = open === h.number;
+        const misses = (h.decisions ?? []).filter((d) => d.verdict === 'mistake').length;
         return (
           <div key={h.number} className="hist">
             <button className="hist-head" onClick={() => setOpen(isOpen ? null : h.number)}>
               <span>#{h.number}</span>
               <span className="hist-sum">{youify(h.summary[0] ?? '')}</span>
+              {misses > 0 && <span className="v-mistake" title="Decisions the coach would play differently">✗{misses}</span>}
               {me && me.net !== 0 && <span className={me.net > 0 ? 'pos' : 'neg'}>{me.net > 0 ? '+' : '−'}{money(Math.abs(me.net))}</span>}
             </button>
             {isOpen && (
               <div className="hist-body">
+                <button className="btn btn-small" onClick={() => onReplay(h.number)}>🎬 Replay with coach tips</button>
                 <div className="hist-row">
                   Board:{' '}
                   {h.board.length ? h.board.map((c, i) => <CardView key={i} card={c} size="sm" />) : <span className="muted">none</span>}

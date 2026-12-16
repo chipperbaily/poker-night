@@ -98,4 +98,19 @@ describe('session', () => {
     expect(store.load('1')).toBeNull();
     expect(store.list()).toEqual([]);
   });
+  it('keeps a coach review of each human decision', async () => {
+    let s = createSession({ ...DEFAULT_SETTINGS, opponents: 2 }, 5);
+    for (let n = 0; n < 4 && s.status === 'playing'; n++) s = await playHand(s);
+    const reviewed = s.history.flatMap((h) => h.decisions ?? []);
+    expect(reviewed.length).toBeGreaterThan(0);
+    for (const h of s.history) {
+      for (const d of h.decisions ?? []) {
+        const e = h.events[d.eventIndex];
+        expect(e.kind === 'action' && e.seat === HUMAN_SEAT).toBe(true);
+        expect(['good', 'ok', 'mistake']).toContain(d.verdict);
+        expect(d.tip.length).toBeGreaterThan(5);
+      }
+    }
+    expect(s.pendingDecisions ?? []).toHaveLength(0);
+  });
 });
