@@ -26,10 +26,13 @@ interface Lan {
   shared: boolean;
 }
 
+/** The game online (Netlify), for sharing from a copy that only runs on this PC. */
+export const PUBLIC_URL = 'https://chipper-poker-night.netlify.app/';
+
 const isLocal = (host: string) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 
 /** The link to share: this page, or this PC's Wi-Fi address when it's open as localhost. */
-function useShareLink(): { url: string; lan: Lan | null; localOnly: boolean } {
+function useShareLink(): { url: string; lan: Lan | null; localOnly: boolean; online: boolean } {
   const [lan, setLan] = useState<Lan | null>(null);
   useEffect(() => {
     if (!isLocal(location.hostname)) return;
@@ -39,13 +42,14 @@ function useShareLink(): { url: string; lan: Lan | null; localOnly: boolean } {
       .catch(() => {});
   }, []);
   const here = location.origin + location.pathname;
-  if (!isLocal(location.hostname)) return { url: here, lan: null, localOnly: false };
-  if (lan?.shared && lan.addresses.length) return { url: `${location.protocol}//${lan.addresses[0]}:${lan.port}${location.pathname}`, lan, localOnly: false };
-  return { url: here, lan, localOnly: true };
+  if (!isLocal(location.hostname)) return { url: here, lan: null, localOnly: false, online: here.startsWith(PUBLIC_URL) };
+  if (lan?.shared && lan.addresses.length) return { url: `${location.protocol}//${lan.addresses[0]}:${lan.port}${location.pathname}`, lan, localOnly: false, online: false };
+  // Running only on this PC: share the online copy instead.
+  return { url: PUBLIC_URL, lan, localOnly: true, online: true };
 }
 
 export function ShareDialog({ onClose }: { onClose: () => void }) {
-  const { url, lan, localOnly } = useShareLink();
+  const { url, lan, localOnly, online } = useShareLink();
   const [copied, setCopied] = useState(false);
   const canShare = typeof navigator.share === 'function';
   const copy = async () => {
@@ -67,13 +71,16 @@ export function ShareDialog({ onClose }: { onClose: () => void }) {
         {localOnly ? (
           <div className="share-warn">
             <p>
-              <strong>This link only works on this PC.</strong> To play on your phone, stop the game's terminal (Ctrl+C) and start it with:
+              <strong>This is the online version</strong>: it works on any phone, anywhere, and gets every update.
             </p>
-            <code>npm run dev -- --host</code>
-            <p className="muted">Then open Share again: the QR code will point at this PC's Wi-Fi address{lan?.addresses.length ? ` (${lan.addresses[0]})` : ''}. Your phone must be on the same Wi-Fi.</p>
+            <p className="muted">
+              To test this PC's own copy on your phone instead, restart the game with <code>npm run dev -- --host</code> and open Share again: the QR code will then point at this PC's Wi-Fi address{lan?.addresses.length ? ` (${lan.addresses[0]})` : ''}.
+            </p>
           </div>
         ) : (
-          <p className="muted">Scan with your phone's camera. {lan ? 'Your phone must be on the same Wi-Fi as this PC.' : ''}</p>
+          <p className="muted">
+            Scan with your phone's camera. {lan ? 'Your phone must be on the same Wi-Fi as this PC.' : online ? 'Works on any phone, anywhere.' : ''}
+          </p>
         )}
         <div className="share-qr">
           <QrCode text={url} />
