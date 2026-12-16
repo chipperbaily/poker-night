@@ -5,6 +5,7 @@
  */
 import { bestHand, Card, fullDeck, getVariant, HandCategory, PokerVariant, rankName, sameCard } from '../engine';
 import { omahaPercentile, preflopPercentile } from '../bots/preflop';
+import { chooseDiscards, startPercentile } from '../bots/games';
 import { cardToInt } from '../engine';
 
 export interface HandReading {
@@ -92,9 +93,9 @@ function straightOutRanks(hole: Card[], board: Card[]): number[] {
  * Reading for any variant. Texas Hold'em gets the detailed reader below;
  * other games use a general one built on the variant's own hand rules.
  */
-export function readHand(hole: Card[], board: Card[], variantId = 'holdem'): HandReading {
+export function readHand(hole: Card[], board: Card[], variantId = 'holdem', drawPhase = false): HandReading {
   if (variantId === 'holdem') return readHoldem(hole, board);
-  return readGeneric(hole, board, getVariant(variantId));
+  return readGeneric(hole, board, getVariant(variantId), drawPhase);
 }
 
 const TIER_BY_CATEGORY = (c: HandCategory): HandReading['tier'] =>
@@ -122,16 +123,23 @@ function readOmahaStart(hole: Card[]): HandReading {
 }
 
 /** Works for any variant: describes the made hand, then counts outs by trying every unseen card. */
-function readGeneric(hole: Card[], board: Card[], v: PokerVariant): HandReading {
+function readGeneric(hole: Card[], board: Card[], v: PokerVariant, drawPhase = false): HandReading {
   if (v.usesExactlyTwoHoleCards && board.length < 3) return readOmahaStart(hole);
-  if (hole.length + board.length < 5) return { made: 'Waiting for more cards', draws: [], outs: 0, hitChance: null, tier: 'marginal' };
+  if (v.id === 'short-deck' && board.length < 3) return readPreflop(hole);
+  if (hole.length + board.length < 5) return readPartial(hole, v);
   const best = v.bestHand(hole, board);
   let made = best.description + (best.category >= HandCategory.Straight ? '!' : '');
   if (v.usesExactlyTwoHoleCards) made += ' (2 from your hand + 3 from the board)';
   let tier = TIER_BY_CATEGORY(best.category);
   const draws: string[] = [];
   let outs = 0;
-  const cardsToCome = v.streets.slice(1).reduce((a, s) => a + s.boardCards, 0) - board.length;
+  if (v.id === 'draw') return readDraw(hole, made, tier, drawPhase);
+  if (v.lowHand) {
+    const low = v.lowHand(hole, board);
+    if (low) draws.push(`Low: ${low.description}`);
+  }
+  // Cards still to come: shared board cards, or (Stud) your own cards.
+  const cardsToCome = v.streets.reduce((a, s) => a + s.boardCards, 0) - board.length + (v.forcedBets === 'bring-in' ? 7 - hole.length : 0);
   if (cardsToCome > 0 && best.category < HandCategory.Flush) {
     const seen = [...hole, ...board];
     const unseen = (v.deck?.() ?? fullDeck()).filter((c) => !seen.some((x) => sameCard(x, c)));
@@ -152,6 +160,52 @@ function readGeneric(hole: Card[], board: Card[], v: PokerVariant): HandReading 
     return { made, draws, outs, hitChance, tier };
   }
   return { made, draws, outs, hitChance: null, tier };
+}
+
+/** Stud's early streets: fewer than five cards so far. */
+function readPartial(hole: Card[], v: PokerVariant): HandReading {
+  const counts = new Map<number, number>();
+  for (const c of hole) counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
+  const groups = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  const suitMax = Math.max(...['c', 'd', 'h', 's'].map((su) => hole.filter((c) => c.suit === su).length));
+  const pct = v.forcedBets === 'bring-in' && hole.length === 3 ? startPercentile(v.id, hole.map(cardToInt)) : null;
+  let made: string;
+  let tier: HandReading['tier'];
+  if (groups[0][1] === 3) {
+    made = `Three ${rankName(groups[0][0], true)}${hole.length === 3 ? ' (rolled up!)' : ''}`;
+    tier = 'monster';
+  } else if (groups[0][1] === 2 && groups[1]?.[1] === 2) {
+    made = `Two pair, ${rankName(groups[0][0], true)} and ${rankName(groups[1][0], true)}`;
+    tier = 'strong';
+  } else if (groups[0][1] === 2) {
+    made = `Pair of ${rankName(groups[0][0], true)}`;
+    tier = groups[0][0] >= 10 ? 'good' : 'marginal';
+  } else {
+    made = `${rankName(groups[0][0])} high`;
+    tier = 'weak';
+  }
+  const draws: string[] = [];
+  if (suitMax >= 3) draws.push(`${suitMax} to a flush`);
+  const ranks = [...counts.keys()].sort((a, b) => a - b);
+  if (ranks.length >= 3 && ranks[ranks.length - 1] - ranks[0] <= 4 && ranks.length === hole.length) draws.push(`${ranks.length} to a straight`);
+  if (pct !== null) draws.push(`Starting hand: top ${Math.max(1, Math.round((1 - pct) * 100))}%`);
+  if (draws.length && tier === 'weak') tier = 'marginal';
+  return { made, draws, outs: 0, hitChance: null, tier };
+}
+
+/** Five Card Draw: what you have and, before the draw, what to keep. */
+function readDraw(hole: Card[], made: string, tier: HandReading['tier'], drawPhase: boolean): HandReading {
+  const draws: string[] = [];
+  if (drawPhase) {
+    const toss = chooseDiscards(hole.map(cardToInt), () => 0.9);
+    const keep = hole.filter((_, k) => !toss.includes(k));
+    draws.push(
+      toss.length === 0
+        ? 'Suggestion: stand pat (keep all five)'
+        : `Suggestion: keep ${keep.map((c) => `${R(c.rank)}`).join(' ') || 'nothing'}, draw ${toss.length}`,
+    );
+  }
+  return { made, draws, outs: 0, hitChance: null, tier };
 }
 
 function readHoldem(hole: Card[], board: Card[]): HandReading {

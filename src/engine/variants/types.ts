@@ -1,11 +1,17 @@
 import { Card } from '../cards';
 import { EvaluatedHand } from '../evaluator';
+import { LowHand } from '../types';
 
 export interface StreetDef {
   /** e.g. "preflop", "flop", "turn", "river" */
   name: string;
   /** Community cards dealt at the start of this street. */
   boardCards: number;
+  /** Stud: cards dealt to each player at the start of this street, face down and face up. */
+  downCards?: number;
+  upCards?: number;
+  /** Draw games: players may swap up to this many cards before this street's betting. */
+  draw?: number;
 }
 
 /**
@@ -26,6 +32,14 @@ export interface PokerVariant {
   usesExactlyTwoHoleCards?: boolean;
   streets: StreetDef[];
   bestHand(hole: Card[], board: Card[]): EvaluatedHand;
+  /** Hi-Lo games: best qualifying low hand, or null. */
+  lowHand?(hole: Card[], board: Card[]): LowHand | null;
+  /** 'bring-in' (Stud): antes, and the lowest face-up card must open. Default: blinds. */
+  forcedBets?: 'blinds' | 'bring-in';
+  /** Fixed limit: the street index where the big bet starts (default 2). */
+  bigBetFromStreet?: number;
+  /** Most players the game supports (deck size). */
+  maxPlayers?: number;
   /** The deck used, if not the standard 52 cards (e.g. Short Deck). */
   deck?: () => Card[];
 }

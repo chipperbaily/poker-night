@@ -6,11 +6,11 @@
  *  - on harder levels, what it has learned about each opponent
  * It only ever sees the public view of the game.
  */
-import { cardToInt, GameState, PlayerAction } from '../engine';
+import { cardToInt, GameState, getVariant, PlayerAction } from '../engine';
 import { estimateEquity } from './equity';
 import { tendencies } from './opponentModel';
 import { getPersonality } from './personalities';
-import { startingPercentile } from './preflop';
+import { estimateGameEquity, startPercentile } from './games';
 import { BotContext, BotStrategy, Difficulty } from './types';
 
 interface Skill {
@@ -68,6 +68,13 @@ function lastAggressor(view: GameState): number | null {
   return null;
 }
 
+/** Five Card Draw: how strong an opponent's hand probably is, judged by how many cards they took. */
+function drawFloor(view: GameState, seat: number): number {
+  const d = [...view.hand!.events].reverse().find((e) => e.kind === 'draw' && e.seat === seat);
+  if (!d || d.kind !== 'draw') return 0.3;
+  return d.count === 0 ? 0.9 : d.count === 1 ? 0.6 : d.count === 2 ? 0.8 : 0.5;
+}
+
 export const heuristicBot: BotStrategy = {
   id: 'heuristic',
   name: 'Built-in AI',
@@ -85,7 +92,11 @@ export const heuristicBot: BotStrategy = {
       .map((s, i) => ({ s, i }))
       .filter(({ s, i }) => i !== seat && (s.status === 'active' || s.status === 'allin'));
     const hole = me.holeCards.map(cardToInt);
-    const omaha = hole.length === 4;
+    const variantId = view.config.variantId;
+    const variant = getVariant(variantId);
+    const omaha = variantId === 'omaha';
+    // Hold'em and Omaha use the specialised simulator (with hand reading); other games the general one.
+    const generic = variantId !== 'holdem' && variantId !== 'omaha';
     const { vpip, raised } = preflopActions(view);
 
     const check = (): PlayerAction => (legal.canCheck ? { type: 'check' } : { type: 'fold' });
@@ -104,7 +115,7 @@ export const heuristicBot: BotStrategy = {
 
     // ---------------- Preflop: starting-hand chart
     if (h.streetIndex === 0) {
-      const pf = clamp(startingPercentile(hole) + (random() - 0.5) * skill.noise, 0, 1);
+      const pf = clamp(startPercentile(variantId, hole) + (random() - 0.5) * skill.noise, 0, 1);
       // Share of hands this personality plays at a full table; more when short-handed.
       const playFraction = clamp((1 - p.tightness) * 0.6 * (1 + (5 - opponents.length) * 0.25), 0.05, 0.9);
       const playable = 1 - playFraction;
@@ -161,7 +172,21 @@ export const heuristicBot: BotStrategy = {
       if (postflopRole.callers.has(i)) return skill.readsBets * 0.6;
       return 0;
     });
-    let equity = estimateEquity({
+    let equity = generic
+      ? estimateGameEquity({
+          variantId,
+          mine: hole,
+          board: h.board.map(cardToInt),
+          opponents: opponents.map(({ s, i }, k) => ({
+            known: s.holeCards.map(cardToInt), // Stud: their face-up cards (nothing hidden is ever visible)
+            hidden: variantId === 'stud' ? me.holeCards.length - s.holeCards.length : variant.holeCards,
+            floor: variantId === 'draw' ? drawFloor(view, i) : floors[k] * (variantId === 'stud' ? 0.6 : 1),
+          })),
+          dead: view.seats.flatMap((s, i) => (i !== seat && s.status === 'folded' ? s.holeCards.map(cardToInt) : [])),
+          iterations: Math.ceil(skill.iterations / 4),
+          random,
+        })
+      : estimateEquity({
       hole,
       board: h.board.map(cardToInt),
       opponentFloors: floors,
@@ -182,7 +207,7 @@ export const heuristicBot: BotStrategy = {
       const agg = lastAggressor(view);
       if (agg !== null) bettorBluffs = tendencies(model, view.seats[agg].id).bluffiness;
     }
-    const isRiver = h.streetIndex === 3;
+    const isRiver = h.streetIndex === variant.streets.length - 1;
     const n = opponents.length;
     // Equity needed to bet for value shrinks with fewer opponents.
     const valueLine = clamp(0.5 + 0.08 * (n - 1) - p.aggression * 0.12, 0.35, 0.85);

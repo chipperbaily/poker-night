@@ -96,7 +96,10 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
                     ))}
                   </div>
                 </td>
-                <td className="rh-desc">{h.hand.description}</td>
+                <td className="rh-desc">
+                  {h.hand.description}
+                  {h.low && <div className="muted">{h.low.description}</div>}
+                </td>
               </tr>
             ))}
           </tbody>

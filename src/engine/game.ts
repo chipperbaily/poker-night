@@ -23,7 +23,7 @@ import {
   ShowdownHand,
   TableConfig,
 } from './types';
-import { getVariant } from './variants';
+import { getVariant, PokerVariant, StreetDef } from './variants';
 
 export interface NewPlayer {
   id: string;
@@ -99,8 +99,62 @@ function putIn(seat: Seat, amount: number): number {
 
 function deal(s: GameState, count: number): Card[] {
   const h = s.hand!;
+  if (h.deck.length < count && h.discards?.length) {
+    // Draw games: when the deck runs out, the discards are shuffled and used.
+    const rng = new Rng(s.rngState);
+    h.deck.push(...shuffle(h.discards, rng));
+    h.discards = [];
+    s.rngState = rng.state;
+  }
   if (h.deck.length < count) throw new EngineError('Deck ran out');
   return h.deck.splice(0, count);
+}
+
+/** Stud: deal this street's face-down and face-up cards to everyone still in. */
+function dealStreetCards(s: GameState, street: StreetDef) {
+  const down = street.downCards ?? 0;
+  const up = street.upCards ?? 0;
+  if (!down && !up) return;
+  const h = s.hand!;
+  const dealt: { seat: number; up: Card[]; down: number }[] = [];
+  const order: number[] = [];
+  let i = h.dealerSeat;
+  for (let k = 0; k < s.seats.length; k++) {
+    i = (i + 1) % s.seats.length;
+    if (inHand(s.seats[i])) order.push(i);
+  }
+  const ups = new Map<number, Card[]>(order.map((x) => [x, []]));
+  for (let r = 0; r < down + up; r++) {
+    for (const x of order) {
+      const p = s.seats[x];
+      const c = deal(s, 1)[0];
+      const isUp = r >= down;
+      p.holeCards.push(c);
+      p.faceUp = [...(p.faceUp ?? []), isUp];
+      if (isUp) ups.get(x)!.push(c);
+    }
+  }
+  for (const x of order) dealt.push({ seat: x, up: ups.get(x)!, down });
+  log(s, { kind: 'deal', street: street.name, cards: dealt });
+}
+
+const STUD_SUIT_ORDER: Record<string, number> = { c: 0, d: 1, h: 2, s: 3 };
+
+/** Stud: the face-up cards a player is showing. */
+export function upCardsOf(seat: Seat): Card[] {
+  return seat.holeCards.filter((_, k) => seat.faceUp?.[k]);
+}
+
+/** Stud: strength of the cards showing (pairs, trips, then high cards; straights and flushes don't count). */
+function showingScore(cards: Card[]): number {
+  const counts = new Map<number, number>();
+  for (const c of cards) counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
+  const groups = [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  const top = groups[0]?.[1] ?? 0;
+  const cat = top === 4 ? 7 : top === 3 ? 3 : top === 2 && groups[1]?.[1] === 2 ? 2 : top === 2 ? 1 : 0;
+  let v = cat;
+  for (let k = 0; k < 4; k++) v = v * 15 + (groups[k]?.[0] ?? 0);
+  return v;
 }
 
 function log(s: GameState, e: GameEvent) {
@@ -126,6 +180,7 @@ export function startHand(prev: GameState, opts: StartHandOptions = {}): GameSta
 
   for (const seat of s.seats) {
     seat.holeCards = [];
+    delete seat.faceUp;
     seat.betThisStreet = 0;
     seat.totalBet = 0;
     seat.hasActed = false;
@@ -135,8 +190,9 @@ export function startHand(prev: GameState, opts: StartHandOptions = {}): GameSta
   const live = (p: Seat) => p.status !== 'out';
   const dealer = nextSeat(s, s.lastDealer < 0 ? -1 : s.lastDealer, live);
   const headsUp = s.seats.filter(live).length === 2;
-  const sb = headsUp ? dealer : nextSeat(s, dealer, live);
-  const bb = nextSeat(s, sb, live);
+  const studStyle = variant.forcedBets === 'bring-in';
+  const sb = studStyle ? -1 : headsUp ? dealer : nextSeat(s, dealer, live);
+  const bb = studStyle ? -1 : nextSeat(s, sb, live);
 
   s.hand = {
     number: s.handsPlayed + 1,
@@ -147,7 +203,8 @@ export function startHand(prev: GameState, opts: StartHandOptions = {}): GameSta
     street: variant.streets[0].name,
     phase: 'betting',
     board: [],
-    deck: opts.deck ? opts.deck.slice() : shuffle(fullDeck(), rng),
+    deck: opts.deck ? opts.deck.slice() : shuffle(variant.deck?.() ?? fullDeck(), rng),
+    discards: [],
     currentBet: 0,
     lastRaiseSize: s.config.bigBlind,
     raisesThisStreet: 1, // the big blind counts as the opening bet
@@ -169,6 +226,8 @@ export function startHand(prev: GameState, opts: StartHandOptions = {}): GameSta
       log(s, { kind: 'blind', seat: i, blind: 'ante', amount: amt, allIn: p.stack === 0 });
     }
   }
+  if (studStyle) return startStudBetting(s, variant);
+
   const sbAmt = putIn(s.seats[sb], s.config.smallBlind);
   log(s, { kind: 'blind', seat: sb, blind: 'small', amount: sbAmt, allIn: s.seats[sb].stack === 0 });
   const bbAmt = putIn(s.seats[bb], s.config.bigBlind);
@@ -184,9 +243,60 @@ export function startHand(prev: GameState, opts: StartHandOptions = {}): GameSta
     }
   }
 
+  dealStreetCards(s, variant.streets[0]);
+
   s.hand.toAct = nextSeat(s, bb, (p) => needsToAct(s, p));
   if (s.hand.toAct === -1) s.hand.toAct = null;
   return settle(s);
+}
+
+/** Stud: deal third street, then the lowest face-up card posts the bring-in and the action starts to its left. */
+function startStudBetting(s: GameState, variant: PokerVariant): GameState {
+  const h = s.hand!;
+  dealStreetCards(s, variant.streets[0]);
+  let bringIn = -1;
+  let low = Infinity;
+  s.seats.forEach((p, i) => {
+    if (!inHand(p)) return;
+    const c = upCardsOf(p)[0];
+    if (!c) return;
+    const v = c.rank * 4 + STUD_SUIT_ORDER[c.suit]; // ties go by suit: clubs lowest
+    if (v < low) {
+      low = v;
+      bringIn = i;
+    }
+  });
+  h.bbSeat = bringIn;
+  const amt = putIn(s.seats[bringIn], s.config.smallBlind);
+  log(s, { kind: 'blind', seat: bringIn, blind: 'bring-in', amount: amt, allIn: s.seats[bringIn].stack === 0 });
+  h.currentBet = amt;
+  h.raisesThisStreet = 0;
+  h.bringInPending = true;
+  const t = nextSeat(s, bringIn, (p) => needsToAct(s, p));
+  h.toAct = t === -1 ? null : t;
+  return settle(s);
+}
+
+/** Who acts first on a later street: in Stud the best showing hand, otherwise the first player left of the dealer. */
+function firstToAct(s: GameState, variant: PokerVariant): number {
+  const h = s.hand!;
+  if (variant.forcedBets === 'bring-in') {
+    let best = -1;
+    let bestScore = -1;
+    let i = h.dealerSeat;
+    for (let k = 0; k < s.seats.length; k++) {
+      i = (i + 1) % s.seats.length;
+      const p = s.seats[i];
+      if (!needsToAct(s, p)) continue;
+      const sc = showingScore(upCardsOf(p));
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = i;
+      }
+    }
+    return best;
+  }
+  return nextSeat(s, h.dealerSeat, (p) => needsToAct(s, p));
 }
 
 // ---------------------------------------------------------------- actions
@@ -198,12 +308,15 @@ export function getLegalActions(s: GameState): LegalActions | null {
   const toCall = Math.max(0, h.currentBet - seat.betThisStreet);
   const othersCanAct = s.seats.some((p, i) => i !== h.toAct && p.status === 'active');
   const reopened = !seat.hasActed; // a short all-in raise does not reopen the betting
+  // Stud bring-in: the first raise "completes" to a full bet, as if nobody had bet yet.
+  const pending = !!h.bringInPending;
   const limits = getBettingStructure(s.config.bettingId).raiseLimits({
     bigBlind: s.config.bigBlind,
     streetIndex: h.streetIndex,
-    currentBet: h.currentBet,
+    bigBetFromStreet: getVariant(s.config.variantId).bigBetFromStreet,
+    currentBet: pending ? 0 : h.currentBet,
     lastRaiseSize: h.lastRaiseSize,
-    raisesThisStreet: h.currentBet === 0 ? 0 : h.raisesThisStreet,
+    raisesThisStreet: h.currentBet === 0 || pending ? 0 : h.raisesThisStreet,
     playerBet: seat.betThisStreet,
     playerStack: seat.stack,
     potTotal: potTotal(s),
@@ -218,6 +331,7 @@ export function getLegalActions(s: GameState): LegalActions | null {
     callAmount: Math.min(toCall, seat.stack),
     canRaise,
     isOpeningBet: h.currentBet === 0,
+    isCompletion: pending || undefined,
     minRaiseTo: canRaise ? limits.minTo : null,
     maxRaiseTo: canRaise ? limits.maxTo : null,
     currentBet: h.currentBet,
@@ -259,7 +373,13 @@ export function applyAction(prev: GameState, seatIndex: number, action: PlayerAc
       kind = h.currentBet === 0 ? 'bet' : 'raise';
       amount = putIn(seat, to - seat.betThisStreet);
       const raiseSize = to - h.currentBet;
-      if (raiseSize >= h.lastRaiseSize) {
+      if (h.bringInPending) {
+        // Completing the bring-in counts as the opening bet.
+        h.bringInPending = false;
+        h.lastRaiseSize = Math.max(s.config.bigBlind, raiseSize);
+        h.raisesThisStreet = 1;
+        for (const p of s.seats) if (p !== seat) p.hasActed = false;
+      } else if (raiseSize >= h.lastRaiseSize) {
         // Full raise: everyone else gets to act again.
         h.lastRaiseSize = raiseSize;
         h.raisesThisStreet = h.currentBet === 0 ? 1 : h.raisesThisStreet + 1;
@@ -336,15 +456,68 @@ export function advance(prev: GameState): GameState {
     p.hasActed = false;
     if (p.status === 'active') p.lastAction = null;
   }
+  h.bringInPending = false;
   const newCards = deal(s, street.boardCards);
   h.board.push(...newCards);
   log(s, { kind: 'street', street: street.name, newCards, board: h.board.slice() });
+  dealStreetCards(s, street);
 
+  if (street.draw) {
+    // Everyone still in (all-in players too) gets to swap cards, starting left of the dealer.
+    const queue: number[] = [];
+    let i = h.dealerSeat;
+    for (let k = 0; k < s.seats.length; k++) {
+      i = (i + 1) % s.seats.length;
+      if (inHand(s.seats[i])) queue.push(i);
+    }
+    h.phase = 'draw';
+    h.drawQueue = queue;
+    h.drawToAct = queue[0] ?? null;
+    h.toAct = null;
+    return s;
+  }
+  return startStreetBetting(s, variant);
+}
+
+function startStreetBetting(s: GameState, variant: PokerVariant): GameState {
+  const h = s.hand!;
+  h.phase = 'betting';
   // If fewer than two players can still bet, nobody acts on this street.
   const canBet = s.seats.filter((p) => p.status === 'active').length;
-  const next = canBet >= 2 ? nextSeat(s, h.dealerSeat, (p) => needsToAct(s, p)) : -1;
+  const next = canBet >= 2 ? firstToAct(s, variant) : -1;
   h.toAct = next === -1 ? null : next;
   return settle(s);
+}
+
+/** Draw games: whose turn it is to swap cards, and the most they may swap. */
+export function getDrawTurn(s: GameState): { seat: number; maxDiscard: number } | null {
+  const h = s.hand;
+  if (!h || h.phase !== 'draw' || h.drawToAct === null || h.drawToAct === undefined) return null;
+  const street = getVariant(s.config.variantId).streets[h.streetIndex];
+  return { seat: h.drawToAct, maxDiscard: street.draw ?? 0 };
+}
+
+/** Draw games: `seatIndex` throws away the cards at `discard` (indexes into holeCards) and gets new ones. */
+export function applyDraw(prev: GameState, seatIndex: number, discard: number[]): GameState {
+  const turn = getDrawTurn(prev);
+  if (!turn) throw new EngineError('No draw expected now');
+  if (turn.seat !== seatIndex) throw new EngineError(`Not seat ${seatIndex}'s draw`);
+  const unique = [...new Set(discard)];
+  const s = clone(prev);
+  const h = s.hand!;
+  const seat = s.seats[seatIndex];
+  if (unique.length > turn.maxDiscard) throw new EngineError(`You may swap at most ${turn.maxDiscard} cards`);
+  if (unique.some((k) => !Number.isInteger(k) || k < 0 || k >= seat.holeCards.length)) throw new EngineError('Bad card to discard');
+  const keep = seat.holeCards.filter((_, k) => !unique.includes(k));
+  const thrown = seat.holeCards.filter((_, k) => unique.includes(k));
+  const fresh = deal(s, unique.length);
+  h.discards = [...(h.discards ?? []), ...thrown];
+  seat.holeCards = [...keep, ...fresh];
+  log(s, { kind: 'draw', seat: seatIndex, count: unique.length });
+  h.drawQueue = (h.drawQueue ?? []).filter((x) => x !== seatIndex);
+  h.drawToAct = h.drawQueue[0] ?? null;
+  if (h.drawToAct === null) return startStreetBetting(s, getVariant(s.config.variantId));
+  return s;
 }
 
 /** Advance through every pause until someone must act or the hand is over (tests, simulations). */
@@ -393,8 +566,15 @@ function finishShowdown(s: GameState) {
   const variant = getVariant(s.config.variantId);
   const hands: ShowdownHand[] = [];
   s.seats.forEach((p, i) => {
-    if (inHand(p)) hands.push({ seat: i, holeCards: p.holeCards, hand: variant.bestHand(p.holeCards, h.board) });
+    if (inHand(p))
+      hands.push({
+        seat: i,
+        holeCards: p.holeCards,
+        hand: variant.bestHand(p.holeCards, h.board),
+        ...(variant.lowHand ? { low: variant.lowHand(p.holeCards, h.board) } : {}),
+      });
   });
+  if (variant.lowHand) return finishHiLoShowdown(s, hands);
   const handOf = (seat: number) => hands.find((x) => x.seat === seat)!.hand;
   log(s, {
     kind: 'showdown',
@@ -445,6 +625,77 @@ function finishShowdown(s: GameState) {
     results.push({ amount: pot.amount, eligible: pot.eligible, winners, winningHand: winHand.description, explanation });
   });
 
+  completeHand(s, { reason: 'showdown', pots: results, hands, netChange: [], summary });
+}
+
+/** Split `amount` evenly among `winners`; odd chips go to those closest to the dealer's left. */
+function payOut(s: GameState, winners: number[], amount: number) {
+  const ordered = orderFromDealer(s, winners);
+  const share = Math.floor(amount / winners.length);
+  let rem = amount - share * winners.length;
+  for (const w of ordered) {
+    s.seats[w].stack += share + (rem > 0 ? 1 : 0);
+    rem--;
+  }
+}
+
+/**
+ * Hi-Lo: each pot is split in half between the best high hand and the best
+ * "eight or better" low. If nobody has a qualifying low, the high hand takes it all.
+ */
+function finishHiLoShowdown(s: GameState, hands: ShowdownHand[]) {
+  const h = s.hand!;
+  log(s, {
+    kind: 'showdown',
+    reveals: hands.map((x) => ({
+      seat: x.seat,
+      cards: x.holeCards,
+      description: x.hand.description + (x.low ? ` / ${x.low.description}` : ''),
+    })),
+  });
+  const byseat = new Map(hands.map((x) => [x.seat, x]));
+  const pots = computePots(
+    s.seats.map((p) => p.totalBet),
+    s.seats.map(inHand),
+  );
+  const name = (i: number) => s.seats[i].name;
+  const results: PotResult[] = [];
+  const summary: string[] = [];
+  pots.forEach((pot, potIndex) => {
+    const best = Math.max(...pot.eligible.map((i) => byseat.get(i)!.hand.score));
+    const hi = pot.eligible.filter((i) => byseat.get(i)!.hand.score === best);
+    const lows = pot.eligible.filter((i) => byseat.get(i)!.low);
+    const bestLow = lows.length ? Math.min(...lows.map((i) => byseat.get(i)!.low!.score)) : null;
+    const lo = bestLow === null ? [] : lows.filter((i) => byseat.get(i)!.low!.score === bestLow);
+    const label = pots.length === 1 ? 'the pot' : potIndex === 0 ? 'the main pot' : `side pot ${potIndex}`;
+    const hiHand = byseat.get(hi[0])!.hand;
+    const explanation: string[] = [];
+    if (lo.length) {
+      const loAmount = Math.floor(pot.amount / 2);
+      payOut(s, hi, pot.amount - loAmount); // the odd chip goes to the high half
+      payOut(s, lo, loAmount);
+      const loHand = byseat.get(lo[0])!.low!;
+      const scoop = hi.length === 1 && lo.length === 1 && hi[0] === lo[0];
+      summary.push(
+        scoop
+          ? `${name(hi[0])} scoops ${label} ($${pot.amount}): high with ${hiHand.description} and low with ${loHand.description}`
+          : `${hi.map(name).join(' and ')} win${hi.length > 1 ? '' : 's'} high ($${pot.amount - loAmount}) with ${hiHand.description}; ${lo.map(name).join(' and ')} win${lo.length > 1 ? '' : 's'} low ($${loAmount}) with ${loHand.description}`,
+      );
+      explanation.push('The pot is split: half to the best high hand, half to the best low (five different cards, 8 or lower).');
+      results.push({ amount: pot.amount, eligible: pot.eligible, winners: [...new Set([...hi, ...lo])], winningHand: hiHand.description, lowWinners: lo, lowHand: loHand.description, explanation });
+    } else {
+      payOut(s, hi, pot.amount);
+      summary.push(
+        hi.length > 1
+          ? `${hi.map(name).join(' and ')} split ${label} ($${pot.amount}) with ${hiHand.description}`
+          : `${name(hi[0])} wins ${label} ($${pot.amount}) with ${hiHand.description} (no qualifying low)`,
+      );
+      explanation.push('Nobody made a low (five different cards, 8 or lower), so the high hand takes the whole pot.');
+      results.push({ amount: pot.amount, eligible: pot.eligible, winners: hi, winningHand: hiHand.description, lowWinners: [], explanation });
+    }
+    log(s, { kind: 'award', seats: [...new Set([...hi, ...lo])], amount: pot.amount, potIndex, description: hiHand.description });
+  });
+  void h;
   completeHand(s, { reason: 'showdown', pots: results, hands, netChange: [], summary });
 }
 

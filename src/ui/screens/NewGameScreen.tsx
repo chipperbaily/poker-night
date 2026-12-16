@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { listBettingStructures, listVariants } from '../../engine';
+import { getVariant, listBettingStructures, listVariants } from '../../engine';
+
+const USUAL_BETTING: Record<string, string> = {
+  holdem: 'no-limit',
+  'short-deck': 'no-limit',
+  omaha: 'pot-limit',
+  'omaha-hilo': 'pot-limit',
+  stud: 'fixed-limit',
+  draw: 'fixed-limit',
+};
 import { BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings } from '../../session';
 
 interface Props {
@@ -83,10 +92,10 @@ export function NewGameScreen({ initial, onStart, onBack }: Props) {
         <Choice
           value={s.variantId}
           options={listVariants().map((v) => ({ v: v.id, label: v.name }))}
-          // Omaha is almost always played pot-limit, so switch to that by default.
-          onChange={(v) => setS({ ...s, variantId: v, bettingId: v === 'omaha' ? 'pot-limit' : s.bettingId === 'pot-limit' ? 'no-limit' : s.bettingId })}
+          // Each game starts on the betting style it is usually played with.
+          onChange={(v) => setS({ ...s, variantId: v, bettingId: USUAL_BETTING[v] ?? 'no-limit' })}
         />
-        {s.variantId === 'omaha' && <small className="muted">4 hole cards each. Your hand must use exactly 2 of them plus 3 from the board.</small>}
+        <small className="muted">{getVariant(s.variantId).summary}</small>
       </div>
       <div className="field">
         <span>Betting</span>

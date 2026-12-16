@@ -4,10 +4,10 @@
  * in the engine/session layers; this file only handles timing and effects.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getLegalActions, PlayerAction } from '../engine';
-import { BotMeta, getBotAction, getPersonality, tendencies } from '../bots';
+import { getDrawTurn, getLegalActions, PlayerAction } from '../engine';
+import { BotMeta, getBotAction, getBotDraw, getPersonality, tendencies } from '../bots';
 import { HandCategory } from '../engine';
-import { act, addChat, advanceHand, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
+import { act, addChat, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
 import { ChatService } from '../chat/chat';
 import { SaveStore, SlotId } from '../storage/saves';
 
@@ -28,13 +28,29 @@ export function useGame(
 
   const legal = getLegalActions(session.game);
   const humanTurn = legal?.seat === HUMAN_SEAT;
+  const drawTurn = getDrawTurn(session.game);
+  const humanDrawTurn = drawTurn?.seat === HUMAN_SEAT ? drawTurn : null;
   const human = session.game.seats[HUMAN_SEAT];
   const humanInHand = human.status === 'active' || human.status === 'allin';
+
+  // ---- Bot draws (Five Card Draw)
+  useEffect(() => {
+    if (!drawTurn || drawTurn.seat === HUMAN_SEAT) return;
+    const snapshot = session;
+    const seat = drawTurn.seat;
+    setThinking(seat);
+    const delay = humanInHand ? Math.max(400, session.settings.botDelayMs) : 250;
+    const t = setTimeout(() => {
+      const discard = getBotDraw(snapshot.game);
+      setSession((cur) => (cur === snapshot ? drawCards(cur, seat, discard) : cur));
+    }, delay);
+    return () => clearTimeout(t);
+  }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Bot turns
   useEffect(() => {
     if (!legal || legal.seat === HUMAN_SEAT) {
-      setThinking(null);
+      if (!drawTurn || drawTurn.seat === HUMAN_SEAT) setThinking(null);
       return;
     }
     const snapshot = session;
@@ -104,6 +120,19 @@ export function useGame(
     };
   }, [store]);
 
+  const humanDraw = useCallback((discard: number[]) => {
+    setSession((cur) => {
+      const t = getDrawTurn(cur.game);
+      if (!t || t.seat !== HUMAN_SEAT) return cur;
+      try {
+        return drawCards(cur, HUMAN_SEAT, discard);
+      } catch (e) {
+        console.error(e);
+        return cur;
+      }
+    });
+  }, []);
+
   const humanAct = useCallback((action: PlayerAction) => {
     setSession((cur) => {
       const l = getLegalActions(cur.game);
@@ -153,7 +182,7 @@ export function useGame(
     [chat],
   );
 
-  return { session, legal, humanTurn, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings, ratingDelta };
+  return { session, legal, humanTurn, humanDrawTurn, humanDraw, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings, ratingDelta };
 }
 
 /**

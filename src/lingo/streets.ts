@@ -5,6 +5,13 @@ const NAMES: Record<string, string[]> = {
   flop: ['THE FLOP', 'HERE COMES THE FLOP', 'FLOP!'],
   turn: ['THE TURN', 'FOURTH STREET', 'TURN CARD'],
   river: ['THE RIVER', 'FIFTH STREET', 'DOWN THE RIVER'],
+  // Seven Card Stud
+  fourth: ['FOURTH STREET', '4TH STREET'],
+  fifth: ['FIFTH STREET', '5TH STREET'],
+  sixth: ['SIXTH STREET', '6TH STREET'],
+  seventh: ['SEVENTH STREET', 'DOWN AND DIRTY', 'THE RIVER'],
+  // Five Card Draw
+  draw: ['THE DRAW', 'CARDS?', 'TIME TO DRAW'],
 };
 
 /** Pick a name; varies from hand to hand but stays the same for one street. */

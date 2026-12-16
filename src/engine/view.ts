@@ -9,9 +9,15 @@ export function getPlayerView(s: GameState, seat: number): GameState {
   const v = structuredClone(s);
   const revealed = new Set(v.hand?.result?.hands.map((x) => x.seat) ?? []);
   v.seats.forEach((p, i) => {
-    if (i !== seat && !revealed.has(i)) p.holeCards = [];
+    if (i === seat || revealed.has(i)) return;
+    // Stud: face-up cards are public; everything else is hidden.
+    p.holeCards = p.faceUp ? p.holeCards.filter((_, k) => p.faceUp![k]) : [];
+    if (p.faceUp) p.faceUp = p.holeCards.map(() => true);
   });
-  if (v.hand) v.hand.deck = [];
+  if (v.hand) {
+    v.hand.deck = [];
+    v.hand.discards = [];
+  }
   v.rngState = 0;
   return v;
 }

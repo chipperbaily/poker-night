@@ -11,7 +11,11 @@ export function cardsText(cs: Card[]): string {
   return cs.map(cardText).join(' ');
 }
 
-const STREET_LABEL: Record<string, string> = { preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River' };
+const STREET_LABEL: Record<string, string> = {
+  preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River',
+  third: '3rd Street', fourth: '4th Street', fifth: '5th Street', sixth: '6th Street', seventh: '7th Street (the river)',
+  predraw: 'Before the draw', draw: 'After the draw',
+};
 export const streetLabel = (s: string) => STREET_LABEL[s] ?? s;
 
 export function describeEvent(e: GameEvent, seats: Seat[]): string | null {
@@ -20,7 +24,7 @@ export function describeEvent(e: GameEvent, seats: Seat[]): string | null {
     case 'hand-start':
       return `Hand #${e.handNumber}. ${name(e.dealerSeat)} has the dealer button.`;
     case 'blind':
-      return `${name(e.seat)} posts ${e.blind === 'ante' ? 'an ante' : `the ${e.blind} blind`} ${money(e.amount)}${e.allIn ? ' (all-in)' : ''}`;
+      return `${name(e.seat)} ${e.blind === 'ante' ? 'antes' : e.blind === 'bring-in' ? 'brings it in for' : `posts the ${e.blind} blind`} ${money(e.amount)}${e.allIn ? ' (all-in)' : ''}`;
     case 'action': {
       const allIn = e.allIn ? ' and is ALL-IN' : '';
       switch (e.action) {
@@ -33,7 +37,13 @@ export function describeEvent(e: GameEvent, seats: Seat[]): string | null {
       return null;
     }
     case 'street':
-      return `${streetLabel(e.street)}: ${cardsText(e.newCards)}`;
+      return e.newCards.length ? `${streetLabel(e.street)}: ${cardsText(e.newCards)}` : `${streetLabel(e.street)}`;
+    case 'deal': {
+      const shown = e.cards.filter((c) => c.up.length).map((c) => `${name(c.seat)} ${cardsText(c.up)}`);
+      return shown.length ? `Face up: ${shown.join(', ')}` : null;
+    }
+    case 'draw':
+      return e.count === 0 ? `${name(e.seat)} stands pat` : `${name(e.seat)} draws ${e.count}`;
     case 'uncalled':
       return `${money(e.amount)} uncalled bet returned to ${name(e.seat)}`;
     case 'showdown':
@@ -75,8 +85,11 @@ export function actionBadge(events: GameEvent[], seat: number): { text: string; 
         case 'raise': return { text: `Raise to ${money(e.toTotal)}`, kind: 'raise', at: i };
       }
     }
+    if (e.kind === 'draw' && e.seat === seat) {
+      return { text: e.count ? `Draws ${e.count}` : 'Stands pat', kind: 'check', at: i };
+    }
     if (e.kind === 'blind' && e.seat === seat && e.blind !== 'ante') {
-      return { text: e.blind === 'small' ? 'Small blind' : 'Big blind', kind: 'blind', at: i };
+      return { text: e.blind === 'small' ? 'Small blind' : e.blind === 'bring-in' ? 'Bring-in' : 'Big blind', kind: 'blind', at: i };
     }
   }
   return null;

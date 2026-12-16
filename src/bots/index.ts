@@ -1,4 +1,5 @@
-import { getPlayerView, GameState, PlayerAction, getLegalActions } from '../engine';
+import { cardToInt, getDrawTurn, getPlayerView, GameState, PlayerAction, getLegalActions } from '../engine';
+import { chooseDiscards } from './games';
 import { heuristicBot } from './heuristicBot';
 import { OpponentModel } from './opponentModel';
 import { BotMeta, BotStrategy } from './types';
@@ -7,6 +8,7 @@ export * from './types';
 export * from './personalities';
 export * from './opponentModel';
 export { estimateEquity } from './equity';
+export { chooseDiscards, estimateGameEquity, startPercentile, scorerFor } from './games';
 export { preflopPercentile, omahaPercentile, startingPercentile } from './preflop';
 
 const strategies = new Map<string, BotStrategy>([[heuristicBot.id, heuristicBot]]);
@@ -57,5 +59,17 @@ function isLegal(a: PlayerAction, l: NonNullable<ReturnType<typeof getLegalActio
     case 'check': return l.canCheck;
     case 'call': return l.canCall;
     case 'raise': return l.canRaise && a.to >= l.minRaiseTo! && a.to <= l.maxRaiseTo!;
+  }
+}
+
+/** Five Card Draw: which of its cards (indexes) the bot in the drawing seat throws away. */
+export function getBotDraw(state: GameState, random: () => number = Math.random): number[] {
+  const turn = getDrawTurn(state);
+  if (!turn) throw new Error('No draw expected');
+  const cards = getPlayerView(state, turn.seat).seats[turn.seat].holeCards.map(cardToInt);
+  try {
+    return chooseDiscards(cards, random).slice(0, turn.maxDiscard);
+  } catch {
+    return [];
   }
 }

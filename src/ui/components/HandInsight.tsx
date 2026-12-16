@@ -6,9 +6,9 @@ import { readHand } from '../../lingo';
  * A running commentary on your own hand: what you have and what you're drawing to.
  * Always takes the same space (even between hands) so the table doesn't jump around.
  */
-export function HandInsight({ hole, board, variantId, idle }: { hole: Card[]; board: Card[]; variantId: string; idle?: string }) {
+export function HandInsight({ hole, board, variantId, idle, drawPhase }: { hole: Card[]; board: Card[]; variantId: string; idle?: string; drawPhase?: boolean }) {
   const key = hole.map((c) => c.rank + c.suit).join() + '|' + board.map((c) => c.rank + c.suit).join();
-  const r = useMemo(() => (idle || hole.length < 2 ? null : readHand(hole, board, variantId)), [key, variantId, idle]); // eslint-disable-line react-hooks/exhaustive-deps
+  const r = useMemo(() => (idle || hole.length < 2 ? null : readHand(hole, board, variantId, drawPhase)), [key, variantId, idle, drawPhase]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!r) {
     return (
       <div className="insight insight-idle">

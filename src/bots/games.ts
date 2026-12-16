@@ -1,0 +1,309 @@
+/**
+ * Per-game knowledge for the bots, on integer cards (0..51: rank = (c >> 2) + 2,
+ * suit = c & 3) so simulations stay fast:
+ *  - how to score a hand (high, and low for Hi-Lo)
+ *  - how good a starting hand is
+ *  - which cards to throw away in Five Card Draw
+ *  - a Monte Carlo equity estimate that works for every game
+ */
+import { fastScore, omahaFastScore } from '../engine';
+import { omahaPercentile, preflopPercentile } from './preflop';
+
+const CAT = 15 ** 5;
+
+// ---------------------------------------------------------------- scoring
+
+/** Short Deck category order: trips beat straights, flushes beat full houses. */
+const SD_ORDER = [0, 1, 2, 4, 3, 6, 5, 7, 8]; // index = standard category
+const five = new Int32Array(5);
+const SD_WHEEL = (1 << 14) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9);
+
+function shortDeck5(c: ArrayLike<number>): number {
+  const s = fastScore(c, 5);
+  let cat = Math.floor(s / CAT);
+  let tb = s % CAT;
+  let mask = 0;
+  for (let i = 0; i < 5; i++) mask |= 1 << ((c[i] >> 2) + 2);
+  if (mask === SD_WHEEL && cat < 4) {
+    cat = 4; // A-6-7-8-9 straight
+    tb = 9 * 15 ** 4;
+  } else if (mask === SD_WHEEL && cat === 5) {
+    cat = 8;
+    tb = 9 * 15 ** 4;
+  }
+  return SD_ORDER[cat] * CAT + tb;
+}
+
+/** Best Short Deck score from up to 7 cards. */
+export function shortDeckScore(cards: ArrayLike<number>, n = cards.length): number {
+  let best = -1;
+  for (let a = 0; a < n - 4; a++)
+    for (let b = a + 1; b < n - 3; b++)
+      for (let c = b + 1; c < n - 2; c++)
+        for (let d = c + 1; d < n - 1; d++)
+          for (let e = d + 1; e < n; e++) {
+            five[0] = cards[a];
+            five[1] = cards[b];
+            five[2] = cards[c];
+            five[3] = cards[d];
+            five[4] = cards[e];
+            const s = shortDeck5(five);
+            if (s > best) best = s;
+          }
+  return best;
+}
+
+const lowVal = (c: number) => {
+  const r = (c >> 2) + 2;
+  return r === 14 ? 1 : r;
+};
+
+/** Eight-or-better low from exactly 5 cards: lower is better, Infinity if it doesn't qualify. */
+function low5(a: number, b: number, c: number, d: number, e: number): number {
+  const v = [lowVal(a), lowVal(b), lowVal(c), lowVal(d), lowVal(e)];
+  let mask = 0;
+  for (const x of v) {
+    if (x > 8 || mask & (1 << x)) return Infinity;
+    mask |= 1 << x;
+  }
+  v.sort((x, y) => y - x);
+  return (((v[0] * 15 + v[1]) * 15 + v[2]) * 15 + v[3]) * 15 + v[4];
+}
+
+/** Omaha low: two hole cards + three board cards. */
+export function omahaLowScore(hole: ArrayLike<number>, board: ArrayLike<number>, nb = board.length): number {
+  let best = Infinity;
+  for (let a = 0; a < hole.length - 1; a++)
+    for (let b = a + 1; b < hole.length; b++)
+      for (let x = 0; x < nb - 2; x++)
+        for (let y = x + 1; y < nb - 1; y++)
+          for (let z = y + 1; z < nb; z++) {
+            const l = low5(hole[a], hole[b], board[x], board[y], board[z]);
+            if (l < best) best = l;
+          }
+  return best;
+}
+
+export interface GameScorer {
+  /** Board cards dealt in total (5 for flop games, 0 for Stud and Draw). */
+  boardSize: number;
+  /** Cards each player ends up with privately. */
+  privateSize: number;
+  /** The deck's cards. */
+  deck: number[];
+  hi(priv: ArrayLike<number>, board: ArrayLike<number>): number;
+  /** Hi-Lo games only. */
+  lo?(priv: ArrayLike<number>, board: ArrayLike<number>): number;
+}
+
+const FULL_DECK = Array.from({ length: 52 }, (_, i) => i);
+const SHORT_DECK = FULL_DECK.filter((c) => (c >> 2) + 2 >= 6);
+const seven = new Int32Array(7);
+
+function holdemHi(priv: ArrayLike<number>, board: ArrayLike<number>): number {
+  seven[0] = priv[0];
+  seven[1] = priv[1];
+  for (let i = 0; i < board.length; i++) seven[i + 2] = board[i];
+  return fastScore(seven, 2 + board.length);
+}
+
+export function scorerFor(variantId: string): GameScorer {
+  switch (variantId) {
+    case 'omaha':
+      return { boardSize: 5, privateSize: 4, deck: FULL_DECK, hi: (p, b) => omahaFastScore(p, b) };
+    case 'omaha-hilo':
+      return { boardSize: 5, privateSize: 4, deck: FULL_DECK, hi: (p, b) => omahaFastScore(p, b), lo: (p, b) => omahaLowScore(p, b) };
+    case 'short-deck':
+      return {
+        boardSize: 5,
+        privateSize: 2,
+        deck: SHORT_DECK,
+        hi: (p, b) => {
+          seven[0] = p[0];
+          seven[1] = p[1];
+          for (let i = 0; i < b.length; i++) seven[i + 2] = b[i];
+          return shortDeckScore(seven, 2 + b.length);
+        },
+      };
+    case 'stud':
+      return { boardSize: 0, privateSize: 7, deck: FULL_DECK, hi: (p) => fastScore(p, p.length) };
+    case 'draw':
+      return { boardSize: 0, privateSize: 5, deck: FULL_DECK, hi: (p) => fastScore(p, 5) };
+    default:
+      return { boardSize: 5, privateSize: 2, deck: FULL_DECK, hi: holdemHi };
+  }
+}
+
+// ---------------------------------------------------------------- starting hands
+
+/** Seven Card Stud: first three cards. */
+function studStart(c: number[]): number {
+  const r = c.map((x) => (x >> 2) + 2).sort((a, b) => b - a);
+  const suited = c.every((x) => (x & 3) === (c[0] & 3));
+  if (r[0] === r[2]) return 0.99; // rolled-up trips
+  const pair = r[0] === r[1] ? r[0] : r[1] === r[2] ? r[1] : 0;
+  if (pair) return 0.72 + ((pair - 2) / 12) * 0.25;
+  let s = ((r[0] - 2) / 12) * 0.35 + ((r[1] - 2) / 12) * 0.1;
+  if (suited) s += 0.25;
+  if (r[0] - r[2] <= 4) s += 0.15;
+  return Math.min(0.7, s);
+}
+
+/** Five Card Draw: the five cards before the draw (also used to judge a final hand). */
+function drawStart(c: number[]): number {
+  const s = fastScore(c, 5);
+  const cat = Math.floor(s / CAT);
+  const top = Math.floor((s % CAT) / 15 ** 4);
+  if (cat >= 4) return 0.97 + cat * 0.003; // straight or better
+  if (cat === 3) return 0.92;
+  if (cat === 2) return 0.82 + (top / 14) * 0.08;
+  if (cat === 1) return 0.45 + ((top - 2) / 12) * 0.35;
+  // High card: four to a flush or an open straight is a decent draw.
+  let flush = 0;
+  for (let su = 0; su < 4; su++) flush = Math.max(flush, c.filter((x) => (x & 3) === su).length);
+  if (flush === 4) return 0.5;
+  return ((top - 2) / 12) * 0.4;
+}
+
+/** Starting-hand percentile (0 worst, 1 best) for any game. */
+export function startPercentile(variantId: string, cards: number[]): number {
+  switch (variantId) {
+    case 'omaha':
+      return omahaPercentile(cards);
+    case 'omaha-hilo': {
+      // Low cards (especially A-2) are worth much more when half the pot goes to the low.
+      const lows = cards.filter((x) => lowVal(x) <= 8);
+      const a2 = cards.some((x) => lowVal(x) === 1) && cards.some((x) => lowVal(x) === 2);
+      return Math.min(1, omahaPercentile(cards) * 0.75 + (a2 ? 0.2 : 0) + lows.length * 0.03);
+    }
+    case 'stud':
+      return studStart(cards.slice(0, 3));
+    case 'draw':
+      return drawStart(cards);
+    default:
+      return preflopPercentile(cards[0], cards[1]);
+  }
+}
+
+// ---------------------------------------------------------------- five card draw
+
+/** Which cards to throw away: keep made hands and good draws, otherwise keep the best high cards. */
+export function chooseDiscards(cards: number[], random: () => number = Math.random): number[] {
+  const s = fastScore(cards, 5);
+  const cat = Math.floor(s / CAT);
+  const ranks = cards.map((x) => (x >> 2) + 2);
+  const counts = new Map<number, number>();
+  for (const r of ranks) counts.set(r, (counts.get(r) ?? 0) + 1);
+  const idx = (pred: (r: number, k: number) => boolean) => ranks.flatMap((r, k) => (pred(r, k) ? [k] : []));
+
+  if (cat >= 4 && cat !== 7) return []; // straight, flush, full house, straight flush: stand pat
+  if (cat === 7 || cat === 3 || cat === 2 || cat === 1) {
+    // Quads, trips, two pair, pair: keep the matched cards, draw to the rest.
+    return idx((r) => (counts.get(r) ?? 0) < 2);
+  }
+  // Four to a flush: draw one.
+  for (let su = 0; su < 4; su++) {
+    const same = cards.flatMap((x, k) => ((x & 3) === su ? [k] : []));
+    if (same.length === 4) return [0, 1, 2, 3, 4].filter((k) => !same.includes(k));
+  }
+  // Four to an open-ended straight: draw one.
+  const sorted = [...new Set(ranks)].sort((a, b) => a - b);
+  for (let i = 0; i + 3 < sorted.length; i++) {
+    if (sorted[i + 3] - sorted[i] === 3 && sorted[i + 3] < 14) {
+      const keep = sorted.slice(i, i + 4);
+      return idx((r, k) => !keep.includes(r) || ranks.indexOf(r) !== k);
+    }
+  }
+  // Nothing: keep an ace (or the top two high cards sometimes) and draw the rest.
+  const order = ranks.map((r, k) => ({ r, k })).sort((a, b) => b.r - a.r);
+  const keepN = order[0].r === 14 ? 1 : random() < 0.5 ? 2 : 1;
+  const keep = order.slice(0, keepN).map((x) => x.k);
+  return [0, 1, 2, 3, 4].filter((k) => !keep.includes(k));
+}
+
+// ---------------------------------------------------------------- equity for any game
+
+export interface OpponentInfo {
+  /** Cards of theirs we can see (Stud face-up cards). */
+  known: number[];
+  /** Their hidden cards right now. */
+  hidden: number;
+  /** Weakest starting hand they are assumed to hold (0 = anything). */
+  floor: number;
+}
+
+export interface GameEquityInput {
+  variantId: string;
+  mine: number[];
+  board: number[];
+  opponents: OpponentInfo[];
+  /** Cards that are out of play but seen (e.g. folded Stud up cards). */
+  dead: number[];
+  iterations: number;
+  random: () => number;
+}
+
+/**
+ * Chance to win for any game (ties and split pots count as a share). In
+ * Hi-Lo games the high and low halves are scored separately. Opponents'
+ * hidden cards and all future cards are simulated, never peeked at.
+ */
+export function estimateGameEquity({ variantId, mine, board, opponents, dead, iterations, random }: GameEquityInput): number {
+  if (!opponents.length) return 1;
+  const g = scorerFor(variantId);
+  const known = new Set([...mine, ...board, ...dead, ...opponents.flatMap((o) => o.known)]);
+  const deck = g.deck.filter((c) => !known.has(c));
+  const used = new Uint8Array(52);
+  const draw = (): number => {
+    for (let guard = 0; guard < 1000; guard++) {
+      const c = deck[Math.floor(random() * deck.length)];
+      if (!used[c]) {
+        used[c] = 1;
+        return c;
+      }
+    }
+    throw new Error('ran out of cards');
+  };
+  const isDraw = variantId === 'draw';
+  const myFuture = isDraw ? 0 : g.privateSize - mine.length;
+  const boardNeed = g.boardSize - board.length;
+  let total = 0;
+  for (let it = 0; it < iterations; it++) {
+    used.fill(0);
+    // Opponents' hidden cards, re-dealt a few times to respect their likely range.
+    const opp: number[][] = [];
+    for (const o of opponents) {
+      let cards: number[] = [];
+      const hiddenNow = isDraw ? 5 : o.hidden;
+      for (let tries = 0; tries < 20; tries++) {
+        cards = [...o.known];
+        for (let k = 0; k < hiddenNow; k++) cards.push(draw());
+        const startCards = variantId === 'stud' ? cards.slice(0, 3) : cards;
+        if (o.floor <= 0 || tries === 19 || startPercentile(variantId, startCards) >= o.floor) break;
+        for (let k = o.known.length; k < cards.length; k++) used[cards[k]] = 0;
+      }
+      opp.push(cards);
+    }
+    const fullBoard = board.slice();
+    for (let k = 0; k < boardNeed; k++) fullBoard.push(draw());
+    const me = mine.slice();
+    for (let k = 0; k < myFuture; k++) me.push(draw());
+    for (const o of opp) while (!isDraw && o.length < g.privateSize) o.push(draw());
+
+    const myHi = g.hi(me, fullBoard);
+    let bestHi = myHi;
+    for (const o of opp) bestHi = Math.max(bestHi, g.hi(o, fullBoard));
+    const hiShare = myHi === bestHi ? 1 / (1 + opp.filter((o) => g.hi(o, fullBoard) === bestHi).length) : 0;
+    if (g.lo) {
+      const myLo = g.lo(me, fullBoard);
+      let bestLo = myLo;
+      for (const o of opp) bestLo = Math.min(bestLo, g.lo(o, fullBoard));
+      if (bestLo === Infinity) total += hiShare;
+      else {
+        const loShare = myLo === bestLo ? 1 / (1 + opp.filter((o) => g.lo!(o, fullBoard) === bestLo).length) : 0;
+        total += hiShare / 2 + loShare / 2;
+      }
+    } else total += hiShare;
+  }
+  return total / iterations;
+}

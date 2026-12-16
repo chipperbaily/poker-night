@@ -43,6 +43,31 @@ export function describeShowdown(game: GameState): Drama | null {
     };
   }
 
+  if (pot.lowWinners) {
+    // Hi-Lo: who took which half.
+    const hiWin = r.hands.filter((x) => pot.winners.includes(x.seat)).sort((a, b) => b.hand.score - a.hand.score)[0];
+    const lo = pot.lowWinners;
+    const scoop = pot.winners.length === 1 && (lo.length === 0 || lo[0] === pot.winners[0]);
+    if (scoop) {
+      return {
+        headline: lo.length ? 'SCOOP!' : 'NO LOW: HIGH TAKES IT ALL',
+        subline: lo.length
+          ? `${name(pot.winners[0])} wins both halves: high with ${hiWin.hand.description} and the low with ${pot.lowHand}`
+          : `Nobody had five different cards 8 or lower, so ${name(pot.winners[0])}'s ${hiWin.hand.description} wins everything`,
+        margin: null,
+        closeness: null,
+        tag: lo.length ? 'cooler' : 'beats',
+      };
+    }
+    return {
+      headline: 'SPLIT: HIGH AND LOW',
+      subline: `High: ${pot.winningHand}. Low: ${lo.map(name).join(' and ')} with ${pot.lowHand}`,
+      margin: null,
+      closeness: null,
+      tag: 'split',
+    };
+  }
+
   const handOf = (seat: number) => r.hands.find((x) => x.seat === seat)!;
   const winner = handOf(pot.winners[0]);
   const losers = pot.eligible.filter((s) => !pot.winners.includes(s)).map(handOf).sort((a, b) => b.hand.score - a.hand.score);

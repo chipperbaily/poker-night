@@ -428,8 +428,8 @@ input { font: inherit; }
 }
 
 /* ---------- street splash */
-.street-splash { position: absolute; left: 50%; top: 22%; transform: translate(-50%, -50%); z-index: 6; pointer-events: none; text-align: center; animation: splash 2.4s ease-out forwards; }
-.splash-head { font-size: 2.6em; font-weight: 900; font-style: italic; letter-spacing: 3px; color: #fff; text-shadow: 0 0 18px rgba(242, 193, 78, 0.9), 0 4px 0 #000; white-space: nowrap; }
+.street-splash { position: absolute; left: 50%; top: 28%; transform: translate(-50%, -50%); z-index: 6; pointer-events: none; text-align: center; animation: splash 2.4s ease-out forwards; }
+.splash-head { font-size: 2.1em; font-weight: 900; font-style: italic; letter-spacing: 3px; color: #fff; text-shadow: 0 0 18px rgba(242, 193, 78, 0.9), 0 4px 0 #000; white-space: nowrap; }
 .splash-sub { display: inline-block; margin-top: 4px; background: rgba(0, 0, 0, 0.65); padding: 3px 12px; border-radius: 12px; font-weight: 700; font-size: 0.95em; color: var(--gold); }
 @keyframes splash {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(2.2); letter-spacing: 20px; }
@@ -468,3 +468,14 @@ input { font: inherit; }
 .lingo-list dt { font-weight: 800; color: var(--gold); }
 .lingo-list dd { margin: 0; }
 @media (max-width: 600px) { .rank-row { grid-template-columns: 18px 1fr; } .rank-row > div:last-child { grid-column: 1 / -1; } }
+
+/* ---------- stud and draw */
+.card-private { box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4), inset 0 -5px 0 #8b1d2c; }
+.card-click { cursor: pointer; }
+.card-selected { transform: translateY(-14px); opacity: 0.55; box-shadow: 0 0 0 3px var(--red); }
+.no-board { color: rgba(255, 255, 255, 0.45); font-size: 0.85em; font-style: italic; }
+.draw-bar .draw-cards { display: flex; gap: 8px; justify-content: center; padding-top: 14px; }
+.draw-bar .draw-hint { text-align: center; color: var(--muted); font-size: 0.9em; }
+
+/* Games without a board: the middle of the table is free, so the splash goes there. */
+.street-splash.splash-center { top: 46%; }

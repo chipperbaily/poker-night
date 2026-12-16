@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { canStartHand, getVariant } from '../../engine';
 import { RulesDialog } from '../components/RulesDialog';
+import { DrawBar } from '../components/DrawBar';
 import { getPeekAlways, setPeekAlways } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
@@ -79,7 +80,10 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       <header className="topbar">
         <button className="btn btn-small" onClick={onExit}>☰ Menu</button>
         <div className="topbar-info">
-          {hand ? `Hand #${hand.number}` : 'New table'} · Blinds {money(session.game.config.smallBlind)}/{money(session.game.config.bigBlind)}
+          {hand ? `Hand #${hand.number}` : 'New table'} ·{' '}
+          {session.game.config.variantId === 'stud'
+            ? `Ante ${money(session.game.config.ante)} · Bring-in ${money(session.game.config.smallBlind)}`
+            : `Blinds ${money(session.game.config.smallBlind)}/${money(session.game.config.bigBlind)}`}
           {level && ` · Level ${level.level}`} · {session.settings.bettingId.replace('-', ' ')}{session.game.config.variantId !== 'holdem' && ` ${getVariant(session.game.config.variantId).name}`}
         </div>
         <div className="topbar-btns">
@@ -98,10 +102,18 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       <main className="game-main">
         <div className="table-area">
           <Table session={session} thinking={g.thinking} peekSeat={peekSeat} />
-          <HandInsight hole={me.holeCards} board={hand?.board ?? []} variantId={session.game.config.variantId} idle={insightIdle} />
+          <HandInsight
+            hole={me.holeCards}
+            board={hand?.board ?? []}
+            variantId={session.game.config.variantId}
+            idle={insightIdle}
+            drawPhase={session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
+          />
           <div className="controls">
             {session.status !== 'playing' ? (
               <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} />
+            ) : g.humanDrawTurn ? (
+              <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} />
             ) : humanTurn && legal ? (
               <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} />
             ) : hand?.phase === 'complete' && hand.result ? (
@@ -117,7 +129,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             ) : (
               <div className="waiting">
                 {g.thinking !== null
-                  ? `Waiting for ${session.game.seats[g.thinking].name}…`
+                  ? `Waiting for ${session.game.seats[g.thinking].name}${hand?.phase === 'draw' ? ' to draw' : ''}…`
                   : hand?.phase === 'street-end'
                     ? hand.street === 'river' || session.game.seats.filter((p) => p.status === 'active' || p.status === 'allin').length < 2
                       ? 'Betting is over…'

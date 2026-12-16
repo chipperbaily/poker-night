@@ -20,6 +20,10 @@ Other commands:
 | `npm run build` | Builds the finished site into `dist/` |
 | `npm run sim` | Bots play thousands of hands against each other and print win rates and styles (for tuning) |
 
+## Games
+
+Texas Hold'em, Short Deck (flush beats full house), Omaha, Omaha Hi-Lo (split high/low pots), Seven Card Stud and Five Card Draw. Pick one under **New custom game → Game**; each starts on its usual betting style. The **?** button explains the rules of each.
+
 ## Playing
 
 - **Quick game** deals you in at once: 5 medium bots, $1,000, $5/$10 No Limit.
@@ -41,7 +45,7 @@ src/
   engine/     Pure poker rules. No UI, no bots, no storage.
     cards.ts, rng.ts          deck, seeded shuffle (saves replay exactly)
     evaluator.ts, fastEval.ts hand ranking + plain-English comparisons
-    variants/                 Texas Hold'em defined as data; add Omaha etc. here
+    variants/                 each game as data: Hold'em, Short Deck, Omaha, Omaha Hi-Lo, Stud, Draw
     betting/structures.ts     No Limit / Pot Limit / Fixed Limit
     pots.ts                   main and side pots
     game.ts                   the hand state machine (blinds, turns, streets, showdown)
@@ -72,6 +76,6 @@ Rules of thumb that keep it untangled:
 ### Adding things later
 
 - **New bot type** (e.g. an LLM bot): implement `BotStrategy` in `src/bots/types.ts` and call `registerStrategy()`.
-- **New poker variant** (e.g. Omaha): add a `PokerVariant` in `src/engine/variants/` (hole cards, streets, how a hand is made) and register it.
+- **New poker variant:** add a `PokerVariant` in `src/engine/variants/` and register it. A variant says what is dealt (hole cards, board cards, Stud-style up/down cards per street, a draw round), how a hand is made (`bestHand`, optional `lowHand` for Hi-Lo, optional custom `deck`), and its forced bets (blinds or Stud's ante + bring-in). Then teach the bots its scoring and starting hands in `src/bots/games.ts`.
 - **New betting rules:** add a `BettingStructure` in `src/engine/betting/structures.ts`.
 - **Phone app:** `npm i @capacitor/core @capacitor/cli && npx cap init`, then `npm run build && npx cap add ios` / `android`. The build already uses relative paths for this.

@@ -15,6 +15,8 @@ export interface Seat {
   meta?: Record<string, unknown>;
   stack: number;
   holeCards: Card[];
+  /** Stud: which hole cards everyone can see (same order as holeCards). Missing = all face down. */
+  faceUp?: boolean[];
   status: PlayerStatus;
   /** Chips put in on the current street. */
   betThisStreet: number;
@@ -53,6 +55,8 @@ export interface LegalActions {
   canRaise: boolean;
   /** True when nobody has bet yet this street, so a raise is labelled "Bet". */
   isOpeningBet: boolean;
+  /** Stud: raising now "completes" the bring-in to a full bet. */
+  isCompletion?: boolean;
   minRaiseTo: number | null;
   maxRaiseTo: number | null;
   currentBet: number;
@@ -61,7 +65,9 @@ export interface LegalActions {
 
 export type GameEvent =
   | { kind: 'hand-start'; handNumber: number; dealerSeat: number }
-  | { kind: 'blind'; seat: number; blind: 'small' | 'big' | 'ante'; amount: number; allIn: boolean }
+  | { kind: 'blind'; seat: number; blind: 'small' | 'big' | 'ante' | 'bring-in'; amount: number; allIn: boolean }
+  | { kind: 'deal'; street: string; cards: { seat: number; up: Card[]; down: number }[] }
+  | { kind: 'draw'; seat: number; count: number }
   | { kind: 'action'; seat: number; street: string; action: ActionKind; amount: number; toTotal: number; allIn: boolean }
   | { kind: 'street'; street: string; newCards: Card[]; board: Card[] }
   | { kind: 'uncalled'; seat: number; amount: number }
@@ -74,6 +80,9 @@ export interface PotResult {
   winners: number[];
   /** Winning hand description, absent when won uncontested. */
   winningHand?: string;
+  /** Hi-Lo games: who won the low half (empty when no hand qualified for low). */
+  lowWinners?: number[];
+  lowHand?: string;
   /** Plain-English lines explaining how the winner(s) compared to the others. */
   explanation: string[];
 }
@@ -82,6 +91,16 @@ export interface ShowdownHand {
   seat: number;
   holeCards: Card[];
   hand: EvaluatedHand;
+  /** Hi-Lo games: the best qualifying low, if any. */
+  low?: LowHand | null;
+}
+
+/** An "eight or better" low hand. Lower `score` is better. */
+export interface LowHand {
+  score: number;
+  cards: Card[];
+  /** e.g. "8-6-4-2-A low" */
+  description: string;
 }
 
 export interface HandResult {
@@ -101,8 +120,19 @@ export interface HandState {
   bbSeat: number;
   streetIndex: number;
   street: string;
-  /** 'street-end': the betting round is over and the game waits for `advance()`. */
-  phase: 'betting' | 'street-end' | 'complete';
+  /**
+   * 'street-end': the betting round is over and the game waits for `advance()`.
+   * 'draw': draw games, players swap cards one at a time (see `applyDraw`).
+   */
+  phase: 'betting' | 'street-end' | 'draw' | 'complete';
+  /** Draw phase: whose turn it is to discard. */
+  drawToAct?: number | null;
+  /** Draw phase: seats still to draw, in order. */
+  drawQueue?: number[];
+  /** Draw games: discarded cards, reshuffled if the deck runs out. */
+  discards?: Card[];
+  /** Stud: the bring-in has been posted and nobody has completed yet. */
+  bringInPending?: boolean;
   board: Card[];
   deck: Card[];
   currentBet: number;

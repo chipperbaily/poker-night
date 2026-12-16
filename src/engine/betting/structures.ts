@@ -16,6 +16,8 @@ export interface RaiseContext {
   playerStack: number;
   /** Total in all pots including every bet on this street. */
   potTotal: number;
+  /** Fixed limit: street index where the big bet starts (default 2). */
+  bigBetFromStreet?: number;
 }
 
 export interface RaiseLimits {
@@ -60,14 +62,14 @@ export const potLimit: BettingStructure = {
   },
 };
 
-/** Fixed limit: small bet = BB on first two streets, big bet = 2xBB after. Cap of 4 bets per street. */
+/** Fixed limit: small bet = BB on the early streets, big bet = 2xBB after. Cap of 4 bets per street. */
 export const fixedLimit: BettingStructure = {
   id: 'fixed-limit',
   name: 'Fixed Limit',
   shortName: 'FL',
   raiseLimits(ctx) {
     if (ctx.raisesThisStreet >= 4) return { minTo: null, maxTo: null };
-    const size = ctx.streetIndex < 2 ? ctx.bigBlind : ctx.bigBlind * 2;
+    const size = ctx.streetIndex < (ctx.bigBetFromStreet ?? 2) ? ctx.bigBlind : ctx.bigBlind * 2;
     const to = ctx.currentBet + size;
     return clampToStack(ctx, to, to);
   },

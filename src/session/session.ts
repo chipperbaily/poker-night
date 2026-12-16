@@ -4,7 +4,7 @@
  * so a session can be saved and loaded as-is.
  */
 import {
-  advance, applyAction, Card, createGame, GameEvent, GameState, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
+  advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
 } from '../engine';
 import { emptyModel, observeHand, OpponentModel, PlayerStats } from '../bots';
 import { makeBot } from './roster';
@@ -71,7 +71,8 @@ export function createSession(settings: GameSettings, seed = randomSeed(), human
       bettingId: settings.bettingId,
       smallBlind: settings.smallBlind,
       bigBlind: settings.bigBlind,
-      ante: 0,
+      // Stud has no blinds: everyone antes about a tenth of a small bet instead.
+      ante: settings.variantId === 'stud' ? Math.max(1, Math.round(settings.bigBlind / 10)) : 0,
       startingStack: settings.startingStack,
     },
     players,
@@ -140,6 +141,14 @@ export function nextHand(prev: GameSession): GameSession {
 /** Apply an action for whoever is to act, then wrap up the hand if it ended. */
 export function act(prev: GameSession, seat: number, action: PlayerAction): GameSession {
   const game = applyAction(prev.game, seat, action);
+  let s: GameSession = { ...prev, game, updatedAt: Date.now() };
+  if (game.hand?.phase === 'complete') s = finishHand(s);
+  return s;
+}
+
+/** Five Card Draw: swap the cards at `discard` (indexes into the player's cards). */
+export function drawCards(prev: GameSession, seat: number, discard: number[]): GameSession {
+  const game = applyDraw(prev.game, seat, discard);
   let s: GameSession = { ...prev, game, updatedAt: Date.now() };
   if (game.hand?.phase === 'complete') s = finishHand(s);
   return s;

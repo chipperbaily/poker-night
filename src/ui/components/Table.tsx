@@ -35,6 +35,7 @@ export function Table({ session, thinking, peekSeat = null }: Props) {
   const result = hand?.phase === 'complete' ? hand.result : null;
   const shown = new Map(result?.hands.map((h) => [h.seat, h]) ?? []);
   const variant = getVariant(game.config.variantId);
+  const hasBoard = variant.streets.some((st) => st.boardCards > 0);
   const peek = result && peekSeat !== null && !shown.has(peekSeat) ? peekSeat : null;
   const peekLabel = peek !== null ? peekDescription(session, peek) : null;
   const winners = new Set(result?.pots.flatMap((p) => p.winners) ?? []);
@@ -62,7 +63,7 @@ export function Table({ session, thinking, peekSeat = null }: Props) {
       <div className="felt">
         <div className="table-center">
           <div className="street-label">{hand ? (hand.phase === 'complete' ? 'Hand over' : streetLabel(hand.street)) : 'Ready'}</div>
-          <div className="board">
+          {hasBoard && <div className="board">
             {Array.from({ length: 5 }, (_, i) =>
               hand?.board[i] ? (
                 <CardView key={i} card={hand.board[i]} size="lg" highlight={result?.reason === 'showdown' && isWinningCard(hand.board[i])} dim={!!result && result.reason === 'showdown' && !isWinningCard(hand.board[i])} />
@@ -70,7 +71,8 @@ export function Table({ session, thinking, peekSeat = null }: Props) {
                 <EmptyCardSlot key={i} size="lg" />
               ),
             )}
-          </div>
+          </div>}
+          {!hasBoard && hand && <div className="no-board">{variant.name}: no shared cards</div>}
         </div>
         {((hand && hand.phase !== 'complete') || fx.potShown > 0 || result) && (
           <div className="pot" style={{ left: `${POT_POS.left}%`, top: `${POT_POS.top}%` }}>
@@ -93,7 +95,7 @@ export function Table({ session, thinking, peekSeat = null }: Props) {
                 showCards={i === HUMAN_SEAT || shown.has(i) || i === peek}
                 winner={winners.has(i)}
                 handLabel={shown.get(i)?.hand.description ?? (i === peek ? peekLabel ?? undefined : undefined)}
-                manyCards={variant.holeCards > 2}
+                manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}
                 isWinningCard={result?.reason === 'showdown' ? isWinningCard : undefined}
               />
               <BetStack amount={(hand && hand.phase !== 'complete') ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
@@ -108,7 +110,7 @@ export function Table({ session, thinking, peekSeat = null }: Props) {
 
         <FlightLayer flights={fx.flights} onDone={fx.onFlightDone} />
 
-        {hand && !result && hand.streetIndex > 0 && <StreetSplash key={`${hand.number}-${hand.street}`} session={session} />}
+        {hand && !result && hand.streetIndex > 0 && <StreetSplash key={`${hand.number}-${hand.street}`} session={session} center={!hasBoard} />}
       </div>
       <ChatCorners session={session} posOf={posOf} />
     </div>
@@ -152,7 +154,14 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
       <div className={`seat-cards ${manyCards ? 'seat-cards-many' : ''}`}>
         {!out && !folded && seat.holeCards.length > 0
           ? seat.holeCards.map((c, j) => (
-              <CardView key={j} card={c} faceDown={!showCards} size={index === HUMAN_SEAT ? 'md' : 'sm'} highlight={isWinningCard?.(c)} />
+              <CardView
+                key={j}
+                card={c}
+                faceDown={!showCards && !seat.faceUp?.[j]}
+                size={index === HUMAN_SEAT ? 'md' : 'sm'}
+                highlight={isWinningCard?.(c)}
+                private={index === HUMAN_SEAT && seat.faceUp !== undefined && !seat.faceUp[j]}
+              />
             ))
           : null}
       </div>
@@ -185,12 +194,12 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
 }
 
 /** A splash when the flop, turn or river comes out. */
-function StreetSplash({ session }: { session: GameSession }) {
+function StreetSplash({ session, center }: { session: GameSession; center?: boolean }) {
   const h = session.game.hand!;
   const ev = [...h.events].reverse().find((e) => e.kind === 'street');
   const texture = ev && ev.kind === 'street' ? boardTexture(ev.board, ev.newCards) : null;
   return (
-    <div className="street-splash">
+    <div className={`street-splash ${center ? 'splash-center' : ''}`}>
       <div className="splash-head">{streetSplash(h.street, h.number)}</div>
       {texture && <div className="splash-sub">{texture}</div>}
     </div>
