@@ -67,6 +67,8 @@ export interface PlayerProfile {
   achievements: Record<string, number>;
   /** Your record against each of the regulars (by character id). */
   rivals: Record<string, RivalRecord>;
+  /** What you've seen behind each regular's tells: character id -> cue id -> times strong/weak at showdown. */
+  tellNotes: Record<string, Record<string, { strong: number; weak: number }>>;
 }
 
 export const START_RATING = 1000;
@@ -76,7 +78,7 @@ export function emptyProfile(): PlayerProfile {
   return {
     version: 1, rating: START_RATING, peakRating: START_RATING, handsPlayed: 0, handsWon: 0, showdowns: 0, showdownsWon: 0,
     netChips: 0, biggestPotWon: 0, busts: 0, tournamentsPlayed: 0, tournamentsWon: 0, sessionNets: {}, ratingHistory: [], style: null,
-    byGame: {}, winningHands: {}, coachGrades: { good: 0, ok: 0, mistake: 0 }, streak: 0, bestStreak: 0, achievements: {}, rivals: {},
+    byGame: {}, winningHands: {}, coachGrades: { good: 0, ok: 0, mistake: 0 }, streak: 0, bestStreak: 0, achievements: {}, rivals: {}, tellNotes: {},
   };
 }
 
@@ -169,6 +171,17 @@ export function recordHand(profile: PlayerProfile, s: GameSession): { profile: P
     if (net < 0 && theirs > 0) rec.net -= Math.min(-net, theirs);
     p.rivals[castId] = rec;
   });
+
+  // Tells you saw this hand, from players whose cards were then shown.
+  for (const t of s.tells ?? []) {
+    const castId = (s.game.seats[t.seat]?.meta as BotMeta | undefined)?.castId;
+    if (t.hand !== h.number || !castId || !r.hands.some((x) => x.seat === t.seat)) continue;
+    const forBot = { ...(p.tellNotes[castId] ?? {}) };
+    const n = { ...(forBot[t.cue] ?? { strong: 0, weak: 0 }) };
+    n[t.truth]++;
+    forBot[t.cue] = n;
+    p.tellNotes = { ...p.tellNotes, [castId]: forBot };
+  }
 
   const facts: HandFacts = {
     won,

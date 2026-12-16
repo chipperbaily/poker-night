@@ -77,3 +77,5 @@ export { getCoachAdvice, reviewDecision } from './coach';
 export type { CoachAdvice, CoachMove, DecisionReview, Verdict } from './coach';
 export { CAST, getCharacter } from './cast';
 export type { Character } from './cast';
+export { CUES, getCue, habitsOf, handStrength, pickTell } from './tells';
+export type { Cue, Strength } from './tells';

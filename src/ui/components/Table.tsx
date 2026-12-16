@@ -1,5 +1,5 @@
 import { Card, sameCard, Seat } from '../../engine';
-import { BotMeta, getCharacter, getPersonality } from '../../bots';
+import { BotMeta, getCharacter, getCue, getPersonality } from '../../bots';
 import { GameSession, HUMAN_SEAT, RivalRecord, rivalryLabel, visibleSeats } from '../../session';
 import { actionBadge, money, streetLabel, youify } from '../describe';
 import { CardView, EmptyCardSlot } from './CardView';
@@ -16,7 +16,11 @@ interface Props {
   rivals?: Record<string, RivalRecord>;
   /** Practice: show everyone's cards once you've answered. */
   revealAll?: boolean;
+  /** What you've learned about each regular's tells. */
+  tellNotes?: TellNotes;
 }
+
+type TellNotes = Record<string, Record<string, { strong: number; weak: number }>>;
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 /** Chat bubbles live in the empty corners around the oval, on the speaker's side, so they never cover cards. */
@@ -32,7 +36,7 @@ function seatPosition(index: number, count: number) {
   return { left: 50 + 45 * Math.cos(angle), top: 50 + 41 * Math.sin(angle) };
 }
 
-export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false }: Props) {
+export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false, tellNotes }: Props) {
   const { game } = session;
   const hand = game.hand;
   const seats = visibleSeats(session);
@@ -102,6 +106,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
                 manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}
                 isWinningCard={result?.reason === 'showdown' ? isWinningCard : undefined}
                 rivals={rivals}
+                tellNotes={tellNotes}
               />
               <BetStack amount={(hand && hand.phase !== 'complete') ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
               {hand && hand.dealerSeat === i && (
@@ -135,6 +140,7 @@ interface SeatProps {
   /** Omaha and other games with more than two hole cards: fan them out. */
   manyCards?: boolean;
   rivals?: Record<string, RivalRecord>;
+  tellNotes?: TellNotes;
 }
 
 /** A bot's face and description: the regular's own look, or its personality's for older saves. */
@@ -146,14 +152,21 @@ export function botLook(meta: BotMeta | undefined): { avatar: string; title: str
   return { avatar: c.avatar, title: `${c.name} "${c.nickname}" (${pers.name}: ${pers.style}). ${c.bio}` };
 }
 
-function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard, manyCards, rivals }: SeatProps) {
+function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard, manyCards, rivals, tellNotes }: SeatProps) {
   const hand = session.game.hand;
   const meta = seat.meta as BotMeta | undefined;
   const look = botLook(meta);
   const rivalry = meta?.castId ? rivalryLabel(rivals?.[meta.castId]) : null;
   const folded = seat.status === 'folded';
-  const out = seat.status === 'out';
   const badge = hand ? actionBadge(hand.events, index) : null;
+  // A tell shown with this seat's latest bet, plus what you've seen behind it before.
+  const tell = badge && hand ? session.tells?.find((t) => t.hand === hand.number && t.seat === index && t.eventIndex === badge.at) : undefined;
+  const cue = tell ? getCue(tell.cue) : undefined;
+  const seen = cue && meta?.castId ? tellNotes?.[meta.castId]?.[cue.id] : undefined;
+  const tellTitle = cue
+    ? `${seat.name} ${cue.text}.${seen ? ` Your notes: when they did this they were strong ${seen.strong} of ${seen.strong + seen.weak} times.` : ' You have no notes on this yet: see what they show down.'}`
+    : '';
+  const out = seat.status === 'out';
   const toAct = hand?.toAct === index;
   const net = hand?.phase === 'complete' ? hand.result?.netChange[index] ?? 0 : 0;
   const cls = [
@@ -201,6 +214,12 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
           // Keyed on the action, so every new action pops in as a speech bubble, then settles as a badge.
           <span key={`${hand?.number}-${badge.at}`} className={`badge action-pop badge-${badge.kind}`}>
             {badge.text}
+          </span>
+        )}
+        {cue && !handLabel && hand?.phase !== 'complete' && (
+          <span key={`tell-${hand?.number}-${tell!.eventIndex}`} className="tell-cue" title={tellTitle}>
+            {cue.icon} {cue.text}
+            {seen && <b> {seen.strong}/{seen.strong + seen.weak}💪</b>}
           </span>
         )}
         {handLabel && <span className={`badge ${winner ? 'badge-win' : 'badge-hand'}`}>{handLabel}</span>}

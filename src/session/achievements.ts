@@ -57,6 +57,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'all-games', icon: '🎲', name: 'Card Shark', description: 'Win a hand in every game: Hold\'em, Short Deck, Omaha, Hi-Lo, Stud and Draw.', check: (p) => VARIANTS.every((v) => (p.byGame[v]?.won ?? 0) > 0) },
   { id: 'regulars', icon: '👋', name: 'Know the Room', description: 'Play with 12 different regulars.', check: (p) => Object.keys(p.rivals).length >= 12 },
   { id: 'nemesis', icon: '😈', name: 'Arch-Nemesis', description: 'Have a regular win most of your showdowns against them.', check: (p) => Object.values(p.rivals).some((r) => rivalryLabel(r)?.label === 'Nemesis') },
+  { id: 'tells', icon: '🕵️', name: 'Tell Reader', description: 'See 10 tells and the cards behind them.', check: (p) => Object.values(p.tellNotes).flatMap((m) => Object.values(m)).reduce((a, n) => a + n.strong + n.weak, 0) >= 10 },
   { id: 'student', icon: '🎓', name: 'Good Student', description: 'Make 50 decisions the coach rates as good.', check: (p) => p.coachGrades.good >= 50 },
   { id: 'shark-title', icon: '⭐', name: 'Shark', description: 'Reach a rating of 1,250.', check: (p) => p.peakRating >= 1250 },
   { id: 'legend-title', icon: '🌟', name: 'Legend', description: 'Reach a rating of 1,600.', check: (p) => p.peakRating >= 1600 },

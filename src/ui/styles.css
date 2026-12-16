@@ -590,3 +590,8 @@ input { font: inherit; }
 .spot-mark { font-size: 1.3em; width: 1.2em; text-align: center; }
 .practice-main { grid-template-columns: 1fr; }
 .practice-title { text-transform: none; }
+
+/* ---------- tells */
+.tell-cue { font-size: 0.72em; padding: 2px 7px; border-radius: 8px; background: rgba(201, 182, 255, 0.18); border: 1px dashed #c9b6ff; color: #e6dcff; white-space: nowrap; cursor: help; animation: bigpop 0.5s ease-out; }
+.tell-cue b { color: #ffd479; }
+.tell-note { color: #c9b6ff; }

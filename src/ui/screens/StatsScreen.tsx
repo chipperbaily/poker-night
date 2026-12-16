@@ -1,6 +1,6 @@
 import { CATEGORY_NAMES, HandCategory, listVariants } from '../../engine';
 import { ACHIEVEMENTS, bestSession, PlayerProfile, ratingTitle, rivalryLabel } from '../../session';
-import { CAST, getPersonality } from '../../bots';
+import { CAST, getCue, getPersonality } from '../../bots';
 import { money } from '../describe';
 
 const TITLE_STEPS = [900, 1000, 1100, 1250, 1400, 1600];
@@ -137,6 +137,14 @@ export function StatsScreen({ profile: p, onBack }: { profile: PlayerProfile; on
                     <span className="ach-icon">{c.avatar}</span>
                     <div className="rival-who">
                       <strong>{c.name}</strong> <span className="muted">"{c.nickname}" · {getPersonality(c.personalityId).name}</span>
+                      {Object.entries(p.tellNotes[c.id] ?? {}).map(([cueId, n]) => {
+                        const cue = getCue(cueId);
+                        return cue ? (
+                          <div key={cueId} className="small tell-note">
+                            {cue.icon} When {c.name} {cue.text}: strong {n.strong}, weak {n.weak}
+                          </div>
+                        ) : null;
+                      })}
                       <div className="small muted">
                         {r.hands} hands · showdowns {r.beatThem}-{r.showdowns - r.beatThem} ·{' '}
                         <span className={r.net > 0 ? 'pos' : r.net < 0 ? 'neg' : ''}>{r.net >= 0 ? '+' : '−'}{money(Math.abs(Math.round(r.net)))}</span>

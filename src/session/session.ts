@@ -6,7 +6,7 @@
 import {
   advance, applyAction, applyDraw, Card, createGame, GameEvent, GameState, getLegalActions, getPlayerView, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
 } from '../engine';
-import { CoachMove, DecisionReview, emptyModel, getCoachAdvice, observeHand, OpponentModel, PlayerStats, reviewDecision } from '../bots';
+import { BotMeta, CoachMove, DecisionReview, emptyModel, handStrength, pickTell, Strength, getCoachAdvice, observeHand, OpponentModel, PlayerStats, reviewDecision } from '../bots';
 import { makeBot } from './roster';
 import { blindLevelFor } from './tournament';
 import { GameSettings } from './settings';
@@ -24,6 +24,15 @@ export interface HandRecord {
   blinds: string;
   /** The coach's look at each of your decisions (hands played since reviews were added). */
   decisions?: DecisionReview[];
+}
+
+/** A tell a bot showed while betting. `truth` stays hidden from the UI until cards are shown. */
+export interface TellEvent {
+  hand: number;
+  eventIndex: number;
+  seat: number;
+  cue: string;
+  truth: Strength;
 }
 
 export interface ChatLine {
@@ -46,6 +55,8 @@ export interface GameSession {
   history: HandRecord[];
   /** Reviews of your decisions in the hand being played; moved into its HandRecord at the end. */
   pendingDecisions?: DecisionReview[];
+  /** Tells shown in the current hand. */
+  tells?: TellEvent[];
   chat: ChatLine[];
   status: SessionStatus;
   rebuys: number;
@@ -139,6 +150,7 @@ export function nextHand(prev: GameSession): GameSession {
   s.tableRngState = rng.state;
   s.game = startHand(game);
   s.pendingDecisions = [];
+  s.tells = [];
   s.updatedAt = Date.now();
   return s;
 }
@@ -148,6 +160,10 @@ export function act(prev: GameSession, seat: number, action: PlayerAction): Game
   const game = applyAction(prev.game, seat, action);
   let s: GameSession = { ...prev, game, updatedAt: Date.now() };
   if (seat === HUMAN_SEAT) s.pendingDecisions = [...(prev.pendingDecisions ?? []), ...reviewHumanAction(prev, action)];
+  else if (action.type === 'raise') {
+    const t = tellFor(prev, seat);
+    if (t) s.tells = [...(prev.tells ?? []), t];
+  }
   if (game.hand?.phase === 'complete') s = finishHand(s);
   return s;
 }
@@ -185,6 +201,23 @@ function reviewHumanAction(prev: GameSession, action: PlayerAction): DecisionRev
   } catch {
     return [];
   }
+}
+
+/** Maybe a tell from the bot betting now (see bots/tells.ts). */
+function tellFor(prev: GameSession, seat: number): TellEvent | null {
+  const h = prev.game.hand;
+  const p = prev.game.seats[seat];
+  const meta = p?.meta as BotMeta | undefined;
+  if (!h || !meta) return null;
+  const strength = handStrength(prev.game.config.variantId, p.holeCards, h.board, h.streetIndex);
+  // A small deterministic roll, so replays of a saved game show the same tells.
+  let x = (h.number * 7919 + h.events.length * 104729 + seat * 31) >>> 0;
+  const roll = () => {
+    x = (Math.imul(x ^ (x >>> 15), 2246822519) + 0x9e3779b9) >>> 0;
+    return x / 4294967296;
+  };
+  const cue = pickTell(meta.castId, meta.difficulty, strength, roll);
+  return cue && strength ? { hand: h.number, eventIndex: h.events.length, seat, cue: cue.id, truth: strength } : null;
 }
 
 function finishHand(prev: GameSession): GameSession {

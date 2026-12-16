@@ -138,7 +138,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
 
       <main className="game-main">
         <div className="table-area">
-          <Table session={session} thinking={g.thinking} peekSeat={peekSeat} rivals={profile.rivals} />
+          <Table session={session} thinking={g.thinking} peekSeat={peekSeat} rivals={profile.rivals} tellNotes={profile.tellNotes} />
           <HandInsight
             hole={me.holeCards}
             board={hand?.board ?? []}
