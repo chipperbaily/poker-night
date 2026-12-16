@@ -8,8 +8,10 @@ import { NewGameScreen } from './screens/NewGameScreen';
 import { GameScreen } from './screens/GameScreen';
 import { StatsScreen } from './screens/StatsScreen';
 import { PracticeScreen } from './screens/PracticeScreen';
+import { OnlineScreen } from './online/OnlineScreen';
+import { roomFromUrl } from './online/connection';
 
-type Screen = { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'game'; session: GameSession; key: number };
+type Screen = { name: 'online'; code: string | null } | { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'game'; session: GameSession; key: number };
 
 const LAST_SETTINGS = 'holdem.lastSettings';
 
@@ -29,7 +31,8 @@ export function App() {
     saveChatConfig(c);
     setChatConfig(c);
   };
-  const [screen, setScreen] = useState<Screen>({ name: 'home' });
+  // A shared room link (?room=12345) opens straight into that room.
+  const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online', code: roomFromUrl() } : { name: 'home' }));
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const updateProfile = (p: PlayerProfile) => {
     saveProfile(p);
@@ -51,6 +54,21 @@ export function App() {
     if (session) setScreen({ name: 'game', session, key: Date.now() });
   };
 
+  if (screen.name === 'online') {
+    return (
+      <OnlineScreen
+        code={screen.code}
+        initialSettings={lastSettings()}
+        onExit={() => setScreen({ name: 'home' })}
+        store={store}
+        chat={chat}
+        chatConfig={chatConfig}
+        onChatChange={changeChat}
+        profile={profile}
+        onProfile={updateProfile}
+      />
+    );
+  }
   if (screen.name === 'practice') return <PracticeScreen onBack={() => setScreen({ name: 'home' })} />;
   if (screen.name === 'stats')
     return (
@@ -93,6 +111,7 @@ export function App() {
       onNewGame={() => setScreen({ name: 'setup' })}
       onStats={() => setScreen({ name: 'stats' })}
       onPractice={() => setScreen({ name: 'practice' })}
+      onOnline={() => setScreen({ name: 'online', code: null })}
       onTable={(t: TablePreset) => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']), ...t.settings })}
       onLoad={load}
       onDelete={(slot) => {

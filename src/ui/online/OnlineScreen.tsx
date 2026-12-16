@@ -1,0 +1,401 @@
+/**
+ * Play with friends: create a room or join one with its five-digit code
+ * (or straight from a shared link / QR code), wait in the lobby, then play
+ * on the normal game screen with the room server running the table.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getDrawTurn, getLegalActions, PlayerAction } from '../../engine';
+import { GameSession, GameSettings, PlayerProfile } from '../../session';
+import { describeSettings } from '../../online/room';
+import { CODE_RE, MAX_SEATS, RoomInfo, ServerMsg, TURN_CHOICES } from '../../online/protocol';
+import { ChatConfig, ChatService } from '../../chat/chat';
+import { SaveStore } from '../../storage/saves';
+import { QrCode } from '../components/ShareDialog';
+import { NewGameScreen } from '../screens/NewGameScreen';
+import { GameScreen, GameController, OnlineProps } from '../screens/GameScreen';
+import { ConnStatus, createRoom, findRoom, forgetRoom, getOnlineName, roomLink, roomServer, RoomConnection, setOnlineName, setUrlRoom } from './connection';
+
+interface Props {
+  /** A room code from a shared link. */
+  code: string | null;
+  initialSettings: Partial<GameSettings>;
+  onExit: () => void;
+  store: SaveStore;
+  chat: ChatService;
+  chatConfig: ChatConfig;
+  onChatChange: (c: ChatConfig) => void;
+  profile: PlayerProfile;
+  onProfile: (p: PlayerProfile) => void;
+}
+
+export function OnlineScreen(props: Props) {
+  const [name, setName] = useState(getOnlineName);
+  const [step, setStep] = useState<'menu' | 'setup' | 'room'>(props.code && getOnlineName() ? 'room' : 'menu');
+  const [code, setCode] = useState(props.code ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const server = roomServer();
+
+  const exit = () => {
+    setUrlRoom(null);
+    props.onExit();
+  };
+
+  if (step === 'setup') {
+    return (
+      <NewGameScreen
+        online
+        busy={busy}
+        initial={{ ...props.initialSettings, playerName: name, autoDeal: true }}
+        onBack={() => setStep('menu')}
+        onStart={async (settings, turnSeconds) => {
+          const n = settings.playerName.trim() || name;
+          setOnlineName(n);
+          setName(n);
+          setBusy(true);
+          setError(null);
+          try {
+            const c = await createRoom({ ...settings, playerName: n }, turnSeconds);
+            setCode(c);
+            setUrlRoom(c);
+            setStep('room');
+          } catch (e) {
+            setError(e instanceof Error ? e.message : 'Could not create a room.');
+            setStep('menu');
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+    );
+  }
+  if (step === 'room') {
+    return (
+      <OnlineRoom
+        key={code}
+        {...props}
+        code={code}
+        name={name}
+        onLeave={(msg) => {
+          forgetRoom(code);
+          setUrlRoom(null);
+          if (msg) {
+            setError(msg);
+            setStep('menu');
+          } else props.onExit();
+        }}
+      />
+    );
+  }
+
+  const join = async () => {
+    const c = code.replace(/\D/g, '');
+    if (!CODE_RE.test(c)) return setError('Room codes are 5 digits.');
+    if (!name.trim()) return setError('Type your name first.');
+    setOnlineName(name);
+    setBusy(true);
+    setError(null);
+    try {
+      const room = await findRoom(c);
+      if (!room) return setError(`There's no room ${c}. Check the code with whoever made it.`);
+      setCode(c);
+      setUrlRoom(c);
+      setStep('room');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not reach the room server.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="setup online-menu">
+      <h2>{props.code ? `👥 Join room ${props.code}` : '👥 Play with friends'}</h2>
+      {!server ? (
+        <p className="muted">Online play isn't switched on in this copy of the game yet. (The room server still needs to be deployed.)</p>
+      ) : (
+        <>
+          <label className="field">
+            <span>Your name</span>
+            <input value={name} maxLength={16} placeholder="So friends know it's you" onChange={(e) => setName(e.target.value)} autoComplete="nickname" autoFocus={!!props.code} onKeyDown={(e) => e.key === 'Enter' && props.code && join()} />
+          </label>
+          <div className="field">
+            <span>Join a room</span>
+            <div className="join-row">
+              <input
+                className="code-input"
+                value={code}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={5}
+                placeholder="12345"
+                aria-label="Room code"
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                onKeyDown={(e) => e.key === 'Enter' && join()}
+              />
+              <button className="btn btn-raise" disabled={busy || code.length !== 5} onClick={join}>
+                {busy ? '…' : 'Join'}
+              </button>
+            </div>
+            <small className="muted">Got a link or QR code from a friend? Just open it: it brings you straight here.</small>
+          </div>
+          <div className="field">
+            <span>Or start one</span>
+            <button
+              className="btn btn-call btn-big"
+              onClick={() => {
+                if (!name.trim()) return setError('Type your name first.');
+                setOnlineName(name);
+                setError(null);
+                setStep('setup');
+              }}
+            >
+              Create a room
+              <span className="btn-sub">You pick the game; friends join with a 5-digit code; bots fill empty seats</span>
+            </button>
+          </div>
+        </>
+      )}
+      {error && <div className="online-error">{error}</div>}
+      <div className="setup-btns">
+        <button className="btn btn-fold" onClick={exit}>Back</button>
+      </div>
+    </div>
+  );
+}
+
+/** Connected to one room: the lobby until the game starts, then the table. */
+function OnlineRoom({ code, name, onLeave, ...props }: Props & { code: string; name: string; onLeave: (msg?: string) => void }) {
+  const [room, setRoom] = useState<RoomInfo | null>(null);
+  const [view, setView] = useState<GameSession | null>(null);
+  const [status, setStatus] = useState<ConnStatus>('connecting');
+  const [notice, setNotice] = useState<string | null>(null);
+  const conn = useRef<RoomConnection | null>(null);
+  /** When the server's countdowns were received, to count down locally. */
+  const [receivedAt, setReceivedAt] = useState(Date.now());
+
+  useEffect(() => {
+    const c = new RoomConnection(code, name, {
+      message: (m: ServerMsg) => {
+        if (m.t === 'state') {
+          setRoom(m.room);
+          setView(m.view);
+          setReceivedAt(Date.now());
+        } else if (m.t === 'error') {
+          if (m.fatal) onLeave(m.message);
+          else setNotice(m.message);
+        }
+      },
+      status: setStatus,
+    });
+    conn.current = c;
+    return () => c.stop();
+  }, [code, name]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3500);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  const send = useCallback((m: Parameters<RoomConnection['send']>[0]) => {
+    if (!conn.current?.send(m)) setNotice('Not connected right now. Reconnecting…');
+  }, []);
+  const leave = useCallback(() => {
+    conn.current?.send({ t: 'leave' });
+    conn.current?.stop();
+    onLeave();
+  }, [onLeave]);
+
+  if (!room) {
+    return (
+      <div className="setup online-menu">
+        <h2>Room {code}</h2>
+        <p className="muted">{status === 'reconnecting' ? 'Trying to reach the room server…' : 'Connecting…'}</p>
+        <div className="setup-btns">
+          <button className="btn btn-fold" onClick={() => { conn.current?.stop(); onLeave(); }}>Back</button>
+        </div>
+      </div>
+    );
+  }
+  if (!room.started || !view) return <Lobby room={room} status={status} send={send} onLeave={leave} notice={notice} />;
+  return (
+    <OnlineTable
+      {...props}
+      room={room}
+      view={view}
+      status={status}
+      receivedAt={receivedAt}
+      send={send}
+      onLeave={leave}
+      notice={notice}
+    />
+  );
+}
+
+function OnlineTable({
+  room, view, status, receivedAt, send, onLeave, notice, ...props
+}: Omit<Props, 'code' | 'initialSettings' | 'onExit'> & { room: RoomInfo; view: GameSession; status: ConnStatus; receivedAt: number; send: (m: Parameters<RoomConnection['send']>[0]) => void; onLeave: () => void; notice: string | null }) {
+  const controller = useOnlineController(room, view, send);
+  const online: OnlineProps = { controller, room, status, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} /> };
+  return (
+    <GameScreen
+      initial={view}
+      store={props.store}
+      chat={props.chat}
+      onExit={onLeave}
+      onNewGame={onLeave}
+      chatConfig={props.chatConfig}
+      onChatChange={props.onChatChange}
+      profile={props.profile}
+      onProfile={props.onProfile}
+      online={online}
+    />
+  );
+}
+
+/** The same controls the game screen uses against bots, sent to the room server instead. */
+function useOnlineController(room: RoomInfo, session: GameSession, send: (m: Parameters<RoomConnection['send']>[0]) => void): GameController {
+  const legal = getLegalActions(session.game);
+  const drawTurn = getDrawTurn(session.game);
+  const isHost = room.you === room.hostId;
+  const humanAct = useCallback((action: PlayerAction) => send({ t: 'act', action }), [send]);
+  const humanDraw = useCallback((discard: number[]) => send({ t: 'draw', discard }), [send]);
+  const deal = useCallback(() => send({ t: 'deal' }), [send]);
+  const rebuy = useCallback(() => send({ t: 'rebuy' }), [send]);
+  const pickNextGame = useCallback((variantId: string | null) => isHost && send({ t: 'pick-game', variantId }), [send, isHost]);
+  const sendChat = useCallback(async (text: string) => send({ t: 'chat', text }), [send]);
+  const updateSettings = useCallback((patch: Partial<GameSettings>) => isHost && send({ t: 'settings', patch }), [send, isHost]);
+  return useMemo(
+    () => ({
+      session,
+      legal,
+      humanTurn: legal?.seat === 0,
+      humanDrawTurn: drawTurn?.seat === 0 ? drawTurn : null,
+      humanDraw,
+      thinking: room.turn && room.turn.seat !== 0 ? room.turn.seat : null,
+      humanAct,
+      deal,
+      rebuy,
+      pickNextGame,
+      saveTo: () => {},
+      sendChat,
+      updateSettings,
+      ratingDelta: null,
+      newAchievements: [],
+      clearAchievements: () => {},
+    }),
+    [session, room], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+}
+
+/** The room code, a QR code and the link, for bringing friends in. */
+export function InviteBox({ code }: { code: string }) {
+  const link = roomLink(code);
+  const [copied, setCopied] = useState(false);
+  const canShare = typeof navigator.share === 'function';
+  return (
+    <div className="invite">
+      <div className="room-code" aria-label={`Room code ${code}`}>
+        {code.split('').map((d, i) => (
+          <span key={i}>{d}</span>
+        ))}
+      </div>
+      <QrCode text={link} size={170} />
+      <div className="invite-btns">
+        {canShare && (
+          <button className="btn btn-raise" onClick={() => navigator.share({ title: "Chipper's Poker Night", text: `Join my poker room: ${code}`, url: link }).catch(() => {})}>
+            📤 Send invite
+          </button>
+        )}
+        <button
+          className="btn btn-call"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(link);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            } catch {
+              /* no clipboard */
+            }
+          }}
+        >
+          {copied ? '✓ Copied' : '🔗 Copy link'}
+        </button>
+      </div>
+      <small className="muted">Friends scan the code or open the link, or tap 👥 Play with friends and type {code}.</small>
+    </div>
+  );
+}
+
+function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status: ConnStatus; send: (m: Parameters<RoomConnection['send']>[0]) => void; onLeave: () => void; notice: string | null }) {
+  const isHost = room.you === room.hostId;
+  const host = room.players.find((p) => p.isHost);
+  const s = room.settings;
+  const seats = Math.min(MAX_SEATS, Math.max(1 + s.opponents, room.players.length));
+  const bots = Math.max(0, seats - room.players.length);
+  return (
+    <div className="setup lobby">
+      <h2>Room {room.code}</h2>
+      {status !== 'open' && <div className="online-error">Connection lost. Reconnecting…</div>}
+      {room.started ? (
+        <p>The game is on. You'll be dealt in at the start of the next hand.</p>
+      ) : (
+        <InviteBox code={room.code} />
+      )}
+      <div className="field">
+        <span>At the table ({room.players.length})</span>
+        <ul className="lobby-players">
+          {room.players.map((p) => (
+            <li key={p.id}>
+              <span className={`dot ${p.connected ? 'dot-on' : ''}`} title={p.connected ? 'Connected' : 'Not connected'} />
+              {p.name}
+              {p.isHost && ' 👑'}
+              {p.id === room.you && <span className="muted"> (you)</span>}
+              {isHost && p.id !== room.you && (
+                <button className="btn btn-small" title={`Remove ${p.name}`} onClick={() => send({ t: 'kick', playerId: p.id })}>✕</button>
+              )}
+            </li>
+          ))}
+          {!room.started && bots > 0 && <li className="muted">+ {bots} bot{bots > 1 ? 's' : ''} (a friend who joins takes a bot's seat)</li>}
+        </ul>
+      </div>
+      <div className="field">
+        <span>Game</span>
+        <div>{describeSettings(s)}</div>
+        <small className="muted">Time to act: {room.turnSeconds ? `${room.turnSeconds} seconds` : 'no limit'}{s.wild && s.wild !== 'none' ? ' · wild cards on' : ''}</small>
+      </div>
+      {isHost && !room.started && (
+        <div className="field">
+          <span>Seats</span>
+          <div className="choice">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <button key={n} className={s.opponents === n ? 'on' : ''} onClick={() => send({ t: 'settings', patch: { opponents: n } })}>
+                {n + 1}
+              </button>
+            ))}
+          </div>
+          <span>Time to act</span>
+          <div className="choice">
+            {TURN_CHOICES.map((t) => (
+              <button key={t} className={room.turnSeconds === t ? 'on' : ''} onClick={() => send({ t: 'settings', patch: {}, turnSeconds: t })}>
+                {t ? `${t}s` : 'No limit'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {notice && <div className="online-error">{notice}</div>}
+      <div className="setup-btns">
+        <button className="btn btn-fold" onClick={onLeave}>Leave</button>
+        {isHost && !room.started ? (
+          <button className="btn btn-raise btn-big" onClick={() => send({ t: 'start' })}>
+            Start game
+          </button>
+        ) : !room.started ? (
+          <span className="muted">Waiting for {host?.name ?? 'the host'} to start…</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}

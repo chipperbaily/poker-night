@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc",
-    "sim": "tsx scripts/sim.ts"
+    "sim": "tsx scripts/sim.ts",
+    "rooms": "npm --prefix worker run dev --",
+    "typecheck:rooms": "npm --prefix worker run typecheck"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",

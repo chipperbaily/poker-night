@@ -3,11 +3,15 @@ import { useState } from 'react';
 import { getVariant, listBettingStructures, listVariants } from '../../engine';
 
 import { BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings, USUAL_BETTING } from '../../session';
+import { DEFAULT_TURN_SECONDS, TURN_CHOICES } from '../../online/protocol';
 
 interface Props {
   initial?: Partial<GameSettings>;
-  onStart: (s: GameSettings) => void;
+  onStart: (s: GameSettings, turnSeconds: number) => void;
   onBack: () => void;
+  /** Setting up an online room instead of a game against bots. */
+  online?: boolean;
+  busy?: boolean;
 }
 
 const STAKES = [
@@ -30,8 +34,9 @@ function Choice<T extends string | number>({ value, options, onChange }: { value
   );
 }
 
-export function NewGameScreen({ initial, onStart, onBack }: Props) {
+export function NewGameScreen({ initial, onStart, onBack, online, busy }: Props) {
   const [s, setS] = useState<GameSettings>({ ...DEFAULT_SETTINGS, ...initial });
+  const [turnSeconds, setTurnSeconds] = useState<number>(DEFAULT_TURN_SECONDS);
   const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => setS((cur) => ({ ...cur, [k]: v }));
 
   return (
@@ -39,18 +44,26 @@ export function NewGameScreen({ initial, onStart, onBack }: Props) {
       className="setup"
       onSubmit={(e) => {
         e.preventDefault();
-        onStart(s);
+        onStart(s, turnSeconds);
       }}
     >
-      <h2>New game</h2>
+      <h2>{online ? 'New room' : 'New game'}</h2>
       <label className="field">
         <span>Your name</span>
         <input value={s.playerName} maxLength={16} onChange={(e) => set('playerName', e.target.value)} />
       </label>
       <div className="field">
-        <span>Opponents</span>
+        <span>{online ? 'Other seats' : 'Opponents'}</span>
         <Choice value={s.opponents} options={[1, 2, 3, 4, 5, 6].map((n) => ({ v: n, label: String(n) }))} onChange={(v) => set('opponents', v)} />
+        {online && <small className="muted">Friends who join take these seats first; bots fill the rest. More friends than seats? The table grows (up to 7).</small>}
       </div>
+      {online && (
+        <div className="field">
+          <span>Time to act</span>
+          <Choice value={turnSeconds} options={TURN_CHOICES.map((t) => ({ v: t, label: t ? `${t}s` : 'No limit' }))} onChange={setTurnSeconds} />
+          <small className="muted">When time runs out the game checks or folds for that player. Anyone who loses their connection gets a few seconds.</small>
+        </div>
+      )}
       <div className="field">
         <span>Bot difficulty</span>
         <Choice
@@ -151,13 +164,15 @@ export function NewGameScreen({ initial, onStart, onBack }: Props) {
         <span>Bot speed</span>
         <Choice value={s.botDelayMs} options={BOT_SPEEDS.map((b) => ({ v: b.ms, label: b.label }))} onChange={(v) => set('botDelayMs', v)} />
       </div>
-      <label className="field field-check">
-        <input type="checkbox" checked={s.autoDeal} onChange={(e) => set('autoDeal', e.target.checked)} />
-        <span>Deal the next hand automatically</span>
-      </label>
+      {!online && (
+        <label className="field field-check">
+          <input type="checkbox" checked={s.autoDeal} onChange={(e) => set('autoDeal', e.target.checked)} />
+          <span>Deal the next hand automatically</span>
+        </label>
+      )}
       <div className="setup-btns">
         <button type="button" className="btn btn-fold" onClick={onBack}>Back</button>
-        <button type="submit" className="btn btn-raise btn-big">Deal me in</button>
+        <button type="submit" className="btn btn-raise btn-big" disabled={busy}>{online ? (busy ? 'Creating…' : 'Create room') : 'Deal me in'}</button>
       </div>
     </form>
   );

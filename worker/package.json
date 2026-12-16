@@ -1,0 +1,16 @@
+{
+  "name": "poker-night-rooms",
+  "private": true,
+  "description": "Room server for online games of Chipper's Poker Night (Cloudflare Worker + Durable Objects).",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261214.1",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.174.0"
+  }
+}

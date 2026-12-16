@@ -1,0 +1,14 @@
+{
+  // Room server for online games. Deploy: see README.md in this folder.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "poker-night-rooms",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "PokerRoom" }]
+  },
+  // The free plan needs SQLite-backed Durable Objects.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PokerRoom"] }]
+}
