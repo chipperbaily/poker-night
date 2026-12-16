@@ -167,7 +167,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           <button className={`btn btn-small ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
             🎓{coachOn && <span className="hide-phone"> Coach on</span>}
           </button>
-          <button className="btn btn-small" onClick={() => setDialog('games')} title="Switch games">🔀</button>
+          <button className="btn btn-small hide-narrow" onClick={() => setDialog('games')} title="Switch games">🔀</button>
           <button className="btn btn-small" onClick={() => setDialog('rules')} title="How to play this game, hand rankings and rules">?</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
         </div>

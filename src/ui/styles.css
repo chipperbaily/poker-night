@@ -673,3 +673,4 @@ html.back-royal .card-back { background: repeating-linear-gradient(45deg, #6b4f1
 .setup-list div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .setup-list dt { font-weight: 800; }
 .setup-list dd { margin: 0; }
+@media (max-width: 520px) { .hide-narrow { display: none; } }
