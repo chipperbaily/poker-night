@@ -5,6 +5,7 @@ import { PokerVariant } from './types';
 /** Big O: five-card Omaha Hi-Lo. */
 export const bigO: PokerVariant = {
   id: 'big-o',
+  fun: true,
   name: 'Big O',
   summary: 'Omaha Hi-Lo with FIVE hole cards: still use exactly two of them, and the pot splits high and low.',
   blurb: '5 cards each: use exactly 2, plus 3 from the board. Split high/low.',

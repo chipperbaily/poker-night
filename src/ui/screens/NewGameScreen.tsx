@@ -1,7 +1,8 @@
 import { useEscape } from '../components/useEscape';
 import { WildPicker } from '../components/WildPicker';
 import { useState } from 'react';
-import { getVariant, listBettingStructures, listVariants } from '../../engine';
+import { getVariant, groupVariants, listBettingStructures } from '../../engine';
+import { FunFold } from '../components/FunFold';
 
 import { BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings, USUAL_BETTING } from '../../session';
 import { DEFAULT_TURN_SECONDS, TURN_CHOICES } from '../../online/protocol';
@@ -23,11 +24,11 @@ const STAKES = [
   [50, 100],
 ];
 
-function Choice<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
+function Choice<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string; cls?: string }[]; onChange: (v: T) => void }) {
   return (
     <div className="choice">
       {options.map((o) => (
-        <button key={String(o.v)} type="button" className={o.v === value ? 'on' : ''} onClick={() => onChange(o.v)}>
+        <button key={String(o.v)} type="button" className={`${o.cls ?? ''} ${o.v === value ? 'on' : ''}`} onClick={() => onChange(o.v)}>
           {o.label}
         </button>
       ))}
@@ -39,6 +40,8 @@ export function NewGameScreen({ initial, onStart, onBack, online, busy }: Props)
   const [s, setS] = useState<GameSettings>({ ...DEFAULT_SETTINGS, ...initial });
   const [turnSeconds, setTurnSeconds] = useState<number>(DEFAULT_TURN_SECONDS);
   useEscape(onBack);
+  // Each game starts on the betting style it is usually played with.
+  const pickGame = (v: string) => setS({ ...s, variantId: v, bettingId: USUAL_BETTING[v] ?? 'no-limit' });
   const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => setS((cur) => ({ ...cur, [k]: v }));
 
   return (
@@ -99,10 +102,12 @@ export function NewGameScreen({ initial, onStart, onBack, online, busy }: Props)
         <span>Game</span>
         <Choice
           value={s.variantId}
-          options={listVariants().map((v) => ({ v: v.id, label: v.name }))}
-          // Each game starts on the betting style it is usually played with.
-          onChange={(v) => setS({ ...s, variantId: v, bettingId: USUAL_BETTING[v] ?? 'no-limit' })}
+          options={groupVariants().classic.map((v) => ({ v: v.id, label: v.name }))}
+          onChange={pickGame}
         />
+        <FunFold count={groupVariants().fun.length} startOpen={getVariant(s.variantId).fun}>
+          <Choice value={s.variantId} options={groupVariants().fun.map((v) => ({ v: v.id, label: v.name, cls: 'fun' }))} onChange={pickGame} />
+        </FunFold>
         <small className="muted">{getVariant(s.variantId).summary}</small>
       </div>
       <div className="field">
