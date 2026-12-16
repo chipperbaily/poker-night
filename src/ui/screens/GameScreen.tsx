@@ -104,6 +104,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const canDeal = handOver && session.status === 'playing' && canStartHand(session.game);
 
   // Coach mode: work out advice from the player's own view once it's their turn.
+  const [menuOpen, setMenuOpen] = useState(false);
   const [realTable, setRealTableState] = useState(getRealTable);
   const toggleReal = (on: boolean) => {
     setRealTable(on);
@@ -179,7 +180,18 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     <WildContext.Provider value={wildRule}>
     <div className="game">
       <header className="topbar">
-        <button className="btn btn-small" onClick={onExit}>☰<span className="hide-narrow"> Menu</span></button>
+        <div className="menu-wrap">
+          <button className={`btn btn-small ${menuOpen ? 'btn-on' : ''}`} onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen}>☰<span className="hide-narrow"> Menu</span></button>
+          {menuOpen && (
+            <>
+              <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
+              <div className="menu-pop" role="menu">
+                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setDialog('save'); }}>💾 Save game…</button>
+                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); onExit(); }}>🏠 Home screen <span className="muted">(autosaved)</span></button>
+              </div>
+            </>
+          )}
+        </div>
         <div className="topbar-info">{tableInfo}</div>
         <div className="topbar-btns">
           <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
@@ -188,7 +200,6 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           <span className={`topbar-stat ${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}`} title="Win/loss this game, counting rebuys">
             <span className="hide-narrow">Session </span>{net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
-          <button className="btn btn-small" onClick={() => setDialog('save')}>Save</button>
           <button className={`btn btn-small real-toggle ${realTable ? 'btn-on' : ''}`} onClick={() => toggleReal(!realTable)} title="Real table mode: no hints, odds, board notes or coach. Just you and the cards.">
             Real<span className="hide-phone"> table</span>
           </button>
