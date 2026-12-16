@@ -15,6 +15,8 @@ const STREET_LABEL: Record<string, string> = {
   preflop: 'Pre-flop', flop: 'Flop', turn: 'Turn', river: 'River',
   third: '3rd Street', fourth: '4th Street', fifth: '5th Street', sixth: '6th Street', seventh: '7th Street (the river)',
   predraw: 'Before the draw', draw: 'After the draw',
+  draw1: 'After the 1st draw', draw2: 'After the 2nd draw', draw3: 'After the 3rd draw',
+  deal: 'The deal', pass: 'After the passing', roll1: '1st roll-up', roll2: '2nd roll-up', roll3: '3rd roll-up', roll4: '4th roll-up',
 };
 export const streetLabel = (s: string) => STREET_LABEL[s] ?? s;
 
@@ -43,6 +45,8 @@ export function describeEvent(e: GameEvent, seats: Seat[]): string | null {
       return shown.length ? `Face up: ${shown.join(', ')}` : null;
     }
     case 'draw':
+      if (e.mode === 'pass') return `${name(e.seat)} picks ${e.count} to pass`;
+      if (e.mode === 'discard') return `${name(e.seat)} throws away ${e.count === 1 ? 'a card' : `${e.count} cards`}`;
       return e.count === 0 ? `${name(e.seat)} stands pat` : `${name(e.seat)} draws ${e.count}`;
     case 'uncalled':
       return `${money(e.amount)} uncalled bet returned to ${name(e.seat)}`;
@@ -61,8 +65,8 @@ export function youify(text: string): string {
   return text
     .replace(/(\w[ (]+)You's\b/g, '$1your')
     .replace(/\bYou's\b/g, 'Your')
-    .replace(/\bYou (posts|calls|checks|folds|bets|raises|wins|splits|has|is|was|draws|stands)\b/g, (_, v: string) =>
-      `You ${({ posts: 'post', calls: 'call', checks: 'check', folds: 'fold', bets: 'bet', raises: 'raise', wins: 'win', splits: 'split', has: 'have', is: 'are', was: 'were', draws: 'draw', stands: 'stand' } as Record<string, string>)[v]}`,
+    .replace(/\bYou (posts|calls|checks|folds|bets|raises|wins|splits|has|is|was|draws|stands|picks|throws|brings)\b/g, (_, v: string) =>
+      `You ${({ posts: 'post', calls: 'call', checks: 'check', folds: 'fold', bets: 'bet', raises: 'raise', wins: 'win', splits: 'split', has: 'have', is: 'are', was: 'were', draws: 'draw', stands: 'stand', picks: 'pick', throws: 'throw', brings: 'bring' } as Record<string, string>)[v]}`,
     )
     .replace(/\b(and|&) You (split|splits)\b/g, '$1 You split')
     .replace(/\bbut You\b/g, 'but you')
@@ -86,6 +90,8 @@ export function actionBadge(events: GameEvent[], seat: number): { text: string; 
       }
     }
     if (e.kind === 'draw' && e.seat === seat) {
+      if (e.mode === 'pass') return { text: `Passes ${e.count}`, kind: 'check', at: i };
+      if (e.mode === 'discard') return { text: `Throws away ${e.count}`, kind: 'check', at: i };
       return { text: e.count ? `Draws ${e.count}` : 'Stands pat', kind: 'check', at: i };
     }
     if (e.kind === 'blind' && e.seat === seat && e.blind !== 'ante') {

@@ -8,7 +8,11 @@
  */
 import { fastScore, fastScoreWild, JOKER_INT, omahaFastScore, wildFlags } from '../engine';
 import type { WildRule } from '../engine';
+import { getVariant, isDrawGame, isStudGame } from '../engine';
 import { omahaPercentile, preflopPercentile } from './preflop';
+import {
+  badugiDiscards, badugiHi, bigOHi, bigOLo, deuceSevenDiscards, deuceSevenHi, keepBest, moreStartPercentile, passPick, pineappleDiscard, pineappleHi, razzHi,
+} from './moreGames';
 
 const CAT = 15 ** 5;
 
@@ -54,36 +58,8 @@ export function shortDeckScore(cards: ArrayLike<number>, n = cards.length): numb
   return best;
 }
 
-const lowVal = (c: number) => {
-  const r = (c >> 2) + 2;
-  return r === 14 ? 1 : r;
-};
-
-/** Eight-or-better low from exactly 5 cards: lower is better, Infinity if it doesn't qualify. */
-function low5(a: number, b: number, c: number, d: number, e: number): number {
-  const v = [lowVal(a), lowVal(b), lowVal(c), lowVal(d), lowVal(e)];
-  let mask = 0;
-  for (const x of v) {
-    if (x > 8 || mask & (1 << x)) return Infinity;
-    mask |= 1 << x;
-  }
-  v.sort((x, y) => y - x);
-  return (((v[0] * 15 + v[1]) * 15 + v[2]) * 15 + v[3]) * 15 + v[4];
-}
-
-/** Omaha low: two hole cards + three board cards. */
-export function omahaLowScore(hole: ArrayLike<number>, board: ArrayLike<number>, nb = board.length): number {
-  let best = Infinity;
-  for (let a = 0; a < hole.length - 1; a++)
-    for (let b = a + 1; b < hole.length; b++)
-      for (let x = 0; x < nb - 2; x++)
-        for (let y = x + 1; y < nb - 1; y++)
-          for (let z = y + 1; z < nb; z++) {
-            const l = low5(hole[a], hole[b], board[x], board[y], board[z]);
-            if (l < best) best = l;
-          }
-  return best;
-}
+import { lowVal, omahaLowScore } from './lowScores';
+export { omahaLowScore };
 
 export interface GameScorer {
   /** Board cards dealt in total (5 for flop games, 0 for Stud and Draw). */
@@ -171,6 +147,19 @@ export function scorerFor(variantId: string, wild?: WildRule | null): GameScorer
       return { boardSize: 0, privateSize: 7, deck: FULL_DECK, hi: (p) => fastScore(p, p.length) };
     case 'draw':
       return { boardSize: 0, privateSize: 5, deck: FULL_DECK, hi: (p) => fastScore(p, 5) };
+    case 'pineapple':
+    case 'crazy-pineapple':
+      return { boardSize: 5, privateSize: 2, deck: FULL_DECK, hi: pineappleHi };
+    case 'big-o':
+      return { boardSize: 5, privateSize: 5, deck: FULL_DECK, hi: bigOHi, lo: bigOLo };
+    case 'razz':
+      return { boardSize: 0, privateSize: 7, deck: FULL_DECK, hi: (p) => razzHi(p) };
+    case 'deuce-seven':
+      return { boardSize: 0, privateSize: 5, deck: FULL_DECK, hi: (p) => deuceSevenHi(p) };
+    case 'badugi':
+      return { boardSize: 0, privateSize: 4, deck: FULL_DECK, hi: (p) => badugiHi(p) };
+    case 'pass-trash':
+      return { boardSize: 0, privateSize: 7, deck: FULL_DECK, hi: (p) => fastScore(p, p.length) };
     default:
       return { boardSize: 5, privateSize: 2, deck: FULL_DECK, hi: holdemHi };
   }
@@ -212,13 +201,15 @@ export function startPercentile(variantId: string, cards: number[], wild?: WildR
   const base = plainPercentile(variantId, cards.filter((c) => c !== JOKER_INT).length === cards.length ? cards : cards.map((c) => (c === JOKER_INT ? 48 : c)));
   if (!wild) return base;
   const flags = wildFlags(wild)!;
-  const seen = variantId === 'stud' ? cards.slice(0, 3) : cards;
+  const seen = isStudGame(getVariant(variantId)) ? cards.slice(0, 3) : cards;
   const w = seen.filter((c) => flags[c]).length;
   // Everyone's hands are stronger with wilds about, so a start without one is worth a bit less.
   return w ? 1 - (1 - base) * 0.3 ** w : base * 0.85;
 }
 
 function plainPercentile(variantId: string, cards: number[]): number {
+  const more = moreStartPercentile(variantId, cards);
+  if (more !== null) return more;
   switch (variantId) {
     case 'omaha':
       return omahaPercentile(cards);
@@ -235,6 +226,29 @@ function plainPercentile(variantId: string, cards: number[]): number {
     default:
       return preflopPercentile(cards[0], cards[1]);
   }
+}
+
+// ---------------------------------------------------------------- draws, discards and passes
+
+/**
+ * Which cards (indexes) a player throws away in any draw game. `drawsLeft` counts
+ * this draw too (3 on the first draw of a triple-draw game).
+ */
+export function drawDiscards(variantId: string, cards: number[], drawsLeft = 1, random: () => number = Math.random, wild?: WildRule | null): number[] {
+  switch (variantId) {
+    case 'deuce-seven':
+      return deuceSevenDiscards(cards, drawsLeft);
+    case 'badugi':
+      return badugiDiscards(cards, drawsLeft);
+    default:
+      return chooseDiscards(cards, random, wild);
+  }
+}
+
+/** Pineapple's throw-away and Pass the Trash's passes and throw-aways: exactly `n` cards. */
+export function pickExactly(variantId: string, mode: 'discard' | 'pass', cards: number[], board: number[], n: number, random: () => number = Math.random): number[] {
+  if (variantId === 'pineapple' || variantId === 'crazy-pineapple') return [pineappleDiscard(cards, board, random)].slice(0, n);
+  return mode === 'pass' ? passPick(cards, n) : keepBest(cards, n);
 }
 
 // ---------------------------------------------------------------- five card draw
@@ -305,8 +319,8 @@ export interface OpponentInfo {
   hidden: number;
   /** Weakest starting hand they are assumed to hold (0 = anything). */
   floor: number;
-  /** Five Card Draw: they still get to draw this hand. */
-  drawsLeft?: boolean;
+  /** Draw games: how many draws they still get this hand (true = one). */
+  drawsLeft?: boolean | number;
 }
 
 export interface GameEquityInput {
@@ -318,8 +332,10 @@ export interface GameEquityInput {
   dead: number[];
   iterations: number;
   random: () => number;
-  /** Five Card Draw: you still get to draw this hand. */
-  meDraws?: boolean;
+  /** Draw games: how many draws you still get this hand (true = one). */
+  meDraws?: boolean | number;
+  /** Cards each player holds at the end, when it isn't fixed (Pass the Trash: seven, then five). */
+  privateSize?: number;
   /** Chance an opponent plays a weaker hand than their range (bluffs, loose calls). */
   looseChance?: number;
   /** Wild cards in play. */
@@ -331,9 +347,11 @@ export interface GameEquityInput {
  * Hi-Lo games the high and low halves are scored separately. Opponents'
  * hidden cards and all future cards are simulated, never peeked at.
  */
-export function estimateGameEquity({ variantId, mine, board, opponents, dead, iterations, random, meDraws = false, looseChance = 0, wild = null }: GameEquityInput): number {
+export function estimateGameEquity({ variantId, mine, board, opponents, dead, iterations, random, meDraws = false, looseChance = 0, wild = null, privateSize }: GameEquityInput): number {
   if (!opponents.length) return 1;
-  const g = scorerFor(variantId, wild);
+  const base = scorerFor(variantId, wild);
+  const g = privateSize ? { ...base, privateSize } : base;
+  const variant = getVariant(variantId);
   const known = new Set([...mine, ...board, ...dead, ...opponents.flatMap((o) => o.known)]);
   const deck = g.deck.filter((c) => !known.has(c));
   const used = new Uint8Array(53);
@@ -353,13 +371,15 @@ export function estimateGameEquity({ variantId, mine, board, opponents, dead, it
     }
     throw new Error('ran out of cards');
   };
-  const swap = (cards: number[]) => {
-    for (const k of chooseDiscards(cards, random, wild)) {
-      discarded.push(cards[k]);
-      cards[k] = draw();
-    }
+  const swap = (cards: number[], draws: number) => {
+    for (let left = draws; left > 0; left--)
+      for (const k of drawDiscards(variantId, cards, left, random, wild)) {
+        discarded.push(cards[k]);
+        cards[k] = draw();
+      }
   };
-  const isDraw = variantId === 'draw';
+  const isDraw = isDrawGame(variant);
+  const myDraws = Number(meDraws);
   const myFuture = isDraw ? 0 : g.privateSize - mine.length;
   const boardNeed = g.boardSize - board.length;
   let total = 0;
@@ -370,24 +390,24 @@ export function estimateGameEquity({ variantId, mine, board, opponents, dead, it
     const opp: number[][] = [];
     for (const o of opponents) {
       let cards: number[] = [];
-      const hiddenNow = isDraw ? 5 : o.hidden;
+      const hiddenNow = isDraw ? g.privateSize : o.hidden;
       const floor = looseChance > 0 && random() < looseChance ? 0 : o.floor;
       for (let tries = 0; tries < 20; tries++) {
         cards = [...o.known];
         for (let k = 0; k < hiddenNow; k++) cards.push(draw());
-        const startCards = variantId === 'stud' ? cards.slice(0, 3) : cards;
+        const startCards = isStudGame(variant) ? cards.slice(0, 3) : cards;
         if (floor <= 0 || tries === 19 || startPercentile(variantId, startCards, wild) >= floor) break;
         for (let k = o.known.length; k < cards.length; k++) used[cards[k]] = 0;
       }
       // Still to draw: they swap cards the way a sensible player would.
-      if (isDraw && o.drawsLeft) swap(cards);
+      if (isDraw && o.drawsLeft) swap(cards, Number(o.drawsLeft));
       opp.push(cards);
     }
     const fullBoard = board.slice();
     for (let k = 0; k < boardNeed; k++) fullBoard.push(draw());
     const me = mine.slice();
     for (let k = 0; k < myFuture; k++) me.push(draw());
-    if (isDraw && meDraws) swap(me);
+    if (isDraw && myDraws) swap(me, myDraws);
     for (const o of opp) while (!isDraw && o.length < g.privateSize) o.push(draw());
 
     const myHi = g.hi(me, fullBoard);

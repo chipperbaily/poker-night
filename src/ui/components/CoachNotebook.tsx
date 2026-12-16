@@ -77,7 +77,7 @@ export function CoachNotebook({ p, chat }: { p: PlayerProfile; chat?: ChatServic
       )}
       <h4>Strategy notes: {getVariant(main).name}</h4>
       <ul className="strategy-list">
-        {(STRATEGY[main] ?? STRATEGY.holdem).map((t) => (
+        {(STRATEGY[main] ?? getVariant(main).strategy ?? STRATEGY.holdem).map((t) => (
           <li key={t}>{t}</li>
         ))}
       </ul>

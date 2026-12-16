@@ -152,7 +152,8 @@ export function recordHand(profile: PlayerProfile, s: GameSession): { profile: P
   const g = p.byGame[variantId] ?? { hands: 0, won: 0, net: 0 };
   p.byGame = { ...p.byGame, [variantId]: { hands: g.hands + 1, won: g.won + (net > 0 ? 1 : 0), net: g.net + net } };
   const mine = r.hands.find((x) => x.seat === HUMAN_SEAT);
-  const showdownWin = mine && won > 0 ? mine.hand.category : null;
+  // Lowball hands aren't flushes and full houses in the usual sense, so they don't count toward hand types.
+  const showdownWin = mine && won > 0 && !getVariant(variantId).lowball ? mine.hand.category : null;
   if (showdownWin !== null) p.winningHands = { ...p.winningHands, [showdownWin]: (p.winningHands[showdownWin] ?? 0) + 1 };
   p.streak = net > 0 ? p.streak + 1 : net < 0 ? 0 : p.streak;
   p.bestStreak = Math.max(p.bestStreak, p.streak);
@@ -229,6 +230,7 @@ function wasBluff(s: GameSession): boolean {
   if (lastAction.street === 'preflop') return false;
   const hole = s.game.seats[HUMAN_SEAT].holeCards;
   if (hole.length + h.board.length < 5) return false;
+  if (getVariant(s.game.config.variantId).lowball) return false;
   try {
     return getVariant(s.game.config.variantId).bestHand(hole, h.board, wildRuleFor(s.game.config, h)).category === HandCategory.HighCard;
   } catch {

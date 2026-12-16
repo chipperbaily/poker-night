@@ -13,6 +13,12 @@ export interface StreetDef {
   upCards?: number;
   /** Draw games: players may swap up to this many cards before this street's betting. */
   draw?: number;
+  /** Pineapple: before this street's cards are dealt, everyone still in throws away exactly this many cards (no new ones). */
+  discard?: number;
+  /** Pass the Trash: after this street's cards, everyone passes this many cards to the player on their left, one pass per entry. */
+  pass?: number[];
+  /** Roll-up games: after any discard and passes, everyone turns this many of their face-down cards face up. */
+  reveal?: number;
 }
 
 /**
@@ -46,4 +52,31 @@ export interface PokerVariant {
   maxPlayers?: number;
   /** The deck used, if not the standard 52 cards (e.g. Short Deck). */
   deck?: () => Card[];
+  /** Lowball games: the LOWEST hand wins. `bestHand` still scores higher = better, so showdowns work unchanged. */
+  lowball?: boolean;
+  /** Lowball: why one hand beats another, in plain words. */
+  explain?(win: EvaluatedHand, lose: EvaluatedHand): string;
+  /** Stud games: the up card with the lowest value posts the bring-in (default: lowest rank, clubs lowest). */
+  bringInValue?(c: Card): number;
+  /** Stud games: strength of the cards showing; the highest acts first on later streets (default: pairs, then high cards). */
+  showingScore?(up: Card[]): number;
+  /** How a hand is made, in one line, when it isn't the usual "best five cards". */
+  handRule?: string;
+  /** One short line for the Switch games list. */
+  blurb?: string;
+  /** The game in the words table talk should use (streets, no flop in stud games, and so on). */
+  talk?: string;
+  /** Long-term strategy tips for the coach's notebook. */
+  strategy?: string[];
+  /** The betting it is usually played with. */
+  usualBetting?: 'no-limit' | 'pot-limit' | 'fixed-limit';
 }
+
+/** Games where cards are dealt to each player over several streets, some face up (Stud, Razz). */
+export const isStudGame = (v: PokerVariant) => v.forcedBets === 'bring-in';
+/** Games with one or more draws (Five Card Draw, 2-7 Triple Draw, Badugi). */
+export const isDrawGame = (v: PokerVariant) => v.streets.some((s) => s.draw);
+/** How many draws the game has. */
+export const drawCount = (v: PokerVariant) => v.streets.filter((s) => s.draw).length;
+/** Games where players pass cards to each other (Pass the Trash). */
+export const isPassGame = (v: PokerVariant) => v.streets.some((s) => s.pass?.length);

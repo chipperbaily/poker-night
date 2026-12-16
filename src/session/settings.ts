@@ -15,6 +15,13 @@ export const USUAL_BETTING: Record<string, string> = {
   'omaha-hilo': 'pot-limit',
   stud: 'fixed-limit',
   draw: 'fixed-limit',
+  pineapple: 'no-limit',
+  'crazy-pineapple': 'no-limit',
+  'big-o': 'pot-limit',
+  razz: 'fixed-limit',
+  'deuce-seven': 'fixed-limit',
+  badugi: 'fixed-limit',
+  'pass-trash': 'fixed-limit',
 };
 
 export interface GameSettings {

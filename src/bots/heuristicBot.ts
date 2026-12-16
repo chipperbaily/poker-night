@@ -188,7 +188,9 @@ export const heuristicBot: BotStrategy = {
       if (bettor) adjusted += (bettor.aggression - 0.45) * 0.18 * bettor.confidence;
     }
     // Discipline: weaker bots weigh pot odds less precisely.
-    const needed = potOdds * skill.discipline + 0.33 * (1 - skill.discipline);
+    let needed = potOdds * skill.discipline + 0.33 * (1 - skill.discipline);
+    // Triple-draw lowball: a draw that calls now must keep paying on the streets to come.
+    if (variant.lowball && variant.streets.some((st) => st.draw)) needed += 0.04 * (variant.streets.length - 1 - h.streetIndex) * skill.discipline;
     const margin = (0.5 - p.stickiness) * 0.12 + (isRiver ? 0.02 : 0);
     const raiseLine = clamp(0.72 - p.aggression * 0.15 + 0.05 * (n - 1), 0.55, 0.9);
 

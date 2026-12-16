@@ -285,7 +285,8 @@ function startStudBetting(s: GameState, variant: PokerVariant): GameState {
     if (!inHand(p)) return;
     const c = upCardsOf(p)[0];
     if (!c) return;
-    const v = c.rank * 4 + STUD_SUIT_ORDER[c.suit]; // ties go by suit: clubs lowest
+    // Stud: the lowest card (ties by suit: clubs lowest). Razz: the highest.
+    const v = variant.bringInValue ? variant.bringInValue(c) : c.rank * 4 + STUD_SUIT_ORDER[c.suit];
     if (v < low) {
       low = v;
       bringIn = i;
@@ -313,7 +314,7 @@ function firstToAct(s: GameState, variant: PokerVariant): number {
       i = (i + 1) % s.seats.length;
       const p = s.seats[i];
       if (!needsToAct(s, p)) continue;
-      const sc = showingScore(upCardsOf(p));
+      const sc = (variant.showingScore ?? showingScore)(upCardsOf(p));
       if (sc > bestScore) {
         bestScore = sc;
         best = i;
@@ -482,26 +483,103 @@ export function advance(prev: GameState): GameState {
     if (p.status === 'active') p.lastAction = null;
   }
   h.bringInPending = false;
+  // Pineapple: throw a card away before this street's cards come.
+  if (street.discard) return startCardPhase(s, 'discard', street.discard);
+  return dealStreet(s, variant);
+}
+
+/** Deal the current street's cards, then any passes, roll-ups and draws, then the betting. */
+function dealStreet(s: GameState, variant: PokerVariant): GameState {
+  const h = s.hand!;
+  const street = variant.streets[h.streetIndex];
   const newCards = deal(s, street.boardCards);
   h.board.push(...newCards);
   log(s, { kind: 'street', street: street.name, newCards, board: h.board.slice() });
   dealStreetCards(s, street);
-
-  if (street.draw) {
-    // Everyone still in (all-in players too) gets to swap cards, starting left of the dealer.
-    const queue: number[] = [];
-    let i = h.dealerSeat;
-    for (let k = 0; k < s.seats.length; k++) {
-      i = (i + 1) % s.seats.length;
-      if (inHand(s.seats[i])) queue.push(i);
-    }
-    h.phase = 'draw';
-    h.drawQueue = queue;
-    h.drawToAct = queue[0] ?? null;
-    h.toAct = null;
-    return s;
+  if (street.pass?.length) {
+    h.passLeft = street.pass.slice(1);
+    return startCardPhase(s, 'pass', street.pass[0]);
   }
+  return afterPasses(s, variant);
+}
+
+function afterPasses(s: GameState, variant: PokerVariant): GameState {
+  const h = s.hand!;
+  const street = variant.streets[h.streetIndex];
+  if (street.reveal) rollUp(s, street.name, street.reveal);
+  // Everyone still in (all-in players too) gets to swap cards.
+  if (street.draw) return startCardPhase(s, 'draw', street.draw);
   return startStreetBetting(s, variant);
+}
+
+/** Players take turns with their cards, starting left of the dealer: swap, throw away or pass. */
+function startCardPhase(s: GameState, mode: 'draw' | 'discard' | 'pass', count: number): GameState {
+  const h = s.hand!;
+  const queue: number[] = [];
+  let i = h.dealerSeat;
+  for (let k = 0; k < s.seats.length; k++) {
+    i = (i + 1) % s.seats.length;
+    if (inHand(s.seats[i])) queue.push(i);
+  }
+  h.phase = 'draw';
+  h.drawMode = mode;
+  h.drawCount = count;
+  h.drawQueue = queue;
+  h.drawToAct = queue[0] ?? null;
+  h.toAct = null;
+  if (mode === 'pass') h.passPicks = s.seats.map(() => null);
+  else delete h.passPicks;
+  return s;
+}
+
+/**
+ * Roll-up games: each player still in turns over `n` more of their face-down cards,
+ * lowest first (so the best cards stay hidden longest).
+ */
+function rollUp(s: GameState, streetName: string, n: number) {
+  const h = s.hand!;
+  const cards: { seat: number; up: Card[]; down: number }[] = [];
+  let i = h.dealerSeat;
+  for (let k = 0; k < s.seats.length; k++) {
+    i = (i + 1) % s.seats.length;
+    const p = s.seats[i];
+    if (!inHand(p)) continue;
+    const up = (p.faceUp ??= p.holeCards.map(() => false));
+    const shown: Card[] = [];
+    for (let r = 0; r < n; r++) {
+      let pick = -1;
+      p.holeCards.forEach((c, j) => {
+        if (up[j]) return;
+        const v = c.rank * 4 + STUD_SUIT_ORDER[c.suit];
+        if (pick < 0 || v < p.holeCards[pick].rank * 4 + STUD_SUIT_ORDER[p.holeCards[pick].suit]) pick = j;
+      });
+      if (pick < 0) break;
+      up[pick] = true;
+      shown.push(p.holeCards[pick]);
+    }
+    cards.push({ seat: i, up: shown, down: 0 });
+  }
+  log(s, { kind: 'deal', street: streetName, cards });
+}
+
+/** Pass the Trash: everyone has picked, so the cards move to the next player still in, on the left. */
+function doPass(s: GameState) {
+  const h = s.hand!;
+  const picks = h.passPicks ?? [];
+  const moving = s.seats.map((p, i) => (inHand(p) ? (picks[i] ?? []).map((k) => p.holeCards[k]) : []));
+  s.seats.forEach((p, i) => {
+    const out = picks[i];
+    if (!out?.length || !inHand(p)) return;
+    p.holeCards = p.holeCards.filter((_, k) => !out.includes(k));
+    if (p.faceUp) p.faceUp = p.faceUp.filter((_, k) => !out.includes(k));
+  });
+  s.seats.forEach((p, i) => {
+    if (!moving[i].length) return;
+    const to = s.seats[nextSeat(s, i, inHand)];
+    to.holeCards.push(...moving[i]);
+    if (to.faceUp) to.faceUp.push(...moving[i].map(() => false));
+  });
+  delete h.passPicks;
 }
 
 function startStreetBetting(s: GameState, variant: PokerVariant): GameState {
@@ -514,15 +592,40 @@ function startStreetBetting(s: GameState, variant: PokerVariant): GameState {
   return settle(s);
 }
 
-/** Draw games: whose turn it is to swap cards, and the most they may swap. */
-export function getDrawTurn(s: GameState): { seat: number; maxDiscard: number } | null {
+export interface DrawTurn {
+  seat: number;
+  /** Most cards they may pick. */
+  maxDiscard: number;
+  /** Fewest cards they must pick (0 in draw games; exactly maxDiscard when throwing away or passing). */
+  minDiscard: number;
+  /** 'draw': swap for new cards. 'discard': throw away for nothing. 'pass': give to `passTo`. */
+  mode: 'draw' | 'discard' | 'pass';
+  /** Pass the Trash: the seat that gets the cards. */
+  passTo?: number;
+}
+
+/** Whose turn it is to pick cards (swap, throw away or pass), and how many. */
+export function getDrawTurn(s: GameState): DrawTurn | null {
   const h = s.hand;
   if (!h || h.phase !== 'draw' || h.drawToAct === null || h.drawToAct === undefined) return null;
   const street = getVariant(s.config.variantId).streets[h.streetIndex];
-  return { seat: h.drawToAct, maxDiscard: street.draw ?? 0 };
+  const mode = h.drawMode ?? 'draw';
+  const max = h.drawCount ?? street.draw ?? 0;
+  const seat = h.drawToAct;
+  return {
+    seat,
+    maxDiscard: max,
+    minDiscard: mode === 'draw' ? 0 : max,
+    mode,
+    ...(mode === 'pass' ? { passTo: nextSeat(s, seat, inHand) } : {}),
+  };
 }
 
-/** Draw games: `seatIndex` throws away the cards at `discard` (indexes into holeCards) and gets new ones. */
+/**
+ * `seatIndex` picks the cards at `discard` (indexes into holeCards): in draw games they
+ * are swapped for new ones, in Pineapple thrown away, in Pass the Trash passed left
+ * (once everyone has picked, so nobody sees what is coming before choosing).
+ */
 export function applyDraw(prev: GameState, seatIndex: number, discard: number[]): GameState {
   const turn = getDrawTurn(prev);
   if (!turn) throw new EngineError('No draw expected now');
@@ -531,18 +634,36 @@ export function applyDraw(prev: GameState, seatIndex: number, discard: number[])
   const s = clone(prev);
   const h = s.hand!;
   const seat = s.seats[seatIndex];
-  if (unique.length > turn.maxDiscard) throw new EngineError(`You may swap at most ${turn.maxDiscard} cards`);
+  const verb = turn.mode === 'pass' ? 'pass' : turn.mode === 'discard' ? 'throw away' : 'swap';
+  if (unique.length > turn.maxDiscard) throw new EngineError(`You may ${verb} at most ${turn.maxDiscard} cards`);
+  if (unique.length < turn.minDiscard) throw new EngineError(`You must ${verb} ${turn.minDiscard} card${turn.minDiscard === 1 ? '' : 's'}`);
   if (unique.some((k) => !Number.isInteger(k) || k < 0 || k >= seat.holeCards.length)) throw new EngineError('Bad card to discard');
   const keep = seat.holeCards.filter((_, k) => !unique.includes(k));
   const thrown = seat.holeCards.filter((_, k) => unique.includes(k));
-  const fresh = deal(s, unique.length);
-  h.discards = [...(h.discards ?? []), ...thrown];
-  seat.holeCards = [...keep, ...fresh];
-  log(s, { kind: 'draw', seat: seatIndex, count: unique.length });
+  if (turn.mode === 'pass') {
+    h.passPicks = h.passPicks ?? s.seats.map(() => null);
+    h.passPicks[seatIndex] = unique;
+    log(s, { kind: 'draw', seat: seatIndex, count: unique.length, mode: 'pass' });
+  } else {
+    const fresh = turn.mode === 'draw' ? deal(s, unique.length) : [];
+    h.discards = [...(h.discards ?? []), ...thrown];
+    if (seat.faceUp) seat.faceUp = [...seat.faceUp.filter((_, k) => !unique.includes(k)), ...fresh.map(() => false)];
+    seat.holeCards = [...keep, ...fresh];
+    log(s, { kind: 'draw', seat: seatIndex, count: unique.length, ...(turn.mode === 'discard' ? { mode: 'discard' as const } : {}) });
+  }
   h.drawQueue = (h.drawQueue ?? []).filter((x) => x !== seatIndex);
   h.drawToAct = h.drawQueue[0] ?? null;
-  if (h.drawToAct === null) return startStreetBetting(s, getVariant(s.config.variantId));
-  return s;
+  if (h.drawToAct !== null) return s;
+  // Everyone has picked: move on.
+  const variant = getVariant(s.config.variantId);
+  if (turn.mode === 'discard') return dealStreet(s, variant);
+  if (turn.mode === 'pass') {
+    doPass(s);
+    const next = h.passLeft?.shift();
+    if (next) return startCardPhase(s, 'pass', next);
+    return afterPasses(s, variant);
+  }
+  return startStreetBetting(s, variant);
 }
 
 /** Advance through every pause until someone must act or the hand is over (tests, simulations). */
@@ -631,7 +752,9 @@ function finishShowdown(s: GameState) {
     if (winners.length > 1) explanation.push(`${winners.map(name).join(' and ')} tie with ${winHand.description}: pot is split`);
     for (const l of pot.eligible.filter((i) => !winners.includes(i))) {
       const lose = handOf(l);
-      if (lose.description === winHand.description) {
+      if (variant.lowball) {
+        explanation.push(`${name(winners[0])}'s ${winHand.description} beats ${name(l)}'s ${lose.description}: ${variant.explain?.(winHand, lose) ?? 'the lowest hand wins'}`);
+      } else if (lose.description === winHand.description) {
         // Same named hand: decided by kickers.
         const why = explainComparison(winHand, lose).split('; ')[1] ?? 'higher cards';
         explanation.push(`${name(l)} also had ${lose.description}, but ${name(winners[0])} wins: ${why}`);

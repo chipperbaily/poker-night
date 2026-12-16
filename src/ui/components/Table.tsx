@@ -252,7 +252,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
                 thinking={thinking === i}
                 showCards={revealAll || i === HUMAN_SEAT || shown.has(i) || i === peek}
                 winner={winners.has(i)}
-                handLabel={shown.get(i) ? (narrow ? CATEGORY_NAMES[shown.get(i)!.hand.category] : shown.get(i)!.hand.description) : i === peek ? peekLabel ?? undefined : undefined}
+                handLabel={shown.get(i) ? (narrow ? (variant.lowball ? shown.get(i)!.hand.description.split(' (')[0] : CATEGORY_NAMES[shown.get(i)!.hand.category]) : shown.get(i)!.hand.description) : i === peek ? peekLabel ?? undefined : undefined}
                 manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}
                 open={showdown && shown.has(i)}
                 best={showdown ? shown.get(i)?.hand.cards : undefined}
@@ -351,6 +351,8 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
     out ? 'seat-out' : '',
     toAct ? 'seat-active' : '',
     winner ? 'seat-winner' : '',
+    // Side seats: a long shown hand grows toward the middle of the table, never off the screen.
+    parseFloat(String(style.left)) > 70 ? 'seat-at-right' : parseFloat(String(style.left)) < 30 ? 'seat-at-left' : '',
   ].join(' ');
 
   return (
@@ -378,7 +380,8 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
               );
               // Stud: other players' face-up cards sit side by side, never overlapped; their
               // hidden cards stack up tight beside them.
-              if (seat.faceUp && index !== HUMAN_SEAT) {
+              // Once the cards are shown they are all face up, so they lie side by side like any shown hand.
+              if (seat.faceUp && index !== HUMAN_SEAT && !showCards) {
                 const idx = seat.holeCards.map((_, j) => j);
                 const down = idx.filter((j) => !seat.faceUp![j]);
                 const up = idx.filter((j) => seat.faceUp![j]);

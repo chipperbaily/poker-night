@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getVariant, listBettingStructures, listVariants, parseCard, TableConfig, WILD_OPTIONS } from '../../engine';
 import { GameGuide } from './GameGuide';
 import { CardView } from './CardView';
+import { LOW_TABLES, LowRankingTable, Ranking, RANKING_FOR } from './LowRanking';
 import { useEscape } from './useEscape';
 
 /** Hand rankings with tie-breakers, how each game is played, betting styles and table lingo. */
@@ -43,6 +44,8 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
   const [tab, setTab] = useState<Tab>(start === 'game' && !variantId ? 'rankings' : start);
   // Games tab: one sub-tab per game (opens on the one being played) plus wild cards.
   const [sub, setSub] = useState<string>(variantId ?? listVariants()[0].id);
+  // Hand rankings: high hands, or the low rankings that go with the game being played.
+  const [ranking, setRanking] = useState<Ranking>((variantId && RANKING_FOR[variantId]) || 'high');
   useEscape(onClose);
   return (
     <div className="modal-bg" onClick={onClose}>
@@ -77,6 +80,15 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
           {tab === 'game' && variantId && <GameGuide variantId={variantId} config={config} />}
           {tab === 'rankings' && (
             <>
+              <div className="choice sub-tabs" role="tablist" aria-label="Rankings">
+                {(['high', 'eight', 'a5', 'd27', 'badugi'] as const).map((k) => (
+                  <button key={k} role="tab" aria-selected={ranking === k} className={ranking === k ? 'on' : ''} onClick={() => setRanking(k)}>
+                    {k === 'high' ? 'High hands' : LOW_TABLES[k].tab}
+                  </button>
+                ))}
+              </div>
+              {ranking === 'high' ? (
+                <>
               <p className="muted">Best to worst. Every hand is exactly five cards.</p>
               {RANKINGS.map((r, i) => (
                 <div key={r.name} className="rank-row">
@@ -100,8 +112,13 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
               </div>
               <div className="rules-note">
                 <strong>Exceptions:</strong> in Short Deck (no 2s to 5s) a flush beats a full house, and A-6-7-8-9 is the
-                lowest straight. In Hi-Lo games, half the pot goes to the best low hand (five different cards 8 or lower).
+                lowest straight. In Hi-Lo games and Big O, half the pot goes to the best low hand (five different cards 8 or lower).
+                Razz, 2-7 Triple Draw and Badugi are won by the LOWEST hand: see their tabs above.
               </div>
+                </>
+              ) : (
+                <LowRankingTable ranking={ranking} />
+              )}
             </>
           )}
           {tab === 'games' && (
@@ -141,6 +158,7 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
                           <li key={i}>{r}</li>
                         ))}
                       </ol>
+                      {RANKING_FOR[v.id] && <LowRankingTable ranking={RANKING_FOR[v.id]} heading />}
                     </div>
                   );
                 })()

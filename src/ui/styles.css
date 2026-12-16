@@ -135,6 +135,8 @@ input { font: inherit; }
 /* ---------- seats */
 .seat { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 3px; z-index: 2; transition: opacity 0.3s; }
 .seat-cards { display: flex; gap: 3px; min-height: 42px; align-items: flex-end; }
+/* Your cards sit above neighbouring seats' badges, so nothing ever covers them. */
+.seat.seat-human { z-index: 3; }
 .seat-human .seat-cards { min-height: 62px; }
 .seat-cards-many { gap: 0; }
 .seat-cards-many .card + .card { margin-left: -12px; }
@@ -475,7 +477,7 @@ input { font: inherit; }
 .card-click { cursor: pointer; }
 .card-selected { transform: translateY(-14px); opacity: 0.55; box-shadow: 0 0 0 3px var(--red); }
 .no-board { color: rgba(255, 255, 255, 0.45); font-size: 0.85em; font-style: italic; }
-.draw-bar .draw-cards { display: flex; gap: 8px; justify-content: center; padding-top: 14px; }
+.draw-bar .draw-cards { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding-top: 14px; }
 .draw-bar .draw-hint { text-align: center; color: var(--muted); font-size: 0.9em; }
 
 /* Games without a board: the middle of the table is free, so the splash goes there. */
@@ -684,7 +686,10 @@ html.back-royal .card-back { background: repeating-linear-gradient(45deg, #6b4f1
 .spot-hole-split { padding-right: 10px; margin-right: 4px; border-right: 2px solid rgba(255, 255, 255, 0.25); }
 .card.card-raised { transform: translateY(-14px); transition: transform 0.35s ease; }
 .seat-cards-open { gap: 2px; }
-.seat-cards-open.seat-cards-many .card + .card { margin-left: -3px; }
+/* Long shown hands (Stud, Razz, Big O) at side seats keep the name plate in place and grow inward. */
+.seat-at-right:has(.seat-cards-open) { transform: translate(calc(-100% + 65px), -50%) scale(var(--s, 1)); transform-origin: right center; align-items: flex-end; }
+.seat-at-left:has(.seat-cards-open) { transform: translate(-65px, -50%) scale(var(--s, 1)); transform-origin: left center; align-items: flex-start; }
+.seat-cards-open.seat-cards-many .card + .card { margin-left: 0; }
 @media (max-width: 900px) {
   .spot-title { font-size: 0.78em; padding: 3px 8px; white-space: normal; text-align: center; max-width: 92vw; }
   .card.card-raised { transform: translateY(-9px); }

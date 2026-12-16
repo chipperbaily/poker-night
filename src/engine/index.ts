@@ -10,3 +10,4 @@ export * from './betting/structures';
 export * from './fastEval';
 export * from './lowHand';
 export * from './wild';
+export * from './lowball';

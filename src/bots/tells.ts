@@ -4,7 +4,7 @@
  * you can learn them. Easy bots are honest about it; hard bots hide it well
  * and often show the wrong one.
  */
-import { Card, cardToInt, getVariant, HandCategory, WildRule } from '../engine';
+import { Card, cardToInt, getVariant, HandCategory, isStudGame, WildRule } from '../engine';
 import { CAST } from './cast';
 import { startPercentile } from './games';
 import type { Difficulty } from './types';
@@ -50,8 +50,20 @@ const HONESTY: Record<Difficulty, number> = { easy: 0.9, medium: 0.75, hard: 0.6
 
 /** A rough read of a hand as clearly strong, clearly weak, or neither (null). */
 export function handStrength(variantId: string, hole: Card[], board: Card[], streetIndex: number, wild?: WildRule | null): Strength | null {
-  if (streetIndex === 0 && variantId !== 'stud') {
-    const p = startPercentile(variantId, hole.map(cardToInt), wild);
+  const v = getVariant(variantId);
+  // Lowball: judge the hand as it stands (how low it is) at any point; Stud-style games on the first three cards.
+  if ((streetIndex === 0 && !isStudGame(v)) || v.lowball) {
+    const p = startPercentile(variantId, (v.lowball && isStudGame(v) ? hole.slice(0, 3) : hole).map(cardToInt), wild);
+    if (v.lowball && hole.length >= 5) {
+      const e = v.bestHand(hole, board);
+      const top = e.tiebreak[0];
+      if (v.id === 'badugi') return e.cards.length === 4 && top <= 9 ? 'strong' : e.cards.length <= 2 ? 'weak' : null;
+      return e.category === HandCategory.HighCard && top <= 8 ? 'strong' : e.category !== HandCategory.HighCard || top >= 11 ? 'weak' : null;
+    }
+    if (v.id === 'badugi' && hole.length === 4) {
+      const e = v.bestHand(hole, board);
+      return e.cards.length === 4 && e.tiebreak[0] <= 9 ? 'strong' : e.cards.length <= 2 ? 'weak' : null;
+    }
     return p >= 0.85 ? 'strong' : p <= 0.4 ? 'weak' : null;
   }
   if (hole.length + board.length < 5) return null;

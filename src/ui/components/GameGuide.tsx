@@ -1,3 +1,4 @@
+import { LowRankingTable, RANKING_FOR } from './LowRanking';
 import { getWildOption } from '../../engine';
 import { getBettingStructure, getVariant, PokerVariant, TableConfig } from '../../engine';
 
@@ -15,6 +16,15 @@ const STREET_LABEL: Record<string, string> = {
   seventh: '7th street',
   predraw: 'before the draw',
   draw: 'after the draw',
+  draw1: 'after the first draw',
+  draw2: 'after the second draw',
+  draw3: 'after the third draw',
+  deal: 'the deal',
+  pass: 'after the passing',
+  roll1: 'the first roll-up',
+  roll2: 'the second roll-up',
+  roll3: 'the third roll-up',
+  roll4: 'the fourth roll-up',
 };
 
 /** The setup of a game at this table: deck, deal, forced bets, betting, how a hand is made. */
@@ -38,15 +48,25 @@ export function setupLines(v: PokerVariant, config?: TableConfig): [string, stri
       const total = board.reduce((n, s) => n + s.boardCards, 0);
       lines.push(['Shared cards', `${total} on the table: ${board.map((s) => `${s.boardCards} on ${STREET_LABEL[s.name] ?? s.name}`).join(', ')}.`]);
     }
-    const draw = v.streets.find((s) => s.draw);
-    if (draw) lines.push(['Draw', `One draw: throw away up to ${draw.draw} cards and get new ones.`]);
+    const draws = v.streets.filter((s) => s.draw);
+    if (draws.length === 1) lines.push(['Draw', `One draw: throw away up to ${draws[0].draw} cards and get new ones.`]);
+    if (draws.length > 1) lines.push(['Draws', `${draws.length} draws, each after a betting round: throw away any of your cards and get new ones.`]);
+    for (const s of v.streets.filter((x) => x.discard)) {
+      const before = s.boardCards ? STREET_LABEL[s.name] ?? s.name : 'the roll-ups';
+      if (s.reveal) lines.push(['Keep five', `Before ${before}, everyone throws away ${s.discard} cards, keeping five.`]);
+      else lines.push(['Throw away', `Before ${before}, everyone throws away ${s.discard === 1 ? 'one card' : `${s.discard} cards`}, with no replacement.`]);
+    }
+    const pass = v.streets.find((s) => s.pass?.length);
+    if (pass) lines.push(['Passing', `Pass ${pass.pass![0]} cards, then ${pass.pass!.slice(1).join(', then ')}, to the player on your left, everyone at once.`]);
+    const rolls = v.streets.filter((s) => s.reveal);
+    if (rolls.length) lines.push(['Roll-ups', `${rolls.length} times, everyone turns one card face up (lowest first), then a betting round.`]);
   }
 
   if (config) {
     lines.push([
       'Forced bets',
       v.forcedBets === 'bring-in'
-        ? `Ante ${money(config.ante)} each; the lowest face-up card brings it in for ${money(config.smallBlind)}.`
+        ? `Ante ${money(config.ante)} each; the ${v.bringInValue ? 'highest' : 'lowest'} face-up card brings it in for ${money(config.smallBlind)}.`
         : `Blinds ${money(config.smallBlind)} / ${money(config.bigBlind)}.`,
     ]);
     const b = getBettingStructure(config.bettingId);
@@ -56,7 +76,9 @@ export function setupLines(v: PokerVariant, config?: TableConfig): [string, stri
 
   lines.push([
     'Your hand',
-    v.usesExactlyTwoHoleCards
+    v.handRule
+      ? v.handRule
+      : v.usesExactlyTwoHoleCards
       ? 'Exactly 2 of your cards plus exactly 3 from the table.'
       : stud
         ? 'Best five of your seven cards.'
@@ -94,6 +116,7 @@ export function GameGuide({ variantId, config }: { variantId: string; config?: T
           <li key={i}>{r}</li>
         ))}
       </ol>
+      {RANKING_FOR[v.id] && <LowRankingTable ranking={RANKING_FOR[v.id]} heading />}
     </div>
   );
 }

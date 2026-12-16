@@ -614,7 +614,11 @@ export class Room {
         person.timeouts += 1;
         if (here) this.chat(`${person.name} ran out of time.`);
         const cur = this.data.session!;
-        if (dt) return this.update(drawCards(cur, seat, []));
+        if (dt) {
+          // Out of time: stand pat, or (when cards must be thrown away or passed) let the game pick sensibly.
+          const t = getDrawTurn(cur.game);
+          return this.update(drawCards(cur, seat, t && t.minDiscard ? getBotDraw(cur.game, () => this.deps.random()) : []));
+        }
         const legal = getLegalActions(cur.game)!;
         this.update(act(cur, seat, legal.canCheck ? { type: 'check' } : { type: 'fold' }));
       });

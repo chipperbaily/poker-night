@@ -140,7 +140,7 @@ export function wildFor(settings: GameSettings, variantId: string): WildId {
 }
 
 function anteFor(variantId: string, bigBlind: number): number {
-  return variantId === 'stud' ? Math.max(1, Math.round(bigBlind / 10)) : 0;
+  return getVariant(variantId).forcedBets === 'bring-in' ? Math.max(1, Math.round(bigBlind / 10)) : 0;
 }
 
 /** The games used by rotation and dealer's choice. */

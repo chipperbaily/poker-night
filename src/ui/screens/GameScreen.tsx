@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { canStartHand, cardToInt, describeWild, getLegalActions, getPlayerView, getVariant, listBettingStructures, PlayerAction, wildRuleFor } from '../../engine';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { canStartHand, describeWild, getLegalActions, getPlayerView, getVariant, isDrawGame, isStudGame, listBettingStructures, PlayerAction, wildRuleFor } from '../../engine';
 import { applyAnimSpeed } from '../motion';
 import { Tour } from '../components/Tour';
-import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
+import { CoachAdvice, drawsLeft, getCoachAdvice, suggestDraw } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
 import { ShareDialog } from '../components/ShareDialog';
 import { GameSwitchDialog } from '../components/GameSwitch';
@@ -218,8 +218,13 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     return () => clearTimeout(t);
   }, [coachOn, session.game, session.model]);
   const wildRule = wildRuleFor(session.game.config, session.game.hand);
-  const drawSuggest =
-    coachOn && g.humanDrawTurn ? chooseDiscards(me.holeCards.map(cardToInt), () => 0.5, wildRule).slice(0, g.humanDrawTurn.maxDiscard) : null;
+  // The coach's pick for a draw, throw-away or pass (from your own view only).
+  const drawSuggest = useMemo(
+    () => (coachOn && g.humanDrawTurn ? suggestDraw(getPlayerView(session.game, HUMAN_SEAT), HUMAN_SEAT, () => 0.5) : null),
+    [coachOn, !!g.humanDrawTurn, session.game], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const curVariant = getVariant(session.game.config.variantId);
+  const myDrawsLeft = hand && isDrawGame(curVariant) ? drawsLeft(session.game, curVariant, HUMAN_SEAT) : 0;
 
   // Deal the first hand straight away for a brand-new game.
   useEffect(() => {
@@ -255,13 +260,14 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               board={tableReplay ? tableReplay.steps[tableReplay.k].state.hand?.board ?? [] : hand?.board ?? []}
               variantId={tableReplay ? tableReplay.steps[tableReplay.k].state.config.variantId : session.game.config.variantId}
               idle={tableReplay ? undefined : insightIdle}
-              drawPhase={!tableReplay && session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
+              drawPhase={!tableReplay && myDrawsLeft > 0 && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
+              drawsLeft={Math.max(1, myDrawsLeft)}
             />
   );
   const tableInfo = (
         <>
           {hand ? `Hand #${hand.number}` : 'New table'} ·{' '}
-          {session.game.config.variantId === 'stud'
+          {isStudGame(curVariant)
             ? `Ante ${money(session.game.config.ante)} · Bring-in ${money(session.game.config.smallBlind)}`
             : `Blinds ${money(session.game.config.smallBlind)}/${money(session.game.config.bigBlind)}`}
           {level && ` · Level ${level.level}`} · {session.game.config.bettingId.replace('-', ' ')}{session.game.config.variantId !== 'holdem' && ` ${getVariant(session.game.config.variantId).name}`}
@@ -341,7 +347,15 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             ) : session.status !== 'playing' ? (
               <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} online={online} />
             ) : g.humanDrawTurn ? (
-              <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} suggest={drawSuggest} />
+              <DrawBar
+                key={`${hand!.number}-${hand!.events.length}`}
+                cards={me.holeCards}
+                turn={g.humanDrawTurn}
+                passTo={g.humanDrawTurn.passTo !== undefined ? session.game.seats[g.humanDrawTurn.passTo].name : undefined}
+                drawsLeft={myDrawsLeft}
+                onDraw={g.humanDraw}
+                suggest={drawSuggest}
+              />
             ) : humanTurn && legal && pending ? (
               <div className="grace-bar" role="status">
                 <div className="grace-text">
@@ -402,9 +416,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 ) : online && online.status !== 'open' ? (
                   <span className="wait-online wait-lost">⚠ Connection lost. Reconnecting… your seat is safe.</span>
                 ) : online && g.thinking !== null ? (
-                  <WaitingOn online={online} seat={g.thinking} name={session.game.seats[g.thinking].name} isBot={!session.game.seats[g.thinking].isHuman} drawing={hand?.phase === 'draw'} />
+                  <WaitingOn online={online} seat={g.thinking} name={session.game.seats[g.thinking].name} isBot={!session.game.seats[g.thinking].isHuman} drawing={hand?.phase === 'draw' ? drawWord(hand.drawMode) : ''} />
                 ) : g.thinking !== null
-                  ? <>{`Waiting for ${session.game.seats[g.thinking].name}${hand?.phase === 'draw' ? ' to draw' : ''}…`}</>
+                  ? <>{`Waiting for ${session.game.seats[g.thinking].name}${hand?.phase === 'draw' ? drawWord(hand.drawMode) : ''}…`}</>
                   : hand?.phase === 'street-end'
                     ? hand.street === 'river' || session.game.seats.filter((p) => p.status === 'active' || p.status === 'allin').length < 2
                       ? 'Betting is over…'
@@ -971,14 +985,19 @@ function ConnPill({ online, onClick }: { online: OnlineProps; onClick: () => voi
 }
 
 /** Who the table is waiting on, and how long they have. */
-function WaitingOn({ online, seat, name, isBot, drawing }: { online: OnlineProps; seat: number; name: string; isBot: boolean; drawing: boolean }) {
+/** What someone is doing in a card-picking phase, for "Waiting for X ...". */
+function drawWord(mode: 'draw' | 'discard' | 'pass' | undefined): string {
+  return mode === 'pass' ? ' to pick cards to pass' : mode === 'discard' ? ' to throw a card away' : ' to draw';
+}
+
+function WaitingOn({ online, seat, name, isBot, drawing }: { online: OnlineProps; seat: number; name: string; isBot: boolean; drawing: string }) {
   const left = useSecondsLeft(online);
   const person = online.room.players.find((p) => p.seat === seat);
   const away = !!person && !person.connected;
   return (
     <span className={`wait-online ${away ? 'wait-away' : ''}`}>
       {isBot ? '🤖' : away ? '💤' : '⏳'} Waiting on <strong>{name}</strong>
-      {drawing ? ' to draw' : ''}
+      {drawing}
       {isBot ? ' (bot)' : away ? ' (away: auto-check/fold' : ''}
       {left !== null ? (away ? ` in ${left}s)` : ` · ${left}s`) : away ? ')' : ''}
       {!isBot && !away && left === null && ' (no time limit)'}

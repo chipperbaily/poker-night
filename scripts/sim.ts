@@ -1,10 +1,10 @@
 // Bot sanity simulation: npx tsx scripts/sim.ts
-import { advanceAll, applyAction, applyDraw, createGame, GameState, getDrawTurn, Rng, startHand } from '../src/engine';
+import { advanceAll, applyAction, applyDraw, createGame, GameState, getDrawTurn, getVariant, Rng, startHand } from '../src/engine';
 import { BotMeta, Difficulty, emptyModel, getBotAction, getBotDraw, observeHand, tendencies } from '../src/bots';
 
 async function run(spec: [string, Difficulty][], hands: number, seed: number, variantId = 'holdem', bettingId = 'no-limit') {
   let s: GameState = createGame(
-    { variantId, bettingId, smallBlind: 5, bigBlind: 10, ante: variantId === 'stud' ? 1 : 0, startingStack: 1000 },
+    { variantId, bettingId, smallBlind: 5, bigBlind: 10, ante: getVariant(variantId).forcedBets === 'bring-in' ? 1 : 0, startingStack: 1000 },
     spec.map(([p, d], i) => ({ id: `${p}-${d}-${i}`, name: `${p}/${d}`, isHuman: false, meta: { strategyId: 'heuristic', personalityId: p, difficulty: d } as BotMeta })),
     seed,
   );

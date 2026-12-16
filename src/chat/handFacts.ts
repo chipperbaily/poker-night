@@ -4,7 +4,7 @@
  * shown, who folded when), and checks a line of talk against it so a line
  * that gets the facts wrong is thrown away instead of shown.
  */
-import { CATEGORY_NAMES, cardToString, describeWild, getVariant, HandCategory, wildRuleFor } from '../engine';
+import { CATEGORY_NAMES, cardToString, describeWild, getVariant, HandCategory, isDrawGame, isPassGame, isStudGame, wildRuleFor } from '../engine';
 import type { GameState } from '../engine';
 
 export interface HandFacts {
@@ -24,15 +24,28 @@ export interface HandFacts {
   speakerWon: boolean;
   /** Betting-round words this game doesn't have. */
   badStreets: string[];
+  /** Lowball game: high-hand words (pair, flush...) mean something else, so they aren't checked. */
+  lowball?: boolean;
 }
 
 const HUMAN = 0;
 
+const ORDINAL: Record<string, string> = { draw1: 'first', draw2: 'second', draw3: 'third', roll1: 'first', roll2: 'second', roll3: 'third', roll4: 'fourth' };
+
 function streetWord(variantId: string, street: string): string {
-  const first = getVariant(variantId).streets[0].name;
-  if (street === first) return variantId === 'draw' ? 'before the draw' : variantId === 'stud' ? 'on third street' : 'before the flop';
-  if (variantId === 'draw') return 'after the draw';
-  if (variantId === 'stud') return `on ${street} street`;
+  const v = getVariant(variantId);
+  const first = v.streets[0].name;
+  if (isDrawGame(v)) {
+    if (street === first) return v.streets.filter((x) => x.draw).length > 1 ? 'before the first draw' : 'before the draw';
+    return ORDINAL[street] ? `after the ${ORDINAL[street]} draw` : 'after the draw';
+  }
+  if (isStudGame(v)) return street === first ? 'on third street' : `on ${street} street`;
+  if (isPassGame(v)) {
+    if (street === first) return 'before the passing';
+    if (street === 'pass') return 'after the passing';
+    return `after the ${ORDINAL[street] ?? ''} roll-up`.replace('  ', ' ');
+  }
+  if (street === first) return 'before the flop';
   return `on the ${street}`;
 }
 
@@ -79,7 +92,8 @@ export function handFacts(g: GameState, speaker: number): HandFacts | null {
 
   const human = handOf(HUMAN);
   const streets = getVariant(v).streets.map((s) => s.name);
-  const badStreets = ['flop', 'turn', 'river'].filter((w) => !streets.includes(w) && !(v === 'stud' && w === 'river'));
+  // Seventh street is also called the river.
+  const badStreets = ['flop', 'turn', 'river'].filter((w) => !streets.includes(w) && !(isStudGame(getVariant(v)) && w === 'river'));
   return {
     text: lines.join('\n'),
     speaker: g.seats[speaker].name.toLowerCase(),
@@ -91,6 +105,7 @@ export function handFacts(g: GameState, speaker: number): HandFacts | null {
     speakerCat: mine ? mine.hand.category : null,
     speakerWon: winners.includes(speaker),
     badStreets,
+    lowball: !!getVariant(v).lowball,
   };
 }
 
@@ -147,7 +162,7 @@ export function lineProblem(line: string, f: HandFacts): string | null {
   } else {
     if (/\b(folded|fold) (quick|fast)|\b(y'all|you all|everyone|everybody|all of you) folded\b|\bnobody called\b|\bno one called\b|\bwithout a fight\b|\bfolded like\b/.test(t))
       return 'it went to a showdown; not everyone folded';
-    for (const m of mentions(t)) {
+    for (const m of f.lowball ? [] : mentions(t)) {
       if (m.owner === 'your' && f.humanCat === null) return "the human's cards were not shown";
       if (m.owner === 'my' && f.speakerCat === null) return 'your cards were not shown';
       if (m.owner === 'your' && f.humanCat !== null && m.cat !== f.humanCat)

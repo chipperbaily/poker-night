@@ -69,6 +69,7 @@ export function describeShowdown(game: GameState): Drama | null {
   }
 
   const handOf = (seat: number) => r.hands.find((x) => x.seat === seat)!;
+  if (getVariant(game.config.variantId).lowball) return lowballDrama(game, pot.winners, pot.eligible.filter((x) => !pot.winners.includes(x)).map(handOf), handOf(pot.winners[0]));
   const winner = handOf(pot.winners[0]);
   const losers = pot.eligible.filter((s) => !pot.winners.includes(s)).map(handOf).sort((a, b) => b.hand.score - a.hand.score);
   const W = winner.hand;
@@ -146,5 +147,35 @@ export function describeShowdown(game: GameState): Drama | null {
     headline: `${cat}${W.category >= HandCategory.Straight ? '!!' : '!'}`,
     subline: `${wName}'s ${W.description} beats ${lName}'s ${L.description}`,
     margin, closeness, tag: 'beats',
+  };
+}
+
+/** Lowball games: the lowest hand wins, so the call-outs are about how low. */
+function lowballDrama(game: GameState, winners: number[], losers: { seat: number; hand: { score: number; description: string; tiebreak: number[]; category: HandCategory; cards: Card[] } }[], winner: { seat: number; hand: { description: string; tiebreak: number[]; category: HandCategory; cards: Card[] } }): Drama {
+  const v = getVariant(game.config.variantId);
+  const name = (i: number) => game.seats[i].name;
+  const W = winner.hand;
+  const top = W.tiebreak[0];
+  const lowWord = (x: number) => (x === 1 ? 'ACE' : rankName(x).toUpperCase());
+  if (winners.length > 1) {
+    return { headline: 'SPLIT POT!', subline: `${winners.map(name).join(' and ')} both have ${W.description}`, margin: 'tie', closeness: 100, tag: 'split' };
+  }
+  let headline: string;
+  if (v.id === 'badugi') headline = W.cards.length === 4 ? (top <= 4 ? 'THE PERFECT BADUGI!' : `${lowWord(top)}-HIGH BADUGI!`) : `${W.cards.length}-CARD HAND HOLDS UP!`;
+  else if (W.category !== HandCategory.HighCard) headline = 'NOBODY MADE A LOW!';
+  else if (v.id === 'razz' && top === 5) headline = 'THE WHEEL!';
+  else if (v.id === 'deuce-seven' && W.tiebreak.join() === '7,5,4,3,2') headline = 'THE NUMBER ONE: 7-5-4-3-2!';
+  else headline = `${lowWord(top)} LOW WINS!`;
+  const L = [...losers].sort((a, b) => b.hand.score - a.hand.score)[0];
+  if (!L) return { headline, subline: `${name(winner.seat)} wins with ${W.description}`, margin: null, closeness: null, tag: 'beats' };
+  const why = v.explain?.(W as never, L.hand as never) ?? 'the lowest hand wins';
+  const sameTop = L.hand.tiebreak[0] === top && L.hand.cards.length === W.cards.length && L.hand.category === W.category;
+  const margin: Margin = sameTop ? 'razor' : Math.abs((L.hand.tiebreak[0] ?? 0) - top) <= 1 ? 'close' : 'clear';
+  return {
+    headline,
+    subline: `${name(winner.seat)}'s ${W.description} beats ${name(L.seat)}'s ${L.hand.description}: ${why}`,
+    margin,
+    closeness: margin === 'razor' ? 90 : margin === 'close' ? 75 : 50,
+    tag: sameTop ? 'kicker' : 'beats',
   };
 }
