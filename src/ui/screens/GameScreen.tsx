@@ -37,6 +37,12 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules'>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [replay, setReplay] = useState<number | null>(null);
+  // Newly earned achievements pop up for a few seconds.
+  useEffect(() => {
+    if (!g.newAchievements.length) return;
+    const t = setTimeout(g.clearAchievements, 6000);
+    return () => clearTimeout(t);
+  }, [g.newAchievements]); // eslint-disable-line react-hooks/exhaustive-deps
   const replayRecord = replay === null ? null : session.history.find((r) => r.number === replay) ?? null;
   const hand = session.game.hand;
   const me = session.game.seats[HUMAN_SEAT];
@@ -175,6 +181,19 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} onReplay={setReplay} />
       </main>
 
+      {g.newAchievements.length > 0 && (
+        <div className="ach-toast" onClick={g.clearAchievements}>
+          {g.newAchievements.map((a) => (
+            <div key={a.id} className="ach-toast-row">
+              <span className="ach-icon">{a.icon}</span>
+              <div>
+                <div className="ach-toast-title">Achievement unlocked: {a.name}</div>
+                <div className="small">{a.description}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {replayRecord && <ReplayDialog record={replayRecord} seats={session.game.seats} onClose={() => setReplay(null)} />}
       {dialog === 'rules' && <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} />}
       {dialog === 'save' && (

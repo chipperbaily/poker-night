@@ -38,6 +38,8 @@ Texas Hold'em, Short Deck (flush beats full house), Omaha, Omaha Hi-Lo (split hi
 - **Card colors:** ⚙ Settings → Card colors. The default 4-color deck makes clubs green and diamonds blue so spades and clubs are easy to tell apart. "Classic" goes back to red/black.
 - **Coach mode:** tap 🎓 in the top bar. On your turn it shows your chance to win, the pot odds you need, and a suggested play with a one-line reason (the suggested button glows; a "🎓 Coach" bet size appears by the slider). In Five Card Draw it suggests which cards to throw. It sees only what you see.
 - **Hand replayer:** after a hand, tap 🎬 Review (or History → a hand → Replay) to step through it action by action. At each of your decisions the coach marks it ✓ good, ≈ fine or ✗ worth a look, with a tip. Works whether coach mode is on or not.
+- **Stats & achievements:** 📊 on the home screen shows your rating chart, style (tight/loose, passive/aggressive), the coach's report card, results per game, winning hands and 20 achievements.
+- **Tables:** pick a table on the home screen. Riverboat, High Rollers, Shark Tank and Legends Lounge unlock as your best-ever rating climbs.
 - **Rating and session:** the ⭐ number is your player rating. It moves after every hand by how much you won or lost compared with the blinds (more on Hard, less on Easy), and busting out costs 20 points, so reckless all-ins hurt. The top bar also shows this session's win/loss.
 
 ## How the code is organised

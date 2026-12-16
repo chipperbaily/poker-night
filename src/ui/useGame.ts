@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDrawTurn, getLegalActions, PlayerAction } from '../engine';
 import { BotMeta, getBotAction, getBotDraw, getPersonality, tendencies } from '../bots';
 import { HandCategory } from '../engine';
-import { act, addChat, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
+import { Achievement, act, addChat, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
 import { ChatService } from '../chat/chat';
 import { SaveStore, SlotId } from '../storage/saves';
 
@@ -19,6 +19,8 @@ export function useGame(
   onProfile: (p: PlayerProfile) => void,
 ) {
   const [ratingDelta, setRatingDelta] = useState<number | null>(null);
+  /** Achievements earned by the hand that just ended (shown as a toast). */
+  const [newAchievements, setNewAchievements] = useState<Achievement[]>([]);
   const profileRef = useRef(profile);
   profileRef.current = profile;
   const [session, setSession] = useState(initial);
@@ -90,14 +92,16 @@ export function useGame(
     lastHandSeen.current = session.game.handsPlayed;
     store.save('auto', session);
     // Update your lasting rating and record.
-    let { profile: p, delta } = recordHand(profileRef.current, session);
+    let { profile: p, delta, unlocked } = recordHand(profileRef.current, session);
     if (session.settings.mode === 'tournament' && (session.status === 'won' || session.status === 'lost')) {
       const t = recordTournament(p, session);
       p = t.profile;
       delta += t.delta;
+      unlocked = [...unlocked, ...t.unlocked];
     }
     onProfile(p);
     setRatingDelta(delta);
+    if (unlocked.length) setNewAchievements(unlocked);
     void maybeTalkAfterHand(session, chat, (seat, name, text) =>
       setSession((cur) => addChat(cur, seat, name, text)),
     );
@@ -182,7 +186,7 @@ export function useGame(
     [chat],
   );
 
-  return { session, legal, humanTurn, humanDrawTurn, humanDraw, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings, ratingDelta };
+  return { session, legal, humanTurn, humanDrawTurn, humanDraw, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings, ratingDelta, newAchievements, clearAchievements: () => setNewAchievements([]) };
 }
 
 /**

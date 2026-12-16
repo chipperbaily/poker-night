@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings, PlayerProfile } from '../session';
+import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings, PlayerProfile, TablePreset } from '../session';
 import { loadProfile, saveProfile } from '../storage/profile';
 import { LocalSaveStore, SlotId } from '../storage/saves';
 import { ChatConfig, createChat, getChatConfig, saveChatConfig } from '../chat/chat';
 import { HomeScreen } from './screens/HomeScreen';
 import { NewGameScreen } from './screens/NewGameScreen';
 import { GameScreen } from './screens/GameScreen';
+import { StatsScreen } from './screens/StatsScreen';
 
-type Screen = { name: 'home' } | { name: 'setup' } | { name: 'game'; session: GameSession; key: number };
+type Screen = { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'game'; session: GameSession; key: number };
 
 const LAST_SETTINGS = 'holdem.lastSettings';
 
@@ -49,6 +50,7 @@ export function App() {
     if (session) setScreen({ name: 'game', session, key: Date.now() });
   };
 
+  if (screen.name === 'stats') return <StatsScreen profile={profile} onBack={() => setScreen({ name: 'home' })} />;
   if (screen.name === 'setup') {
     return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => setScreen({ name: 'home' })} />;
   }
@@ -75,6 +77,8 @@ export function App() {
       profile={profile}
       onQuickStart={() => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']) })}
       onNewGame={() => setScreen({ name: 'setup' })}
+      onStats={() => setScreen({ name: 'stats' })}
+      onTable={(t: TablePreset) => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']), ...t.settings })}
       onLoad={load}
       onDelete={(slot) => {
         store.clear(slot);

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { RulesDialog } from '../components/RulesDialog';
 import { SaveStore, SaveSummary, SlotId } from '../../storage/saves';
 import { money } from '../describe';
-import { bestSession, PlayerProfile, ratingTitle } from '../../session';
+import { bestSession, PlayerProfile, ratingTitle, TABLES, TablePreset, tableUnlocked } from '../../session';
 
 interface Props {
   store: SaveStore;
@@ -10,11 +10,13 @@ interface Props {
   profile: PlayerProfile;
   onQuickStart: () => void;
   onNewGame: () => void;
+  onStats: () => void;
+  onTable: (t: TablePreset) => void;
   onLoad: (slot: SlotId) => void;
   onDelete: (slot: SlotId) => void;
 }
 
-export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onLoad, onDelete }: Props) {
+export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, onTable, onLoad, onDelete }: Props) {
   const auto = saves.find((s) => s.slot === 'auto');
   const slots = saves.filter((s) => s.slot !== 'auto');
   const [rules, setRules] = useState(false);
@@ -40,9 +42,29 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onLoad, on
           New custom game
           <span className="btn-sub">Choose the game, opponents, stakes, limits, mode</span>
         </button>
-        <button className="btn btn-small" onClick={() => setRules(true)}>
-          📖 Hand rankings & rules
-        </button>
+        <div className="home-small-btns">
+          <button className="btn btn-small" onClick={onStats}>
+            📊 Stats & achievements
+          </button>
+          <button className="btn btn-small" onClick={() => setRules(true)}>
+            📖 Hand rankings & rules
+          </button>
+        </div>
+      </div>
+      <div className="tables">
+        <h3>Tables</h3>
+        <div className="table-grid">
+          {TABLES.map((t) => {
+            const open = tableUnlocked(t, profile);
+            return (
+              <button key={t.id} className={`table-tile ${open ? '' : 'locked'}`} disabled={!open} onClick={() => onTable(t)}>
+                <span className="table-icon">{open ? t.icon : '🔒'}</span>
+                <strong>{t.name}</strong>
+                <span className="small muted">{open ? t.blurb : `Reach ⭐${t.minRating.toLocaleString()} (${ratingTitle(t.minRating)}) to unlock`}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
       {rules && <RulesDialog onClose={() => setRules(false)} />}
       {slots.length > 0 && (
@@ -90,7 +112,7 @@ function ProfileCard({ p }: { p: PlayerProfile }) {
         <div><span>{pct(p.showdownsWon, p.showdowns)}</span>showdowns won</div>
         <div><span className={p.netChips >= 0 ? 'pos' : 'neg'}>{p.netChips >= 0 ? '+' : '−'}{money(Math.abs(p.netChips))}</span>lifetime</div>
         <div><span>{money(p.biggestPotWon)}</span>biggest pot</div>
-        <div><span>{money(bestSession(p))}</span>best game</div>
+        <div><span>{bestSession(p) >= 0 ? '' : '−'}{money(Math.abs(bestSession(p)))}</span>best game</div>
         <div><span>{p.busts}</span>busts</div>
         {p.tournamentsPlayed > 0 && <div><span>{p.tournamentsWon}/{p.tournamentsPlayed}</span>tournaments won</div>}
       </div>

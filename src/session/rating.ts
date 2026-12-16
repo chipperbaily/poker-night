@@ -4,7 +4,15 @@
  * Pure functions over plain JSON; storage lives in src/storage/profile.ts.
  */
 import { PlayerStats, BotMeta, Difficulty } from '../bots';
+import { getVariant, HandCategory } from '../engine';
+import { Achievement, allHardTable, checkAchievements, HandFacts } from './achievements';
 import { GameSession, HUMAN_SEAT } from './session';
+
+export interface GameTally {
+  hands: number;
+  won: number;
+  net: number;
+}
 
 export interface PlayerProfile {
   version: 1;
@@ -24,6 +32,17 @@ export interface PlayerProfile {
   ratingHistory: number[];
   /** How you play, as the bots have learned it. Carried into new games. */
   style: PlayerStats | null;
+  /** Results per game (variant id). */
+  byGame: Record<string, GameTally>;
+  /** Showdowns won, by the category of your winning hand. */
+  winningHands: Record<string, number>;
+  /** How the coach graded your decisions. */
+  coachGrades: { good: number; ok: number; mistake: number };
+  /** Pots won in a row right now, and the best run ever. */
+  streak: number;
+  bestStreak: number;
+  /** Achievement id -> when it was earned. */
+  achievements: Record<string, number>;
 }
 
 export const START_RATING = 1000;
@@ -33,6 +52,7 @@ export function emptyProfile(): PlayerProfile {
   return {
     version: 1, rating: START_RATING, peakRating: START_RATING, handsPlayed: 0, handsWon: 0, showdowns: 0, showdownsWon: 0,
     netChips: 0, biggestPotWon: 0, busts: 0, tournamentsPlayed: 0, tournamentsWon: 0, sessionNets: {}, ratingHistory: [], style: null,
+    byGame: {}, winningHands: {}, coachGrades: { good: 0, ok: 0, mistake: 0 }, streak: 0, bestStreak: 0, achievements: {},
   };
 }
 
@@ -64,10 +84,10 @@ export function sessionNet(s: GameSession): number {
  * for more, losses to them cost less. Going broke costs an extra 20 points,
  * so shoving every hand is a losing strategy for your rating too.
  */
-export function recordHand(profile: PlayerProfile, s: GameSession): { profile: PlayerProfile; delta: number } {
+export function recordHand(profile: PlayerProfile, s: GameSession): { profile: PlayerProfile; delta: number; unlocked: Achievement[] } {
   const h = s.game.hand;
   const r = h?.result;
-  if (!h || !r || h.startStacks[HUMAN_SEAT] === 0) return { profile, delta: 0 };
+  if (!h || !r || h.startStacks[HUMAN_SEAT] === 0) return { profile, delta: 0, unlocked: [] };
   const p: PlayerProfile = structuredClone(profile);
   const net = r.netChange[HUMAN_SEAT];
   const bb = s.game.config.bigBlind;
@@ -95,11 +115,54 @@ export function recordHand(profile: PlayerProfile, s: GameSession): { profile: P
   p.peakRating = Math.max(p.peakRating, p.rating);
   p.ratingHistory = [...p.ratingHistory, Math.round(p.rating)].slice(-200);
   p.style = s.model.players['human'] ?? p.style;
-  return { profile: p, delta };
+
+  // Per-game results, hand types, streaks and coach grades.
+  const variantId = s.game.config.variantId;
+  const g = p.byGame[variantId] ?? { hands: 0, won: 0, net: 0 };
+  p.byGame = { ...p.byGame, [variantId]: { hands: g.hands + 1, won: g.won + (net > 0 ? 1 : 0), net: g.net + net } };
+  const mine = r.hands.find((x) => x.seat === HUMAN_SEAT);
+  const showdownWin = mine && won > 0 ? mine.hand.category : null;
+  if (showdownWin !== null) p.winningHands = { ...p.winningHands, [showdownWin]: (p.winningHands[showdownWin] ?? 0) + 1 };
+  p.streak = net > 0 ? p.streak + 1 : net < 0 ? 0 : p.streak;
+  p.bestStreak = Math.max(p.bestStreak, p.streak);
+  const record = s.history[s.history.length - 1];
+  if (record?.number === h.number) for (const d of record.decisions ?? []) p.coachGrades[d.verdict]++;
+
+  const facts: HandFacts = {
+    won,
+    net,
+    bigBlind: bb,
+    showdownWin,
+    royal: showdownWin === HandCategory.StraightFlush && mine!.hand.tiebreak[0] === 14,
+    bluffWin: won > 0 && !r.hands.length && wasBluff(s),
+    stack: s.game.seats[HUMAN_SEAT].stack,
+    startingStack: s.settings.startingStack,
+    allHard: allHardTable(s.game.seats),
+    variantId,
+    tournamentWon: false,
+  };
+  const unlocked = checkAchievements(p, facts);
+  return { profile: p, delta, unlocked };
+}
+
+/** You won uncontested after betting last, holding no pair or better. */
+function wasBluff(s: GameSession): boolean {
+  const h = s.game.hand!;
+  const lastAction = [...h.events].reverse().find((e) => e.kind === 'action');
+  if (!lastAction || lastAction.kind !== 'action' || lastAction.seat !== HUMAN_SEAT) return false;
+  if (lastAction.action !== 'bet' && lastAction.action !== 'raise') return false;
+  if (lastAction.street === 'preflop') return false;
+  const hole = s.game.seats[HUMAN_SEAT].holeCards;
+  if (hole.length + h.board.length < 5) return false;
+  try {
+    return getVariant(s.game.config.variantId).bestHand(hole, h.board).category === HandCategory.HighCard;
+  } catch {
+    return false;
+  }
 }
 
 /** Bonus or penalty when a tournament ends. */
-export function recordTournament(profile: PlayerProfile, s: GameSession): { profile: PlayerProfile; delta: number } {
+export function recordTournament(profile: PlayerProfile, s: GameSession): { profile: PlayerProfile; delta: number; unlocked: Achievement[] } {
   const p: PlayerProfile = structuredClone(profile);
   const won = s.status === 'won';
   const field = s.settings.opponents + 1;
@@ -112,7 +175,7 @@ export function recordTournament(profile: PlayerProfile, s: GameSession): { prof
   p.rating = Math.max(100, p.rating + delta);
   p.peakRating = Math.max(p.peakRating, p.rating);
   p.ratingHistory = [...p.ratingHistory, Math.round(p.rating)].slice(-200);
-  return { profile: p, delta };
+  return { profile: p, delta, unlocked: checkAchievements(p, null) };
 }
 
 export function bestSession(p: PlayerProfile): number {
