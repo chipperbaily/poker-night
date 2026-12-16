@@ -8,7 +8,7 @@ import { ReplayBar } from '../components/ReplayBar';
 import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
 import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption, THEMES } from '../look';
 import { DrawBar } from '../components/DrawBar';
-import { getCoachOn, getPeekAlways, setCoachOn, setPeekAlways } from '../prefs';
+import { getCoachOn, getPeekAlways, getRealTable, setCoachOn, setPeekAlways, setRealTable } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus } from '../../chat/chat';
@@ -99,10 +99,18 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const canDeal = handOver && session.status === 'playing' && canStartHand(session.game);
 
   // Coach mode: work out advice from the player's own view once it's their turn.
-  const [coachOn, setCoachOnState] = useState(getCoachOn);
+  const [realTable, setRealTableState] = useState(getRealTable);
+  const toggleReal = (on: boolean) => {
+    setRealTable(on);
+    setRealTableState(on);
+  };
+  const [coachOnPref, setCoachOnState] = useState(getCoachOn);
+  // Real table mode switches the coach off too.
+  const coachOn = coachOnPref && !realTable;
   const toggleCoach = (on: boolean) => {
     setCoachOn(on);
     setCoachOnState(on);
+    if (on && realTable) toggleReal(false);
   };
   const [advice, setAdvice] = useState<CoachAdvice | null>(null);
   useEffect(() => {
@@ -170,6 +178,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             Session {net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
           <button className="btn btn-small" onClick={() => setDialog('save')}>Save</button>
+          {realTable && <span className="real-tag hide-phone" title="Real table mode: no hints (change in ⚙ Settings)">🃏 Real table</span>}
           <button className={`btn btn-small ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
             🎓{coachOn && <span className="hide-phone"> Coach on</span>}
           </button>
@@ -303,6 +312,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           chatConfig={chatConfig}
           onChatChange={onChatChange}
           profile={profile}
+          realTable={realTable}
+          onRealTable={toggleReal}
         />
       )}
 
@@ -356,7 +367,11 @@ function SettingsDialog({
   chatConfig,
   onChatChange,
   profile,
+  realTable,
+  onRealTable,
 }: {
+  realTable: boolean;
+  onRealTable: (on: boolean) => void;
   session: GameSession;
   onClose: () => void;
   onChange: (p: Partial<GameSession['settings']>) => void;
@@ -394,6 +409,12 @@ function SettingsDialog({
       <label className="field field-check">
         <input type="checkbox" checked={session.settings.autoDeal} onChange={(e) => onChange({ autoDeal: e.target.checked })} />
         <span>Deal the next hand automatically</span>
+      </label>
+      <label className="field field-check">
+        <input type="checkbox" checked={realTable} onChange={(e) => onRealTable(e.target.checked)} />
+        <span>
+          🃏 Real table mode: no hints. Hides the "Your hand" strip, draw suggestions, odds, board notes, coach marks and the coach.
+        </span>
       </label>
       <label className="field field-check">
         <input type="checkbox" checked={peekAlways} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />

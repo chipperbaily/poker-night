@@ -18,6 +18,16 @@ const PEEK_KEY = 'holdem.peekFolds';
 export const getPeekAlways = () => localStorage.getItem(PEEK_KEY) === '1';
 export const setPeekAlways = (on: boolean) => localStorage.setItem(PEEK_KEY, on ? '1' : '0');
 
+const REAL_KEY = 'holdem.realTable';
+/** Real table mode: no hand strip, odds, suggestions, board notes or coach. Just you and the cards. */
+export const getRealTable = () => localStorage.getItem(REAL_KEY) === '1';
+export function setRealTable(on: boolean) {
+  localStorage.setItem(REAL_KEY, on ? '1' : '0');
+  applyRealTable();
+}
+/** Hints are hidden with one class on the page. */
+export const applyRealTable = () => document.documentElement.classList.toggle('real-table', getRealTable());
+
 const COACH_KEY = 'holdem.coach';
 /** Coach mode: show win chance, pot odds and a suggested play on your turn. */
 export const getCoachOn = () => localStorage.getItem(COACH_KEY) === '1';

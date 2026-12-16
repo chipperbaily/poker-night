@@ -715,3 +715,9 @@ html.back-royal .card-back { background: repeating-linear-gradient(45deg, #6b4f1
   .topbar-btns .btn-small { padding-left: 8px; padding-right: 8px; }
   .topbar-stat { padding-left: 6px; padding-right: 6px; }
 }
+
+/* ---------- Real table mode: no hints */
+html.real-table .insight, html.real-table .odds, html.real-table .splash-sub,
+html.real-table .result-review-marks, html.real-table .result-review-tip, html.real-table .coach-pick-tag { display: none !important; }
+html.real-table .btn.coach-pick { box-shadow: none; }
+.real-tag { align-self: center; font-size: 0.8em; color: var(--gold); padding: 4px 8px; border: 1px solid var(--gold); border-radius: 12px; white-space: nowrap; }
