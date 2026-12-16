@@ -952,3 +952,12 @@ html.real-table .splash-layer, html.no-street-banner .splash-layer { display: no
 .tabs .tabs-toggle { flex: none; width: 46px; font-size: 1.1em; color: var(--text); border-left: 1px solid var(--line); }
 @media (min-width: 900px) { .tabs .tabs-toggle { display: none; } }
 @media (max-width: 899px) { .side-panel.collapsed .tabs button.on { border-bottom-color: transparent; color: var(--muted); } .tabs { touch-action: none; } }
+
+/* ---------- Phones: the coach goes under the Bet / Raise panel, never over the table */
+.coach-under-bet { display: none; }
+@media (max-width: 900px) {
+  .table-corner-br { display: none !important; }
+  .coach-under-bet { display: block; width: 100%; max-width: 700px; }
+  .coach-under-bet .coach { font-size: 0.8em; padding: 6px 10px; justify-content: flex-start; text-align: left; }
+}
+@media (max-width: 900px) { .controls { flex-direction: column; align-items: center; gap: 6px; } }

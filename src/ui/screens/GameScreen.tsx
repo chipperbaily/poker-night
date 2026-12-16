@@ -253,7 +253,10 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             ) : g.humanDrawTurn ? (
               <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} suggest={drawSuggest} />
             ) : humanTurn && legal ? (
-              <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} coach={advice} coachOn={coachOn} seatButtons />
+              <>
+                <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} coach={advice} coachOn={coachOn} seatButtons />
+                {coachOn && <div className="coach-under-bet">{<CoachBox advice={advice} />}</div>}
+              </>
             ) : hand?.phase === 'complete' && hand.result ? (
               <ResultPanel
                 game={session.game}
