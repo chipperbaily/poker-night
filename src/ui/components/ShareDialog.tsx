@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import qrcode from '../../vendor/qrcode';
+import { useEscape } from './useEscape';
 
 /** A QR code as an SVG (dark squares on white, with the quiet zone scanners need). */
 export function QrCode({ text, size = 220 }: { text: string; size?: number }) {
@@ -63,6 +64,7 @@ export function ShareDialog({ onClose }: { onClose: () => void }) {
       /* clipboard blocked: the link is shown to copy by hand */
     }
   };
+  useEscape(onClose);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>

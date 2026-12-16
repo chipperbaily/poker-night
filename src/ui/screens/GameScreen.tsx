@@ -29,6 +29,7 @@ import { HandInsight } from '../components/HandInsight';
 import { CoachBox } from '../components/CoachBox';
 import { SidePanel } from '../components/SidePanel';
 import type { RoomInfo } from '../../online/protocol';
+import { useEscape } from '../components/useEscape';
 
 interface Props {
   initial: GameSession;
@@ -737,6 +738,7 @@ function SettingsDialog({
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  useEscape(onClose);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useEscape } from './useEscape';
 
 /** Asks the AI coach once and shows the answer (or why it couldn't). */
 export function AiCoachDialog({ title, ask, onClose }: { title: string; ask: () => Promise<string | null>; onClose: () => void }) {
@@ -10,6 +11,7 @@ export function AiCoachDialog({ title, ask, onClose }: { title: string; ask: () 
       live = false;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEscape(onClose);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>

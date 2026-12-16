@@ -4,6 +4,7 @@ import type { DecisionReview, Verdict } from '../../bots';
 import { HandRecord, HUMAN_SEAT } from '../../session';
 import { describeEvent, money, youify } from '../describe';
 import { CardView } from './CardView';
+import { useEscape } from './useEscape';
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const VERDICT: Record<Verdict, { icon: string; label: string }> = {
@@ -69,6 +70,7 @@ export function ReplayDialog({ record, seats, onClose }: { record: HandRecord; s
   for (const d of decisions) counts[d.verdict]++;
   const nextDecision = decisionSteps.find((x) => x > k);
 
+  useEscape(onClose);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal modal-wide replay" onClick={(e) => e.stopPropagation()}>

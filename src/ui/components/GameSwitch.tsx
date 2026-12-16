@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { WildPicker } from './WildPicker';
 import { getVariant, listVariants, WildId } from '../../engine';
 import { bettingFor, GameSession, GameSettings, GameSwitch, handInProgress, mixGames, nextDealerSeat } from '../../session';
+import { useEscape } from './useEscape';
 
 const SWITCH_MODES: { v: GameSwitch; label: string; what: string }[] = [
   { v: 'fixed', label: 'Stay on one game', what: 'The game only changes when you pick a new one.' },
@@ -104,6 +105,7 @@ export function GameSwitchDialog({
     if (next !== (session.nextGame ?? cur)) onPick(next === cur && !handInProgress(session) ? null : next);
     onClose();
   };
+  useEscape(onClose);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
