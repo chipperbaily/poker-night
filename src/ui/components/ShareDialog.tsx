@@ -30,7 +30,7 @@ interface Lan {
 /** The game online (GitHub Pages), for sharing from a copy that only runs on this PC. */
 export const PUBLIC_URL = 'https://chipperbaily.github.io/poker-night/';
 /** Every place the game is published online. */
-const ONLINE = [PUBLIC_URL, 'https://chipper-poker-night.netlify.app/'];
+const ONLINE = [PUBLIC_URL];
 
 const isLocal = (host: string) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 

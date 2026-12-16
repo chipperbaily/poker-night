@@ -51,6 +51,8 @@ export interface StrengthOptions {
   iterations: number;
   /** Use learned opponent tendencies. */
   usesModel: boolean;
+  /** Hard: weigh how aggressive each bettor usually is when reading their bets. */
+  exploits?: boolean;
   /** How much to read strength into opponents' bets and calls, 0..1 */
   readsBets: number;
 }
@@ -91,8 +93,14 @@ export function seatEquity(view: GameState, seat: number, model: OpponentModel, 
   const postflopRole = postflopActions(view);
   const connect = opponents.map(({ s, i }) => {
     if (opts.readsBets === 0) return 0;
-    const bluffy = opts.usesModel ? tendencies(model, s.id).bluffiness : 0.2;
-    if (postflopRole.aggressors.has(i)) return opts.readsBets * clamp(1 - bluffy, 0.4, 0.95);
+    const t = opts.usesModel ? tendencies(model, s.id) : null;
+    const bluffy = t ? t.bluffiness : 0.2;
+    if (postflopRole.aggressors.has(i)) {
+      let read = clamp(1 - bluffy, 0.4, 0.95);
+      // A usually-passive player who bets means it; a habitual aggressor bets with more air.
+      if (opts.exploits && t) read = clamp(read + (0.45 - t.aggression) * 0.5 * t.confidence, 0.35, 0.98);
+      return opts.readsBets * read;
+    }
     if (postflopRole.callers.has(i)) return opts.readsBets * 0.6;
     return 0;
   });

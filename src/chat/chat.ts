@@ -71,7 +71,7 @@ export function chatModelFor(c: ChatConfig): ChatModel {
 
 /**
  * "Claude Code (this PC)" only works under `npm run dev`, opened on the PC itself:
- * not on a hosted copy (Netlify) and not from a phone on the Wi-Fi.
+ * not on the hosted copy (GitHub Pages) and not from a phone on the Wi-Fi.
  */
 export function localChatPossible(): boolean {
   if (!import.meta.env.DEV || typeof location === 'undefined') return false;
