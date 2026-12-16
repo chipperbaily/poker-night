@@ -61,8 +61,8 @@ export function youify(text: string): string {
   return text
     .replace(/(\w[ (]+)You's\b/g, '$1your')
     .replace(/\bYou's\b/g, 'Your')
-    .replace(/\bYou (posts|calls|checks|folds|bets|raises|wins|splits|has|is)\b/g, (_, v: string) =>
-      `You ${({ posts: 'post', calls: 'call', checks: 'check', folds: 'fold', bets: 'bet', raises: 'raise', wins: 'win', splits: 'split', has: 'have', is: 'are' } as Record<string, string>)[v]}`,
+    .replace(/\bYou (posts|calls|checks|folds|bets|raises|wins|splits|has|is|was|draws|stands)\b/g, (_, v: string) =>
+      `You ${({ posts: 'post', calls: 'call', checks: 'check', folds: 'fold', bets: 'bet', raises: 'raise', wins: 'win', splits: 'split', has: 'have', is: 'are', was: 'were', draws: 'draw', stands: 'stand' } as Record<string, string>)[v]}`,
     )
     .replace(/\b(and|&) You (split|splits)\b/g, '$1 You split')
     .replace(/\bbut You\b/g, 'but you')

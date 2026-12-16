@@ -5,9 +5,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDrawTurn, getLegalActions, PlayerAction } from '../engine';
-import { BotMeta, getBotAction, getBotDraw, getPersonality, tendencies } from '../bots';
+import { BotMeta, getBotAction, getBotDraw, getCharacter, getPersonality, tendencies } from '../bots';
 import { HandCategory } from '../engine';
-import { Achievement, act, addChat, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
+import { Achievement, act, addChat, rivalryLabel, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
 import { ChatService } from '../chat/chat';
 import { SaveStore, SlotId } from '../storage/saves';
 
@@ -104,6 +104,7 @@ export function useGame(
     if (unlocked.length) setNewAchievements(unlocked);
     void maybeTalkAfterHand(session, chat, (seat, name, text) =>
       setSession((cur) => addChat(cur, seat, name, text)),
+      p,
     );
   }, [session, store, chat]);
 
@@ -176,7 +177,7 @@ export function useGame(
         speaker: pick.p.name,
         personality: `${pers.name}: ${pers.style}`,
         voice: pers.voice,
-        tableReads: tableReads(cur, pick.i),
+        tableReads: tableReads(cur, pick.i, profileRef.current),
         situation: publicSituation(cur),
         recent: cur.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
         humanSaid: text,
@@ -193,8 +194,17 @@ export function useGame(
  * What the table has noticed about each other player's style, from public
  * play only (the same stats the bots learn from).
  */
-function tableReads(s: GameSession, speaker: number): string[] {
+function tableReads(s: GameSession, speaker: number, profile?: PlayerProfile): string[] {
   const out: string[] = [];
+  // Your own history with the human, if you're one of the regulars.
+  const meta = s.game.seats[speaker]?.meta as BotMeta | undefined;
+  const c = getCharacter(meta?.castId);
+  const rec = c && profile?.rivals[c.id];
+  if (c) out.push(`You are ${c.name} "${c.nickname}": ${c.bio}`);
+  if (rec && rec.hands >= 10) {
+    const lost = rec.showdowns - rec.beatThem;
+    out.push(`Your history with the human: ${rec.hands} hands together; they beat you ${rec.beatThem} of ${rec.showdowns} showdowns and are ${rec.net >= 0 ? 'up' : 'down'} $${Math.abs(Math.round(rec.net))} against you${rivalryLabel(rec) ? ` (${rivalryLabel(rec)!.label === 'Nemesis' ? 'you own them' : lost < rec.beatThem ? 'a grudge: you want revenge' : 'a real rivalry'})` : ''}`);
+  }
   s.game.seats.forEach((p, i) => {
     if (i === speaker || p.stack + p.totalBet <= 0) return;
     const stats = s.model.players[p.id];
@@ -240,6 +250,7 @@ async function maybeTalkAfterHand(
   s: GameSession,
   chat: ChatService,
   post: (seat: number, name: string, text: string) => void,
+  profile?: PlayerProfile,
 ) {
   if (!chat.enabled || Math.random() > 0.45) return;
   const r = s.game.hand?.result;
@@ -257,7 +268,7 @@ async function maybeTalkAfterHand(
     speaker: seat.name,
     personality: `${pers.name}: ${pers.style}`,
     voice: pers.voice,
-    tableReads: tableReads(s, i),
+    tableReads: tableReads(s, i, profile),
     situation: `${r.summary.join('; ')}${shown ? `. ${shown}` : ''}${bluffNote(s)}. You ${n > 0 ? 'won' : 'lost'} $${Math.abs(n)} this hand.`,
     recent: s.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
   });

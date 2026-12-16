@@ -1,5 +1,6 @@
 import { CATEGORY_NAMES, HandCategory, listVariants } from '../../engine';
-import { ACHIEVEMENTS, bestSession, PlayerProfile, ratingTitle } from '../../session';
+import { ACHIEVEMENTS, bestSession, PlayerProfile, ratingTitle, rivalryLabel } from '../../session';
+import { CAST, getPersonality } from '../../bots';
 import { money } from '../describe';
 
 const TITLE_STEPS = [900, 1000, 1100, 1250, 1400, 1600];
@@ -116,6 +117,35 @@ export function StatsScreen({ profile: p, onBack }: { profile: PlayerProfile; on
             <span className="v-good">✓ Good</span><Bar value={grades.good} max={graded} className="fill-good" /><b>{pct(grades.good, graded)}%</b>
             <span className="v-ok">≈ Fine</span><Bar value={grades.ok} max={graded} className="fill-ok" /><b>{pct(grades.ok, graded)}%</b>
             <span className="v-mistake">✗ Worth a look</span><Bar value={grades.mistake} max={graded} className="fill-mistake" /><b>{pct(grades.mistake, graded)}%</b>
+          </div>
+        )}
+      </section>
+
+      <section className="stats-card">
+        <h3>The regulars <span className="muted">{Object.keys(p.rivals).length} of {CAST.length} met</span></h3>
+        {Object.keys(p.rivals).length === 0 ? (
+          <p className="muted">The same characters keep turning up at your tables. Play with them and rivalries will build up here.</p>
+        ) : (
+          <div className="rival-list">
+            {CAST.filter((c) => p.rivals[c.id])
+              .sort((a, b) => p.rivals[b.id].hands - p.rivals[a.id].hands)
+              .map((c) => {
+                const r = p.rivals[c.id];
+                const tag = rivalryLabel(r);
+                return (
+                  <div key={c.id} className="rival-row" title={c.bio}>
+                    <span className="ach-icon">{c.avatar}</span>
+                    <div className="rival-who">
+                      <strong>{c.name}</strong> <span className="muted">"{c.nickname}" · {getPersonality(c.personalityId).name}</span>
+                      <div className="small muted">
+                        {r.hands} hands · showdowns {r.beatThem}-{r.showdowns - r.beatThem} ·{' '}
+                        <span className={r.net > 0 ? 'pos' : r.net < 0 ? 'neg' : ''}>{r.net >= 0 ? '+' : '−'}{money(Math.abs(Math.round(r.net)))}</span>
+                      </div>
+                    </div>
+                    {tag && <span className={`rival-tag rival-${tag.label === 'Nemesis' ? 'nemesis' : tag.label === 'Rival' ? 'rival' : 'pigeon'}`}>{tag.icon} {tag.label}</span>}
+                  </div>
+                );
+              })}
           </div>
         )}
       </section>

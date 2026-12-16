@@ -4,7 +4,7 @@
  */
 import { BotMeta } from '../bots';
 import { HandCategory } from '../engine';
-import type { PlayerProfile } from './rating';
+import { rivalryLabel, type PlayerProfile } from './rating';
 import type { GameSettings } from './settings';
 
 /** What happened in the hand that just finished, as far as achievements care. */
@@ -55,6 +55,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'shark-slayer', icon: '🦈', name: 'Shark Slayer', description: 'Be up 50 big blinds in a game where every bot is on Hard.', check: (_p, f) => !!f && f.allHard && f.stack >= f.startingStack + 50 * f.bigBlind },
   { id: 'tournament', icon: '🏆', name: 'Champion', description: 'Win a tournament.', check: (p) => p.tournamentsWon >= 1 },
   { id: 'all-games', icon: '🎲', name: 'Card Shark', description: 'Win a hand in every game: Hold\'em, Short Deck, Omaha, Hi-Lo, Stud and Draw.', check: (p) => VARIANTS.every((v) => (p.byGame[v]?.won ?? 0) > 0) },
+  { id: 'regulars', icon: '👋', name: 'Know the Room', description: 'Play with 12 different regulars.', check: (p) => Object.keys(p.rivals).length >= 12 },
+  { id: 'nemesis', icon: '😈', name: 'Arch-Nemesis', description: 'Have a regular win most of your showdowns against them.', check: (p) => Object.values(p.rivals).some((r) => rivalryLabel(r)?.label === 'Nemesis') },
   { id: 'student', icon: '🎓', name: 'Good Student', description: 'Make 50 decisions the coach rates as good.', check: (p) => p.coachGrades.good >= 50 },
   { id: 'shark-title', icon: '⭐', name: 'Shark', description: 'Reach a rating of 1,250.', check: (p) => p.peakRating >= 1250 },
   { id: 'legend-title', icon: '🌟', name: 'Legend', description: 'Reach a rating of 1,600.', check: (p) => p.peakRating >= 1600 },

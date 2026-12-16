@@ -40,6 +40,7 @@ Texas Hold'em, Short Deck (flush beats full house), Omaha, Omaha Hi-Lo (split hi
 - **Hand replayer:** after a hand, tap 🎬 Review (or History → a hand → Replay) to step through it action by action. At each of your decisions the coach marks it ✓ good, ≈ fine or ✗ worth a look, with a tip. Works whether coach mode is on or not.
 - **Stats & achievements:** 📊 on the home screen shows your rating chart, style (tight/loose, passive/aggressive), the coach's report card, results per game, winning hands and 20 achievements.
 - **Tables:** pick a table on the home screen. Riverboat, High Rollers, Shark Tank and Legends Lounge unlock as your best-ever rating climbs.
+- **The regulars:** 24 named characters (Victor "The Viper", Rosa, Slick Sam...) with their own faces, backstories and fixed styles keep turning up at your tables. Hover a face to read about them. After 15 hands together a rivalry forms: ⚔️ Rival, 😈 Nemesis or 🐦 Your pigeon, shown on their seat and in Stats. With table talk on, they remember the grudge.
 - **Rating and session:** the ⭐ number is your player rating. It moves after every hand by how much you won or lost compared with the blinds (more on Hard, less on Easy), and busting out costs 20 points, so reckless all-ins hurt. The top bar also shows this session's win/loss.
 
 ## How the code is organised

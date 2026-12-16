@@ -8,6 +8,28 @@ import { getVariant, HandCategory } from '../engine';
 import { Achievement, allHardTable, checkAchievements, HandFacts } from './achievements';
 import { GameSession, HUMAN_SEAT } from './session';
 
+/** Your record against one of the regulars. */
+export interface RivalRecord {
+  hands: number;
+  /** Showdowns where you both showed cards, and how many you won. */
+  showdowns: number;
+  beatThem: number;
+  /** Chips that moved between you (positive: you took theirs). */
+  net: number;
+}
+
+/** How a rivalry reads, once you've seen enough of each other. */
+export function rivalryLabel(r: RivalRecord | undefined): { label: string; icon: string; detail: string } | null {
+  if (!r || r.hands < 15) return null;
+  const lost = r.showdowns - r.beatThem;
+  const score = r.showdowns ? `${r.beatThem}-${lost} in showdowns` : 'no showdowns yet';
+  const chips = `${r.net >= 0 ? '+' : '-'}$${Math.abs(Math.round(r.net)).toLocaleString()}`;
+  const detail = `${score}, ${chips} over ${r.hands} hands`;
+  if (r.showdowns >= 5 && r.beatThem / r.showdowns <= 0.35) return { label: 'Nemesis', icon: '😈', detail };
+  if (r.showdowns >= 5 && r.beatThem / r.showdowns >= 0.65) return { label: 'Your pigeon', icon: '🐦', detail };
+  return { label: 'Rival', icon: '⚔️', detail };
+}
+
 export interface GameTally {
   hands: number;
   won: number;
@@ -43,6 +65,8 @@ export interface PlayerProfile {
   bestStreak: number;
   /** Achievement id -> when it was earned. */
   achievements: Record<string, number>;
+  /** Your record against each of the regulars (by character id). */
+  rivals: Record<string, RivalRecord>;
 }
 
 export const START_RATING = 1000;
@@ -52,7 +76,7 @@ export function emptyProfile(): PlayerProfile {
   return {
     version: 1, rating: START_RATING, peakRating: START_RATING, handsPlayed: 0, handsWon: 0, showdowns: 0, showdownsWon: 0,
     netChips: 0, biggestPotWon: 0, busts: 0, tournamentsPlayed: 0, tournamentsWon: 0, sessionNets: {}, ratingHistory: [], style: null,
-    byGame: {}, winningHands: {}, coachGrades: { good: 0, ok: 0, mistake: 0 }, streak: 0, bestStreak: 0, achievements: {},
+    byGame: {}, winningHands: {}, coachGrades: { good: 0, ok: 0, mistake: 0 }, streak: 0, bestStreak: 0, achievements: {}, rivals: {},
   };
 }
 
@@ -127,6 +151,24 @@ export function recordHand(profile: PlayerProfile, s: GameSession): { profile: P
   p.bestStreak = Math.max(p.bestStreak, p.streak);
   const record = s.history[s.history.length - 1];
   if (record?.number === h.number) for (const d of record.decisions ?? []) p.coachGrades[d.verdict]++;
+
+  // Rivalries with the regulars at the table.
+  const iWonPot = r.pots.some((x) => x.winners.includes(HUMAN_SEAT));
+  p.rivals = { ...p.rivals };
+  s.game.seats.forEach((seat, i) => {
+    const castId = (seat.meta as BotMeta | undefined)?.castId;
+    if (!castId || i === HUMAN_SEAT || h.startStacks[i] === 0) return;
+    const rec = { ...(p.rivals[castId] ?? { hands: 0, showdowns: 0, beatThem: 0, net: 0 }) };
+    rec.hands++;
+    if (mine && r.hands.some((x) => x.seat === i)) {
+      rec.showdowns++;
+      if (iWonPot && !r.pots.some((x) => x.winners.includes(i))) rec.beatThem++;
+    }
+    const theirs = r.netChange[i];
+    if (net > 0 && theirs < 0) rec.net += Math.min(net, -theirs);
+    if (net < 0 && theirs > 0) rec.net -= Math.min(-net, theirs);
+    p.rivals[castId] = rec;
+  });
 
   const facts: HandFacts = {
     won,

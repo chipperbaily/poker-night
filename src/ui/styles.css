@@ -567,3 +567,13 @@ input { font: inherit; }
 .ach-toast-title { font-weight: 800; color: #ffd479; }
 .ach-toast { animation: achpop 0.6s ease-out; }
 @keyframes achpop { 0% { transform: translateX(-50%) scale(0.4); opacity: 0; } 60% { transform: translateX(-50%) scale(1.08); opacity: 1; } 100% { transform: translateX(-50%) scale(1); } }
+
+/* ---------- regulars and rivalries */
+.rival-badge { font-size: 0.85em; margin: 0 2px; cursor: help; }
+.rival-list { display: flex; flex-direction: column; gap: 6px; }
+.rival-row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 10px; background: var(--panel-2); }
+.rival-who { flex: 1; min-width: 0; }
+.rival-tag { font-size: 0.8em; font-weight: 800; padding: 2px 8px; border-radius: 8px; white-space: nowrap; }
+.rival-nemesis { background: rgba(255, 120, 120, 0.18); color: #ff9b9b; }
+.rival-rival { background: rgba(255, 212, 121, 0.15); color: #ffd479; }
+.rival-pigeon { background: rgba(56, 153, 95, 0.2); color: #8fe3ad; }

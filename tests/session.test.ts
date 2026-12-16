@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { act, advanceHand, createSession, DEFAULT_SETTINGS, GameSession, HUMAN_SEAT, nextHand, rebuyHuman } from '../src/session';
-import { getBotAction } from '../src/bots';
+import { act, advanceHand, createSession, DEFAULT_SETTINGS, emptyProfile, GameSession, HUMAN_SEAT, nextHand, rebuyHuman, recordHand, rivalryLabel } from '../src/session';
+import { BotMeta, getBotAction, getCharacter } from '../src/bots';
 import { LocalSaveStore } from '../src/storage/saves';
 import { getLegalActions, Rng } from '../src/engine';
 
@@ -112,5 +112,24 @@ describe('session', () => {
       }
     }
     expect(s.pendingDecisions ?? []).toHaveLength(0);
+  });
+  it('seats the regulars and tracks rivalries with them', async () => {
+    let s = createSession({ ...DEFAULT_SETTINGS, opponents: 3 }, 8);
+    const bots = s.game.seats.slice(1).map((p) => p.meta as BotMeta);
+    for (const m of bots) expect(getCharacter(m.castId)?.personalityId).toBe(m.personalityId);
+    let profile = emptyProfile();
+    for (let n = 0; n < 3 && s.status === 'playing'; n++) {
+      s = await playHand(s);
+      profile = recordHand(profile, s).profile;
+    }
+    const ids = Object.keys(profile.rivals);
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) expect(profile.rivals[id].hands).toBeGreaterThan(0);
+  });
+
+  it('labels a rivalry only after enough hands', () => {
+    expect(rivalryLabel({ hands: 5, showdowns: 3, beatThem: 0, net: -100 })).toBeNull();
+    expect(rivalryLabel({ hands: 40, showdowns: 8, beatThem: 1, net: -900 })!.label).toBe('Nemesis');
+    expect(rivalryLabel({ hands: 40, showdowns: 8, beatThem: 4, net: 10 })!.label).toBe('Rival');
   });
 });

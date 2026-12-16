@@ -1,6 +1,6 @@
 import { Card, sameCard, Seat } from '../../engine';
-import { BotMeta, getPersonality } from '../../bots';
-import { GameSession, HUMAN_SEAT, visibleSeats } from '../../session';
+import { BotMeta, getCharacter, getPersonality } from '../../bots';
+import { GameSession, HUMAN_SEAT, RivalRecord, rivalryLabel, visibleSeats } from '../../session';
 import { actionBadge, money, streetLabel, youify } from '../describe';
 import { CardView, EmptyCardSlot } from './CardView';
 import { BetStack, ChipStack, FlightLayer, Pos, POT_POS, PotCounter, useTableEffects } from './Chips';
@@ -12,6 +12,8 @@ interface Props {
   thinking: number | null;
   /** A seat whose cards you chose to see after everyone else folded. */
   peekSeat?: number | null;
+  /** Your record against the regulars, for rivalry badges. */
+  rivals?: Record<string, RivalRecord>;
 }
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
@@ -28,7 +30,7 @@ function seatPosition(index: number, count: number) {
   return { left: 50 + 45 * Math.cos(angle), top: 50 + 41 * Math.sin(angle) };
 }
 
-export function Table({ session, thinking, peekSeat = null }: Props) {
+export function Table({ session, thinking, peekSeat = null, rivals }: Props) {
   const { game } = session;
   const hand = game.hand;
   const seats = visibleSeats(session);
@@ -97,6 +99,7 @@ export function Table({ session, thinking, peekSeat = null }: Props) {
                 handLabel={shown.get(i)?.hand.description ?? (i === peek ? peekLabel ?? undefined : undefined)}
                 manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}
                 isWinningCard={result?.reason === 'showdown' ? isWinningCard : undefined}
+                rivals={rivals}
               />
               <BetStack amount={(hand && hand.phase !== 'complete') ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
               {hand && hand.dealerSeat === i && (
@@ -129,12 +132,23 @@ interface SeatProps {
   isWinningCard?: (c: Card) => boolean;
   /** Omaha and other games with more than two hole cards: fan them out. */
   manyCards?: boolean;
+  rivals?: Record<string, RivalRecord>;
 }
 
-function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard, manyCards }: SeatProps) {
+/** A bot's face and description: the regular's own look, or its personality's for older saves. */
+export function botLook(meta: BotMeta | undefined): { avatar: string; title: string } {
+  if (!meta) return { avatar: '🙂', title: 'You' };
+  const pers = getPersonality(meta.personalityId);
+  const c = getCharacter(meta.castId);
+  if (!c) return { avatar: pers.avatar, title: `${pers.name}: ${pers.style}` };
+  return { avatar: c.avatar, title: `${c.name} "${c.nickname}" (${pers.name}: ${pers.style}). ${c.bio}` };
+}
+
+function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard, manyCards, rivals }: SeatProps) {
   const hand = session.game.hand;
   const meta = seat.meta as BotMeta | undefined;
-  const pers = meta ? getPersonality(meta.personalityId) : null;
+  const look = botLook(meta);
+  const rivalry = meta?.castId ? rivalryLabel(rivals?.[meta.castId]) : null;
   const folded = seat.status === 'folded';
   const out = seat.status === 'out';
   const badge = hand ? actionBadge(hand.events, index) : null;
@@ -166,12 +180,13 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
           : null}
       </div>
       <div className="seat-plate">
-        <div className="seat-avatar" title={pers ? `${pers.name}: ${pers.style}` : 'You'}>
-          {pers ? pers.avatar : '🙂'}
+        <div className="seat-avatar" title={look.title}>
+          {look.avatar}
         </div>
         <div className="seat-info">
           <div className="seat-name">
             {seat.name}
+            {rivalry && <span className="rival-badge" title={`${rivalry.label}: ${rivalry.detail}`}>{rivalry.icon}</span>}
             {meta && <span className={`diff diff-${meta.difficulty}`}>{meta.difficulty[0].toUpperCase()}</span>}
           </div>
           <div className="seat-stack">{out ? (seat.stack === 0 ? 'Busted' : 'Sitting out') : money(seat.stack)}</div>
@@ -230,7 +245,7 @@ function ChatCorners({ session, posOf }: { session: GameSession; posOf: Map<numb
           <div key={k} className={`chat-corner chat-corner-${k}`}>
             {by[k].slice(-2).map((c) => {
               const meta = session.game.seats[c.seat!].meta as BotMeta | undefined;
-              const avatar = meta ? getPersonality(meta.personalityId).avatar : '';
+              const avatar = meta ? botLook(meta).avatar : '';
               return (
                 <div key={c.at + c.speaker} className="chat-bubble">
                   <span className="chat-who">

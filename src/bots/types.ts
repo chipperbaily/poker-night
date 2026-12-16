@@ -8,6 +8,8 @@ export interface BotMeta {
   strategyId: string;
   personalityId: string;
   difficulty: Difficulty;
+  /** Which of the regulars this is (see cast.ts). Older saves may lack it. */
+  castId?: string;
   [key: string]: unknown;
 }
 
