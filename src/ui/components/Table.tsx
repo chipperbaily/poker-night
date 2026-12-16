@@ -84,7 +84,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
     if (feltRef.current) ro.observe(feltRef.current);
     return () => ro.disconnect();
   }, []);
-  const scale = narrow ? 1 : Math.max(0.6, Math.min(1, box.h / 560, box.w / 1050));
+  const scale = narrow ? 1 : Math.max(0.6, Math.min(1.4, box.h / 560, box.w / 1050));
   const posOf = new Map<number, Pos>(seats.map((i, k) => [i, seatPosition(k, seats.length, narrow)]));
   const seatPos = (i: number): Pos => posOf.get(i) ?? POT_POS;
   const betPos = (i: number): Pos => {
@@ -124,7 +124,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
     <div
       className="table-wrap"
       ref={wrapRef}
-      style={narrow ? undefined : ({ '--s': scale, padding: `${Math.round(64 * scale)}px ${Math.round(92 * scale)}px ${Math.round(82 * scale)}px` } as React.CSSProperties)}
+      style={narrow ? undefined : ({ '--s': scale, padding: `${Math.round(46 * scale)}px ${Math.round(88 * scale)}px ${Math.round(30 * scale)}px` } as React.CSSProperties)}
     >
       <div className="felt" ref={feltRef}>
         <div className="table-center">
@@ -321,8 +321,36 @@ function StreetSplash({ session, center }: { session: GameSession; center?: bool
     ev && ev.kind === 'street' && me && me.status !== 'folded' && me.status !== 'out'
       ? whatChangedForYou(me.holeCards, ev.board, ev.newCards.length, session.game.config.variantId, wildRuleFor(session.game.config, h))
       : null;
+  // The banner is a frill: it sits in the top-left corner and shrinks, then hides, rather than touch anything.
+  const ref = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const wrap = el?.closest('.table-wrap');
+    if (!el || !wrap) return;
+    const check = () => {
+      const blocks = [...wrap.querySelectorAll('.seat, .board, .table-center, .pot, .bet-stack, .chat-corner, .seat-actions-side > *, .table-corner-bl, .table-corner-br'), ...document.querySelectorAll('.table-info, .replay-flag')]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width && r.height);
+      // Layout size and place, untouched by the current scale.
+      const parent = (el.offsetParent as HTMLElement | null)?.getBoundingClientRect();
+      if (!parent) return;
+      const w0 = el.offsetWidth, h0 = el.offsetHeight;
+      const left0 = parent.left + el.offsetLeft, top0 = parent.top + el.offsetTop;
+      const fromRight = parseFloat(getComputedStyle(el).transformOrigin) > w0 / 2;
+      for (const s of [1, 0.85, 0.7, 0.58]) {
+        const left = fromRight ? left0 + w0 * (1 - s) : left0;
+        const r = { left, top: top0, right: left + w0 * s, bottom: top0 + h0 * s };
+        if (!blocks.some((b) => b.left < r.right + 4 && b.right > r.left - 4 && b.top < r.bottom + 4 && b.bottom > r.top - 4)) return setFit(s);
+      }
+      setFit(0);
+    };
+    check();
+    const t = setInterval(check, 400);
+    return () => clearInterval(t);
+  }, []);
   return (
-    <div className={`street-splash ${center ? 'splash-center' : ''}`}>
+    <div ref={ref} className={`street-splash ${center ? 'splash-center' : ''}`} style={{ '--fit': fit ?? 1, visibility: fit === 0 ? 'hidden' : undefined, opacity: fit === null ? 0 : undefined } as React.CSSProperties}>
       <div className="splash-head">{streetSplash(h.street, h.number)}</div>
       {texture && <div className="splash-sub">{texture}</div>}
       {you && <div className="splash-sub splash-you">{you}</div>}

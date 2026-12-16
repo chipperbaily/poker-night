@@ -876,3 +876,58 @@ html.real-table .btn.coach-pick { box-shadow: none; }
 @media (max-width: 520px) and (max-height: 700px) { .felt { max-height: 47vh; } }
 
 @media (max-width: 520px) { .logo { font-size: clamp(1.4em, 6.6vw, 2.6em); letter-spacing: 0; white-space: nowrap; } }
+
+/* ---------- Desktop: the oval gets every pixel it can */
+@media (min-width: 901px) {
+  .table-area { gap: 4px; padding: 6px 10px 8px; }
+  .table-wrap { padding: 38px 70px 30px; }
+  /* Fixed height, so the table never changes size between your turn and the results. */
+  .dock { height: 150px !important; min-height: 0 !important; justify-content: flex-start; }
+  /* Raise sits right under your seat, the pot odds under it, the sizing under that. */
+  .action-bar { padding: 8px 14px; gap: 6px; max-width: 640px; }
+  .action-bar .action-buttons .btn { padding: 11px 10px; }
+  .action-bar .action-info { font-size: 0.9em; }
+  /* Results: words on the left, buttons on the right, so it fits the same strip. */
+  .result-panel { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; row-gap: 3px; max-width: 980px; align-items: center; padding: 8px 14px; }
+  .result-panel > * { grid-column: 1; }
+  .result-panel > .result-actions { grid-column: 2; grid-row: 1 / span 9; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 6px; align-self: center; }
+  .result-panel > .result-actions .btn-next { order: -1; max-width: none; padding: 12px 28px; }
+  .result-panel .result-big { font-size: 1.25em; }
+  .result-panel .result-head { font-size: 1.1em; }
+  /* Your hand and the coach: short, wide strips in the bottom corners, outside the oval. */
+  .table-corner-bl, .table-corner-br { width: min(340px, calc(50% - 170px)); bottom: 2px; }
+  .table-corner-bl .insight, .table-corner-br .coach { padding: 4px 10px; line-height: 1.25; }
+}
+@media (min-width: 901px) { .felt { max-width: none; } }
+@media (min-width: 901px) {
+  .dock { height: 156px !important; }
+  .result-panel { row-gap: 1px; line-height: 1.25; }
+  .result-panel .result-big { font-size: 1.1em; animation: none; }
+  .result-panel .result-top { gap: 8px; }
+  .result-panel > .result-actions { flex-direction: row; flex-wrap: wrap; justify-content: center; width: 330px; align-items: center; }
+  .result-panel > .result-actions .btn-next { flex-basis: 100%; }
+  .table-corner-bl, .table-corner-br { width: clamp(260px, calc(50% - 220px), 420px); }
+}
+
+/* ---------- Phones: the top bar is one line; the hand and stakes sit in the table's top-left corner instead */
+.table-info { display: none; }
+@media (max-width: 900px) {
+  .topbar { flex-wrap: nowrap; }
+  .topbar-info { display: none; }
+  .table-info { display: block; position: absolute; top: 3px; left: 8px; z-index: 4; font-size: 0.72em; color: var(--muted); text-transform: capitalize; pointer-events: none; max-width: 70%; }
+}
+@media (max-width: 520px) and (min-height: 800px) { .felt { aspect-ratio: 1 / 1.4; } }
+
+/* ---------- Street banner: only ever in the top-left corner, scaled down (or hidden) to keep clear of everything */
+.street-splash, .street-splash.splash-center { left: 8px; top: 6px; transform: scale(var(--fit, 1)); transform-origin: top left; text-align: left; animation: splash-corner 0.5s ease-out both; }
+@keyframes splash-corner { from { opacity: 0; translate: 0 -8px; } to { opacity: 1; translate: 0 0; } }
+.street-splash .splash-head { font-size: 1.5em; letter-spacing: 2px; }
+.street-splash .splash-sub { display: table; font-size: 0.8em; }
+@media (max-width: 900px) { .street-splash .splash-head { font-size: 1.1em; } .street-splash .splash-sub { font-size: 0.68em; } }
+html.real-table .splash-layer, html.no-street-banner .splash-layer { display: none !important; }
+@media (max-width: 900px) {
+  /* Phones: the stakes line has the top-left, so the banner takes the top-right. */
+  .street-splash, .street-splash.splash-center { left: auto; right: 6px; top: 2px; transform-origin: top right; text-align: right; }
+  .street-splash .splash-sub { margin-left: auto; }
+}
+@media (max-width: 900px) { .street-splash { max-width: 38vw; } .street-splash .splash-sub { white-space: normal; } }

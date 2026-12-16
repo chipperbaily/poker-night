@@ -11,7 +11,7 @@ import { ReplayBar } from '../components/ReplayBar';
 import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
 import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption, THEMES } from '../look';
 import { DrawBar } from '../components/DrawBar';
-import { getCoachOn, getPeekAlways, getRealTable, setCoachOn, setPeekAlways, setRealTable } from '../prefs';
+import { getCoachOn, getPeekAlways, getRealTable, getStreetBanner, setCoachOn, setPeekAlways, setRealTable, setStreetBanner } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, nextDealerSeat, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus, localChatPossible } from '../../chat/chat';
@@ -164,12 +164,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       ? blindLevelFor(Math.max(1, session.game.handsPlayed), session.settings.handsPerLevel, session.settings.smallBlind, session.settings.bigBlind)
       : null;
 
-  return (
-    <WildContext.Provider value={wildRule}>
-    <div className="game">
-      <header className="topbar">
-        <button className="btn btn-small" onClick={onExit}>☰<span className="hide-narrow"> Menu</span></button>
-        <div className="topbar-info">
+  const tableInfo = (
+        <>
           {hand ? `Hand #${hand.number}` : 'New table'} ·{' '}
           {session.game.config.variantId === 'stud'
             ? `Ante ${money(session.game.config.ante)} · Bring-in ${money(session.game.config.smallBlind)}`
@@ -177,7 +173,14 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           {level && ` · Level ${level.level}`} · {session.game.config.bettingId.replace('-', ' ')}{session.game.config.variantId !== 'holdem' && ` ${getVariant(session.game.config.variantId).name}`}
           {wildRule && <span className="wild-tag"> · {session.game.config.wild === 'follow-queen' ? 'Follow the Queen: ' : ''}{describeWild(wildRule)}</span>}
           {session.nextGame && <span className="next-game-tag"> · next: {getVariant(session.nextGame).name}</span>}
-        </div>
+        </>
+  );
+  return (
+    <WildContext.Provider value={wildRule}>
+    <div className="game">
+      <header className="topbar">
+        <button className="btn btn-small" onClick={onExit}>☰<span className="hide-narrow"> Menu</span></button>
+        <div className="topbar-info">{tableInfo}</div>
         <div className="topbar-btns">
           <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
             ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
@@ -201,6 +204,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
 
       <main className={`game-main ${sideHidden ? 'side-hidden' : ''}`}>
         <div className="table-area">
+          <div className="table-info">{tableInfo}</div>
           {tableReplay && <div className="replay-flag">🎬 Replay · hand #{tableReplay.number}</div>}
           <Table
             session={tableReplay ? { ...session, game: tableReplay.steps[tableReplay.k].state, chat: [], tells: [] } : session}
@@ -410,6 +414,7 @@ function SettingsDialog({
   const [key, setKey] = useState(chatConfig.apiKey);
   const [local, setLocal] = useState<LocalChatStatus | null>(null);
   const [deck, setDeck] = useState<DeckStyle>(getDeckStyle);
+  const [banner, setBannerState] = useState(getStreetBanner);
   const [peekAlways, setPeekAlwaysState] = useState(getPeekAlways);
   useEffect(() => {
     if (mode === 'local' && !local) void checkLocalChat().then(setLocal);
@@ -439,6 +444,10 @@ function SettingsDialog({
         <span>
           🃏 Real table mode: no hints. Hides the "Your hand" strip, draw suggestions, odds, board notes, coach marks and the coach.
         </span>
+      </label>
+      <label className="field field-check">
+        <input type="checkbox" checked={banner && !realTable} disabled={realTable} onChange={(e) => { setStreetBanner(e.target.checked); setBannerState(e.target.checked); }} />
+        <span>Show the street banner ("THE TURN") in the corner when a new card comes{realTable ? ' (off in real table mode)' : ''}</span>
       </label>
       <label className="field field-check">
         <input type="checkbox" checked={peekAlways} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />

@@ -4,12 +4,13 @@ import { App } from './ui/App';
 import './ui/styles.css';
 import { applyDeckStyle } from './ui/prefs';
 import { applyBack, applyTheme } from './ui/look';
-import { applyRealTable } from './ui/prefs';
+import { applyRealTable, applyStreetBanner } from './ui/prefs';
 
 applyDeckStyle();
 applyTheme();
 applyBack();
 applyRealTable();
+applyStreetBanner();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

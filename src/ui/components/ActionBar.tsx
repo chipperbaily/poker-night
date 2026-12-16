@@ -57,16 +57,6 @@ export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach,
 
   return (
     <div className="action-bar">
-      <div className="action-info">
-        {legal.canCall ? (
-          <>
-            <strong>{money(legal.callAmount)}</strong> to call · pot {money(legal.potTotal)}
-            {!coachOn && <span className="odds"> · you need to win {Math.round((legal.callAmount / (potAfterCall)) * 100)}% to break even</span>}
-          </>
-        ) : (
-          <>No bet to you · pot {money(legal.potTotal)}</>
-        )}
-      </div>
       <div className={`action-buttons ${seatButtons ? 'action-buttons-raise' : ''}`}>
         {!seatButtons && (
           <>
@@ -88,6 +78,16 @@ export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach,
           <button className={`btn btn-raise ${pick === 'raise' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'raise', to: clamp(raiseTo) })} title="R">
             {allIn ? `All-in ${money(raiseTo)}` : `${raiseWord} ${money(raiseTo)}`}
           </button>
+        )}
+      </div>
+      <div className="action-info">
+        {legal.canCall ? (
+          <>
+            <strong>{money(legal.callAmount)}</strong> to call · pot {money(legal.potTotal)}
+            {!coachOn && <span className="odds"> · you need to win {Math.round((legal.callAmount / (potAfterCall)) * 100)}% to break even</span>}
+          </>
+        ) : (
+          <>No bet to you · pot {money(legal.potTotal)}</>
         )}
       </div>
       {legal.canRaise && min !== max && (
