@@ -32,8 +32,31 @@ const wsUrl = (base: string, code: string) => `${base.replace(/^http/, 'ws')}/ro
 const NAME_KEY = 'holdem.online.name';
 const TOKENS_KEY = 'holdem.online.tokens';
 
-export const getOnlineName = () => localStorage.getItem(NAME_KEY) ?? '';
-export const setOnlineName = (n: string) => localStorage.setItem(NAME_KEY, n.trim());
+const NICK_A = ['Lucky', 'Sly', 'Dapper', 'Cool', 'Wild', 'Steady', 'Sneaky', 'Bold', 'Quiet', 'Slick', 'Happy', 'Sharp'];
+const NICK_B = ['Ace', 'King', 'Queen', 'Jack', 'Shark', 'Fox', 'Bluffer', 'Dealer', 'River', 'Joker', 'Chip', 'Flush'];
+
+/** A fun table name for someone who hasn't picked one, e.g. "Lucky Fox". */
+export function randomNickname(random: () => number = Math.random): string {
+  return `${NICK_A[Math.floor(random() * NICK_A.length)]} ${NICK_B[Math.floor(random() * NICK_B.length)]}`;
+}
+
+export const hasOnlineName = () => !!localStorage.getItem(NAME_KEY)?.trim();
+
+/** Your name for online rooms: the last one you used, your name at home, or a nickname. Never empty. */
+export function getOnlineName(): string {
+  const saved = localStorage.getItem(NAME_KEY)?.trim();
+  if (saved) return saved;
+  let home = '';
+  try {
+    home = (JSON.parse(localStorage.getItem('holdem.lastSettings') ?? '{}').playerName ?? '').trim();
+  } catch {
+    /* no earlier games */
+  }
+  const name = home && home !== 'You' ? home : randomNickname();
+  localStorage.setItem(NAME_KEY, name);
+  return name;
+}
+export const setOnlineName = (n: string) => n.trim() && localStorage.setItem(NAME_KEY, n.trim());
 
 function newToken(): string {
   const a = new Uint8Array(16);

@@ -13,7 +13,7 @@ import { SaveStore } from '../../storage/saves';
 import { QrCode } from '../components/ShareDialog';
 import { NewGameScreen } from '../screens/NewGameScreen';
 import { GameScreen, GameController, OnlineProps } from '../screens/GameScreen';
-import { ConnStatus, createRoom, findRoom, forgetRoom, getOnlineName, roomLink, roomServer, RoomConnection, setOnlineName, setUrlRoom } from './connection';
+import { ConnStatus, createRoom, findRoom, forgetRoom, getOnlineName, hasOnlineName, roomLink, roomServer, RoomConnection, setOnlineName, setUrlRoom } from './connection';
 
 interface Props {
   /** A room code from a shared link. */
@@ -29,8 +29,17 @@ interface Props {
 }
 
 export function OnlineScreen(props: Props) {
+  // A friend's link goes straight into the room once you've played online before; the first time you
+  // see your name (a fun nickname, ready to change) and one Join button.
+  const [step, setStep] = useState<'menu' | 'setup' | 'room'>(() => (props.code && hasOnlineName() ? 'room' : 'menu'));
   const [name, setName] = useState(getOnlineName);
-  const [step, setStep] = useState<'menu' | 'setup' | 'room'>(props.code && getOnlineName() ? 'room' : 'menu');
+  /** The name to use: what's typed, or the saved one if the box was cleared. */
+  const useName = () => {
+    const n = name.trim() || getOnlineName();
+    setOnlineName(n);
+    setName(n);
+    return n;
+  };
   const [code, setCode] = useState(props.code ?? '');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,7 +58,7 @@ export function OnlineScreen(props: Props) {
         initial={{ ...props.initialSettings, playerName: name, autoDeal: true }}
         onBack={() => setStep('menu')}
         onStart={async (settings, turnSeconds) => {
-          const n = settings.playerName.trim() || name;
+          const n = settings.playerName.trim() || getOnlineName();
           setOnlineName(n);
           setName(n);
           setBusy(true);
@@ -75,7 +84,7 @@ export function OnlineScreen(props: Props) {
         key={code}
         {...props}
         code={code}
-        name={name}
+        name={name.trim() || getOnlineName()}
         onLeave={(msg) => {
           forgetRoom(code);
           setUrlRoom(null);
@@ -91,8 +100,7 @@ export function OnlineScreen(props: Props) {
   const join = async () => {
     const c = code.replace(/\D/g, '');
     if (!CODE_RE.test(c)) return setError('Room codes are 5 digits.');
-    if (!name.trim()) return setError('Type your name first.');
-    setOnlineName(name);
+    useName();
     setBusy(true);
     setError(null);
     try {
@@ -111,13 +119,14 @@ export function OnlineScreen(props: Props) {
   return (
     <div className="setup online-menu">
       <h2>{props.code ? `👥 Join room ${props.code}` : '👥 Play with friends'}</h2>
+      {error && <div className="online-error">{error}</div>}
       {!server ? (
         <p className="muted">Online play isn't switched on in this copy of the game yet. (The room server still needs to be deployed.)</p>
       ) : (
         <>
           <label className="field">
             <span>Your name</span>
-            <input value={name} maxLength={16} placeholder="So friends know it's you" onChange={(e) => setName(e.target.value)} autoComplete="nickname" autoFocus={!!props.code} onKeyDown={(e) => e.key === 'Enter' && props.code && join()} />
+            <input value={name} maxLength={16} placeholder="So friends know it's you" onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} autoComplete="nickname" autoFocus={!!props.code} onKeyDown={(e) => e.key === 'Enter' && props.code && join()} />
           </label>
           <div className="field">
             <span>Join a room</span>
@@ -144,8 +153,7 @@ export function OnlineScreen(props: Props) {
             <button
               className="btn btn-call btn-big"
               onClick={() => {
-                if (!name.trim()) return setError('Type your name first.');
-                setOnlineName(name);
+                useName();
                 setError(null);
                 setStep('setup');
               }}
@@ -156,7 +164,6 @@ export function OnlineScreen(props: Props) {
           </div>
         </>
       )}
-      {error && <div className="online-error">{error}</div>}
       <div className="setup-btns">
         <button className="btn btn-fold" onClick={exit}>Back</button>
       </div>
