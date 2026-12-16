@@ -1175,3 +1175,6 @@ html.ios-top-fix .update-pill { top: 52px; }
 /* Switch games / new game: game changes and wild cards as small cards with a one-line blurb */
 .option-grid .game-pick strong { font-size: 0.95em; }
 .switch-foot { z-index: 2; }
+.your-turn-banner { display: flex; align-items: center; justify-content: center; gap: 12px; position: relative; }
+.turn-pause { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); background: #1a1200; color: var(--gold); border: 1px solid #1a1200; font-size: 0.7em; letter-spacing: 0; text-transform: none; padding: 2px 10px; }
+.your-turn-banner.turn-paused { background: var(--panel-2); color: var(--text); border: 1px solid var(--gold); animation: none; }
