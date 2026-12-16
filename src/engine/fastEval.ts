@@ -5,7 +5,11 @@
  */
 import { Card, SUITS } from './cards';
 
+/** The joker's integer (wild-card games). */
+export const JOKER_INT = 52;
+
 export function cardToInt(c: Card): number {
+  if (c.joker) return JOKER_INT;
   return ((c.rank - 2) << 2) | SUITS.indexOf(c.suit);
 }
 

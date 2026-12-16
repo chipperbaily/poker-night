@@ -10,6 +10,8 @@ export enum HandCategory {
   FullHouse = 6,
   FourOfAKind = 7,
   StraightFlush = 8,
+  /** Only possible with wild cards. */
+  FiveOfAKind = 9,
 }
 
 export const CATEGORY_NAMES: Record<HandCategory, string> = {
@@ -22,6 +24,7 @@ export const CATEGORY_NAMES: Record<HandCategory, string> = {
   [HandCategory.FullHouse]: 'Full House',
   [HandCategory.FourOfAKind]: 'Four of a Kind',
   [HandCategory.StraightFlush]: 'Straight Flush',
+  [HandCategory.FiveOfAKind]: 'Five of a Kind',
 };
 
 export interface EvaluatedHand {
@@ -72,7 +75,10 @@ export function evaluate5(cards: Card[]): EvaluatedHand {
   let category: HandCategory;
   let tiebreak: number[];
   let used: Card[] = ordered;
-  if (straightHigh && isFlush) {
+  if (groups[0][1].length === 5) {
+    category = HandCategory.FiveOfAKind;
+    tiebreak = [groupRanks[0]];
+  } else if (straightHigh && isFlush) {
     category = HandCategory.StraightFlush;
     tiebreak = [straightHigh];
     used = straightCards;
@@ -114,6 +120,8 @@ export function evaluate5(cards: Card[]): EvaluatedHand {
 
 function describe(cat: HandCategory, t: number[]): string {
   switch (cat) {
+    case HandCategory.FiveOfAKind:
+      return `Five of a Kind, ${rankName(t[0], true)}`;
     case HandCategory.StraightFlush:
       return t[0] === 14 ? 'Royal Flush' : `Straight Flush, ${rankName(t[0])} high`;
     case HandCategory.FourOfAKind:

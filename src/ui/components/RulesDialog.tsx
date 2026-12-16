@@ -35,10 +35,10 @@ const LINGO: [string, string][] = [
   ['Button (D)', 'The dealer position. It acts last after the flop, which is a big advantage.'],
 ];
 
-type Tab = 'game' | 'rankings' | 'games' | 'betting' | 'lingo';
+export type Tab = 'game' | 'rankings' | 'games' | 'betting' | 'lingo';
 
-export function RulesDialog({ onClose, variantId, config }: { onClose: () => void; variantId?: string; config?: TableConfig }) {
-  const [tab, setTab] = useState<Tab>(variantId ? 'game' : 'rankings');
+export function RulesDialog({ onClose, variantId, config, start = 'rankings' }: { onClose: () => void; variantId?: string; config?: TableConfig; start?: Tab }) {
+  const [tab, setTab] = useState<Tab>(start === 'game' && !variantId ? 'rankings' : start);
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
@@ -49,8 +49,8 @@ export function RulesDialog({ onClose, variantId, config }: { onClose: () => voi
         <div className="choice">
           {(
             [
-              ...(variantId ? ([['game', getVariant(variantId).name]] as const) : []),
               ['rankings', 'Hand rankings'],
+              ...(variantId ? ([['game', getVariant(variantId).name]] as const) : []),
               ['games', 'Games'],
               ['betting', 'Betting'],
               ['lingo', 'Lingo'],

@@ -1,3 +1,4 @@
+import type { WildId } from './wild';
 import { Card } from './cards';
 import { EvaluatedHand } from './evaluator';
 
@@ -34,6 +35,8 @@ export interface TableConfig {
   bigBlind: number;
   ante: number;
   startingStack: number;
+  /** Wild cards for this hand ('none' or missing: no wilds). */
+  wild?: WildId;
 }
 
 export type ActionKind = 'fold' | 'check' | 'call' | 'bet' | 'raise';
@@ -133,6 +136,8 @@ export interface HandState {
   discards?: Card[];
   /** Stud: the bring-in has been posted and nobody has completed yet. */
   bringInPending?: boolean;
+  /** Follow the Queen: the rank made wild by the card dealt face up after the latest face-up queen. */
+  followRank?: number | null;
   board: Card[];
   deck: Card[];
   currentBet: number;

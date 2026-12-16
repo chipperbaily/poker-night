@@ -47,9 +47,9 @@ export function ChipStack({ amount, max = 8, columns = 1 }: { amount: number; ma
       {cols
         .filter((c) => c.length)
         .map((col, ci) => (
-          <div key={ci} className="chip-stack" style={{ height: 10 + col.length * 4 }}>
+          <div key={ci} className="chip-stack" style={{ height: `calc(var(--chip-h) + ${col.length - 1} * var(--chip-step))` }}>
             {col.map((cls, i) => (
-              <span key={i} className={`chip ${cls}`} style={{ bottom: i * 4 }} />
+              <span key={i} className={`chip ${cls}`} style={{ bottom: `calc(${i} * var(--chip-step))` }} />
             ))}
           </div>
         ))}

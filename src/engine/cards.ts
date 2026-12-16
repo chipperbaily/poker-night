@@ -9,7 +9,12 @@ export const RANKS: Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 export interface Card {
   rank: Rank;
   suit: Suit;
+  /** The joker (wild-card games). It carries an ace's rank so code that ignores wilds still works. */
+  joker?: true;
 }
+
+/** The single joker added to the deck in "joker wild" games. */
+export const JOKER: Card = { rank: 14, suit: 's', joker: true };
 
 const RANK_CHARS: Record<number, string> = {
   2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9', 10: 'T', 11: 'J', 12: 'Q', 13: 'K', 14: 'A',
@@ -30,6 +35,7 @@ export function rankChar(rank: number): string {
 
 /** "As", "Td", "7h" */
 export function cardToString(c: Card): string {
+  if (c.joker) return 'Joker';
   return RANK_CHARS[c.rank] + c.suit;
 }
 
@@ -46,7 +52,7 @@ export function parseCards(s: string): Card[] {
 }
 
 export function sameCard(a: Card, b: Card): boolean {
-  return a.rank === b.rank && a.suit === b.suit;
+  return a.rank === b.rank && a.suit === b.suit && !a.joker === !b.joker;
 }
 
 export function fullDeck(): Card[] {

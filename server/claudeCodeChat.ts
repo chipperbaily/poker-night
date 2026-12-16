@@ -22,6 +22,8 @@ const IS_WIN = process.platform === 'win32';
 const TIMEOUT_MS = 45_000;
 const MAX_PROMPT = 4000;
 const MODEL = process.env.HOLDEM_CHAT_MODEL || 'haiku';
+/** Models the game may ask for (Claude Code's aliases for the latest of each). */
+const MODELS = new Set(['haiku', 'sonnet', 'opus']);
 
 interface RunResult {
   ok: boolean;
@@ -75,8 +77,8 @@ function checkStatus() {
 
 // One line at a time: table talk is light, and this keeps the PC responsive.
 let queue: Promise<unknown> = Promise.resolve();
-function talk(prompt: string): Promise<RunResult> {
-  const args = ['-p', '--model', MODEL, '--output-format', 'text', '--no-session-persistence', '--tools', IS_WIN ? '""' : ''];
+function talk(prompt: string, model = MODEL): Promise<RunResult> {
+  const args = ['-p', '--model', MODELS.has(model) ? model : MODEL, '--output-format', 'text', '--no-session-persistence', '--tools', IS_WIN ? '""' : ''];
   const next = queue.then(() => runClaude(args, prompt));
   queue = next.catch(() => undefined);
   return next;
@@ -125,9 +127,9 @@ export function claudeCodeChat(): Plugin {
           return send(res, 415, { error: 'json only' });
         }
         try {
-          const { prompt } = JSON.parse(await readBody(req)) as { prompt?: unknown };
+          const { prompt, model } = JSON.parse(await readBody(req)) as { prompt?: unknown; model?: unknown };
           if (typeof prompt !== 'string' || !prompt.trim()) return send(res, 400, { error: 'prompt required' });
-          const r = await talk(prompt.slice(0, MAX_PROMPT));
+          const r = await talk(prompt.slice(0, MAX_PROMPT), typeof model === 'string' ? model : undefined);
           if (!r.ok) {
             // Claude Code prints some errors (like "not signed in") on stdout.
             const why = (r.err || r.out || 'claude failed').slice(0, 300);

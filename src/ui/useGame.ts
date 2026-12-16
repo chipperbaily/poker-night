@@ -4,7 +4,7 @@
  * in the engine/session layers; this file only handles timing and effects.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getDrawTurn, getLegalActions, PlayerAction } from '../engine';
+import { getDrawTurn, getLegalActions, getVariant, PlayerAction } from '../engine';
 import { BotMeta, getBotAction, getBotDraw, getCharacter, getPersonality, tendencies } from '../bots';
 import { HandCategory } from '../engine';
 import { Achievement, act, addChat, rivalryLabel, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, queueNextGame, rebuyHuman, recordHand, recordTournament } from '../session';
@@ -104,8 +104,10 @@ export function useGame(
     onProfile(p);
     setRatingDelta(delta);
     if (unlocked.length) setNewAchievements(unlocked);
+    // Replies can be slow: drop one that arrives after the next hand has started, so talk never refers to an old hand.
+    const handNo = session.game.hand?.number;
     void maybeTalkAfterHand(session, chat, (seat, name, text) =>
-      setSession((cur) => addChat(cur, seat, name, text)),
+      setSession((cur) => (cur.game.hand?.number === handNo ? addChat(cur, seat, name, text) : cur)),
       p,
     );
   }, [session, store, chat]);
@@ -181,6 +183,7 @@ export function useGame(
         personality: `${pers.name}: ${pers.style}`,
         voice: pers.voice,
         tableReads: tableReads(cur, pick.i, profileRef.current),
+        game: gameTerms(cur.game.config.variantId),
         situation: publicSituation(cur),
         recent: cur.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
         humanSaid: text,
@@ -224,6 +227,22 @@ function tableReads(s: GameSession, speaker: number, profile?: PlayerProfile): s
   return out.slice(0, 5);
 }
 
+/** The game being played, in the words the table should use. */
+export function gameTerms(variantId: string): string {
+  const name = getVariant(variantId).name;
+  switch (variantId) {
+    case 'draw':
+      return `${name}. Five private cards each, one draw to swap cards. Betting rounds: before the draw and after the draw. There are no shared cards and no flop, turn or river.`;
+    case 'stud':
+      return `${name}. No shared cards; each player gets seven cards, four of them face up. Betting rounds: third, fourth, fifth, sixth and seventh street (seventh street is also called the river). There is no flop or turn.`;
+    case 'omaha':
+    case 'omaha-hilo':
+      return `${name}. Four private cards each, five shared cards. Betting rounds: preflop, flop, turn and river.${variantId === 'omaha-hilo' ? ' The pot can be split between the best high and best low hand.' : ''}`;
+    default:
+      return `${name}. Two private cards each, five shared cards. Betting rounds: preflop, flop, turn and river.`;
+  }
+}
+
 /** Notes a bluff that was shown down this hand: a bet or raise after the flop with nothing. */
 function bluffNote(s: GameSession): string {
   const h = s.game.hand;
@@ -232,7 +251,7 @@ function bluffNote(s: GameSession): string {
   const notes: string[] = [];
   for (const shown of r.hands) {
     const aggressive = h.events.some(
-      (e) => e.kind === 'action' && e.seat === shown.seat && e.street !== 'preflop' && (e.action === 'bet' || e.action === 'raise'),
+      (e) => e.kind === 'action' && e.seat === shown.seat && e.street !== getVariant(s.game.config.variantId).streets[0].name && (e.action === 'bet' || e.action === 'raise'),
     );
     if (aggressive && shown.hand.category <= HandCategory.HighCard) notes.push(`${s.game.seats[shown.seat].name} was bluffing with nothing`);
   }
@@ -272,7 +291,8 @@ async function maybeTalkAfterHand(
     personality: `${pers.name}: ${pers.style}`,
     voice: pers.voice,
     tableReads: tableReads(s, i, profile),
-    situation: `${r.summary.join('; ')}${shown ? `. ${shown}` : ''}${bluffNote(s)}. You ${n > 0 ? 'won' : 'lost'} $${Math.abs(n)} this hand.`,
+    game: gameTerms(s.game.config.variantId),
+    situation: `Hand #${s.game.hand!.number} just ended. ${r.summary.join('; ')}${shown ? `. ${shown}` : ''}${bluffNote(s)}. You ${n > 0 ? 'won' : 'lost'} $${Math.abs(n)} this hand.`,
     recent: s.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
   });
   if (line) post(i, seat.name, line);

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Card, sameCard, Seat } from '../../engine';
 import { BotMeta, getCharacter, getCue, getPersonality } from '../../bots';
 import { GameSession, HUMAN_SEAT, RivalRecord, rivalryLabel, visibleSeats } from '../../session';
@@ -53,12 +54,26 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
   const winningCards: Card[] = mainWinner !== undefined ? shown.get(mainWinner)?.hand.cards ?? [] : [];
   const isWinningCard = (c: Card) => winningCards.some((w) => sameCard(w, c));
   const showdown = result?.reason === 'showdown';
-  // Showdown spotlight: the winner's own cards in the middle of the table, the winning five lifted up.
-  const spotHand = showdown && mainWinner !== undefined ? shown.get(mainWinner) : undefined;
-  const spot = spotHand ? { seat: mainWinner!, description: spotHand.hand.description, cards: game.seats[mainWinner!].holeCards } : null;
   const pot = game.seats.reduce((a, p) => a + p.totalBet, 0);
 
   const narrow = typeof window !== 'undefined' && window.innerWidth < 900;
+  // Measure the space so seats, cards and chips scale down on smaller screens instead of overlapping.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const feltRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 1000, h: 560, fw: 800, fh: 400 });
+  useEffect(() => {
+    const measure = () => {
+      const w = wrapRef.current, f = feltRef.current;
+      if (!w || !f) return;
+      setBox({ w: w.clientWidth, h: w.clientHeight, fw: f.clientWidth, fh: f.clientHeight });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (wrapRef.current) ro.observe(wrapRef.current);
+    if (feltRef.current) ro.observe(feltRef.current);
+    return () => ro.disconnect();
+  }, []);
+  const scale = narrow ? 1 : Math.max(0.6, Math.min(1, box.h / 560, box.w / 1050));
   const posOf = new Map<number, Pos>(seats.map((i, k) => [i, seatPosition(k, seats.length)]));
   const seatPos = (i: number): Pos => posOf.get(i) ?? POT_POS;
   const betPos = (i: number): Pos => {
@@ -66,12 +81,15 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
     // On narrow screens bets sit closer to the player so they don't cover the board.
     // Your own bet goes beside your cards rather than on top of them.
     if (i === HUMAN_SEAT) {
-      // More cards (Omaha, Stud, Draw) make a wider fan, so the chips move further out.
-      const cards = game.seats[HUMAN_SEAT].holeCards.length;
-      // Phones: wide hands put the chips beside your name plate, clear of the other seats.
-      if (narrow && cards >= 3) return { left: 74, top: p.top + 6 };
-      const left = cards >= 5 ? 25 : cards >= 3 ? 32 : narrow ? 29 : 40;
-      return { left, top: p.top - 12 };
+      // Your chips go in the open space toward the middle: between the pot and your cards when
+      // there's room, otherwise just right of the pot.
+      const { fw, fh } = box;
+      const cardsTop = (p.top / 100) * fh - (narrow ? 55 : 70) * scale;
+      const potBottom = (POT_POS.top / 100) * fh + 16 * scale;
+      if (narrow || cardsTop - potBottom >= 56 * scale) return { left: 50, top: (((cardsTop + potBottom) / 2) / fh) * 100 };
+      // Phones: beside your name plate; bigger screens: just right of the pot.
+      if (narrow) return { left: 50 + (88 / fw) * 100, top: p.top + 3 };
+      return { left: 50 + ((105 * scale) / fw) * 100, top: POT_POS.top };
     }
     const k = narrow ? 0.72 : 0.55;
     return { left: 50 + (p.left - 50) * k, top: 50 + (p.top - 50) * k };
@@ -79,33 +97,24 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
   const fx = useTableEffects(hand, game.seats, seatPos, betPos);
 
   return (
-    <div className="table-wrap">
-      <div className="felt">
+    <div
+      className="table-wrap"
+      ref={wrapRef}
+      style={narrow ? undefined : ({ '--s': scale, padding: `${Math.round(64 * scale)}px ${Math.round(92 * scale)}px ${Math.round(82 * scale)}px` } as React.CSSProperties)}
+    >
+      <div className="felt" ref={feltRef}>
         <div className="table-center">
-          {spot ? (
-            <div className="spot-title">
-              🏆 {game.seats[spot.seat].name}: <strong>{spot.description}</strong>
-            </div>
-          ) : (
-            <div className="street-label">{hand ? (hand.phase === 'complete' ? 'Hand over' : streetLabel(hand.street)) : 'Ready'}</div>
-          )}
-          {(hasBoard || spot) && <div className={`board ${spot ? 'board-spot' : ''}`}>
-            {spot && (
-              <div className={`spot-hole ${hasBoard ? 'spot-hole-split' : ''}`}>
-                {spot.cards.map((c, j) => (
-                  <CardView key={j} card={c} size={hasBoard ? (narrow && spot.cards.length > 2 ? 'sm' : 'md') : 'lg'} highlight={isWinningCard(c)} raised={isWinningCard(c)} dim={!isWinningCard(c)} />
-                ))}
-              </div>
-            )}
-            {hasBoard && Array.from({ length: 5 }, (_, i) =>
+          <div className="street-label">{hand ? (hand.phase === 'complete' ? 'Hand over' : streetLabel(hand.street)) : 'Ready'}</div>
+          {hasBoard && <div className="board">
+            {Array.from({ length: 5 }, (_, i) =>
               hand?.board[i] ? (
-                <CardView key={i} card={hand.board[i]} size="lg" highlight={showdown && isWinningCard(hand.board[i])} raised={!!spot && isWinningCard(hand.board[i])} dim={showdown && !isWinningCard(hand.board[i])} />
+                <CardView key={i} card={hand.board[i]} size="lg" highlight={showdown && isWinningCard(hand.board[i])} raised={showdown && isWinningCard(hand.board[i])} dim={showdown && !isWinningCard(hand.board[i])} />
               ) : (
                 <EmptyCardSlot key={i} size="lg" />
               ),
             )}
           </div>}
-          {!hasBoard && hand && !spot && <div className="no-board">{variant.name}: no shared cards</div>}
+          {!hasBoard && hand && <div className="no-board">{variant.name}: no shared cards</div>}
         </div>
         {((hand && hand.phase !== 'complete') || fx.potShown > 0 || result) && (
           <div className="pot" style={{ left: `${POT_POS.left}%`, top: `${POT_POS.top}%` }}>
@@ -129,17 +138,13 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
                 winner={winners.has(i)}
                 handLabel={shown.get(i)?.hand.description ?? (i === peek ? peekLabel ?? undefined : undefined)}
                 manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}
-                open={showdown && shown.has(i) && i !== HUMAN_SEAT}
-                isWinningCard={result?.reason === 'showdown' ? isWinningCard : undefined}
+                open={showdown && shown.has(i)}
+                best={showdown ? shown.get(i)?.hand.cards : undefined}
                 rivals={rivals}
                 tellNotes={tellNotes}
+                dealer={!!hand && hand.dealerSeat === i}
               />
               <BetStack amount={(hand && hand.phase !== 'complete') ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
-              {hand && hand.dealerSeat === i && (
-                <div className="dealer-btn" style={{ left: `${pos.left + (pos.left >= 50 ? -13 : 13)}%`, top: `${pos.top + 4}%` }}>
-                  D
-                </div>
-              )}
             </div>
           );
         })}
@@ -163,9 +168,11 @@ interface SeatProps {
   showCards: boolean;
   winner: boolean;
   handLabel?: string;
-  isWinningCard?: (c: Card) => boolean;
+  /** Showdown: the five cards this seat played. */
+  best?: Card[];
   /** Omaha and other games with more than two hole cards: fan them out. */
   manyCards?: boolean;
+  dealer?: boolean;
   /** Showdown: spread shown cards out so they're easy to read. */
   open?: boolean;
   rivals?: Record<string, RivalRecord>;
@@ -181,7 +188,7 @@ export function botLook(meta: BotMeta | undefined): { avatar: string; title: str
   return { avatar: c.avatar, title: `${c.name} "${c.nickname}" (${pers.name}: ${pers.style}). ${c.bio}` };
 }
 
-function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, isWinningCard, manyCards, open, rivals, tellNotes }: SeatProps) {
+function SeatView({ seat, index, style, session, thinking, showCards, winner, handLabel, best, manyCards, open, dealer, rivals, tellNotes }: SeatProps) {
   const hand = session.game.hand;
   const meta = seat.meta as BotMeta | undefined;
   const look = botLook(meta);
@@ -195,6 +202,7 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
   const tellTitle = cue
     ? `${seat.name} ${cue.text}.${seen ? ` Your notes: when they did this they were strong ${seen.strong} of ${seen.strong + seen.weak} times.` : ' You have no notes on this yet: see what they show down.'}`
     : '';
+  const inBest = (c: Card) => !!best?.some((b) => sameCard(b, c));
   const out = seat.status === 'out';
   const toAct = hand?.toAct === index;
   const net = hand?.phase === 'complete' ? hand.result?.netChange[index] ?? 0 : 0;
@@ -216,14 +224,17 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
                 key={j}
                 card={c}
                 faceDown={!showCards && !seat.faceUp?.[j]}
-                size={index === HUMAN_SEAT || (open && !manyCards) ? 'md' : 'sm'}
-                highlight={isWinningCard?.(c)}
+                size={index === HUMAN_SEAT || (open && seat.holeCards.length <= 4) ? 'md' : 'sm'}
+                highlight={winner && inBest(c)}
+                raised={winner && inBest(c)}
+                dim={!!best && !inBest(c)}
                 private={index === HUMAN_SEAT && seat.faceUp !== undefined && !seat.faceUp[j]}
               />
             ))
           : null}
       </div>
       <div className="seat-plate">
+        {dealer && <span className="dealer-btn" title="Dealer button">D</span>}
         <div className="seat-avatar" title={look.title}>
           {look.avatar}
         </div>
@@ -251,7 +262,7 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
             {seen && <b> {seen.strong}/{seen.strong + seen.weak}💪</b>}
           </span>
         )}
-        {handLabel && <span className={`badge ${winner ? 'badge-win' : 'badge-hand'}`}>{handLabel}</span>}
+        {handLabel && <span className={`badge ${winner ? 'badge-win' : 'badge-hand'}`}>{winner && open ? '🏆 ' : ''}{handLabel}</span>}
         {net !== 0 && <span className={`badge ${net > 0 ? 'badge-win' : 'badge-loss'}`}>{net > 0 ? '+' : '−'}{money(Math.abs(net))}</span>}
       </div>
     </div>

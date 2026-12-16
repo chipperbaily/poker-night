@@ -12,6 +12,8 @@ export interface TalkRequest {
   voice?: string;
   /** What the table has learned about each player's style, e.g. "Ava: plays lots of hands, bluffs often". */
   tableReads?: string[];
+  /** The game being played and its own words for the betting rounds. */
+  game?: string;
   /** Plain-English public description of what just happened. */
   situation: string;
   /** Recent chat lines, oldest first, "Name: text". */
@@ -40,31 +42,52 @@ export const setStoredApiKey = (k: string) =>
  *  - api:   the Claude API with a key saved in this browser
  */
 export type ChatMode = 'off' | 'local' | 'api';
+/** Which Claude model writes the lines: Haiku is quickest, Opus the most capable. */
+export type ChatModel = 'haiku' | 'sonnet' | 'opus';
 export interface ChatConfig {
   mode: ChatMode;
   apiKey: string;
+  /** Unset: Haiku through Claude Code (quick), Opus through the API. */
+  model?: ChatModel;
+}
+
+export const CHAT_MODELS: { id: ChatModel; label: string; api: string; name: string }[] = [
+  { id: 'haiku', label: 'Haiku (fastest)', api: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+  { id: 'sonnet', label: 'Sonnet (balanced)', api: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { id: 'opus', label: 'Opus (smartest)', api: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+];
+const MODEL_STORAGE = 'holdem.chatModel';
+
+/** The model a mode actually uses. */
+export function chatModelFor(c: ChatConfig): ChatModel {
+  return c.model ?? (c.mode === 'api' ? 'opus' : 'haiku');
 }
 
 export function getChatConfig(): ChatConfig {
   const apiKey = getStoredApiKey();
   const saved = localStorage.getItem(MODE_STORAGE) as ChatMode | null;
   const mode: ChatMode = saved === 'off' || saved === 'local' || saved === 'api' ? saved : apiKey ? 'api' : 'off';
-  return { mode, apiKey };
+  const m = localStorage.getItem(MODEL_STORAGE);
+  const model = CHAT_MODELS.some((x) => x.id === m) ? (m as ChatModel) : undefined;
+  return { mode, apiKey, model };
 }
 
 export function saveChatConfig(c: ChatConfig) {
   localStorage.setItem(MODE_STORAGE, c.mode);
+  if (c.model) localStorage.setItem(MODEL_STORAGE, c.model);
+  else localStorage.removeItem(MODEL_STORAGE);
   setStoredApiKey(c.apiKey);
 }
 
 export function createChat(c: ChatConfig): ChatService {
-  if (c.mode === 'local') return new LocalClaudeCodeChat();
-  if (c.mode === 'api' && c.apiKey) return new ClaudeChat(c.apiKey);
+  if (c.mode === 'local') return new LocalClaudeCodeChat(chatModelFor(c));
+  if (c.mode === 'api' && c.apiKey) return new ClaudeChat(c.apiKey, chatModelFor(c));
   return noChat;
 }
 
-const SYSTEM = `You voice a character at a friendly home Texas Hold'em game.
+const SYSTEM = `You voice a character at a friendly home poker game.
 Reply with ONE short line of table talk (at most 12 words), in character, as plain text with no quotes or name prefix.
+Use only the game's own terms (no "flop" or "river" in games that don't have them), and only mention hands exactly as they are described in what just happened.
 Often comment on another player's style or bluffing using the table reads (e.g. tease the maniac, respect the rock, call out a bluff that was shown).
 Keep it light and good-natured. Never reveal or guess specific hidden cards, and never give the human strategy advice unless they ask.`;
 
@@ -72,6 +95,7 @@ Keep it light and good-natured. Never reveal or guess specific hidden cards, and
 export function buildTalkPrompt(req: TalkRequest): string {
   return [
     `You are ${req.speaker} (${req.personality}${req.voice ? `; you talk like this: ${req.voice}` : ''}).`,
+    req.game ? `Game: ${req.game}` : '',
     `What just happened: ${req.situation}`,
     req.tableReads?.length ? `Table reads:\n${req.tableReads.join('\n')}` : '',
     req.recent.length ? `Recent table chat:\n${req.recent.join('\n')}` : '',
@@ -121,6 +145,7 @@ export async function checkLocalChat(): Promise<LocalChatStatus> {
 export class LocalClaudeCodeChat implements ChatService {
   readonly enabled = true;
   private failures = 0;
+  constructor(private model: ChatModel = 'haiku') {}
 
   async say(req: TalkRequest): Promise<string | null> {
     if (this.failures >= 3) return null; // stop trying if Claude Code isn't working
@@ -128,7 +153,7 @@ export class LocalClaudeCodeChat implements ChatService {
       const r = await fetch('api/claude-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: `${SYSTEM}\n\n${buildTalkPrompt(req)}` }),
+        body: JSON.stringify({ prompt: `${SYSTEM}\n\n${buildTalkPrompt(req)}`, model: this.model }),
       });
       if (!r.ok) throw new Error(`status ${r.status}`);
       const { text } = (await r.json()) as { text?: string };
@@ -145,7 +170,7 @@ export class LocalClaudeCodeChat implements ChatService {
 /** Claude-backed table talk. The API key stays in this browser only (prototype use). */
 export class ClaudeChat implements ChatService {
   private client: Promise<Anthropic> | null;
-  constructor(apiKey: string) {
+  constructor(apiKey: string, private model: ChatModel = 'opus') {
     // The SDK is loaded only when chat is switched on, keeping the game itself small.
     this.client = apiKey
       ? import('@anthropic-ai/sdk').then(({ default: A }) => new A({ apiKey, dangerouslyAllowBrowser: true }))
@@ -160,12 +185,13 @@ export class ClaudeChat implements ChatService {
     const prompt = buildTalkPrompt(req);
     try {
       const client = await this.client;
+      const modelId = CHAT_MODELS.find((m) => m.id === this.model)!.api;
       const res = await client.beta.messages.create({
-        model: 'claude-opus-5-5',
+        model: modelId,
         max_tokens: 1024,
         output_config: { effort: 'low' },
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
+        // Opus and Sonnet can fall back to another model if a line is declined; Haiku has no fallback.
+        ...(this.model === 'haiku' ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }),
         system: SYSTEM,
         messages: [{ role: 'user', content: prompt }],
       });

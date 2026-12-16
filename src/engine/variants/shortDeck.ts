@@ -18,6 +18,7 @@ const ORDER: Record<HandCategory, number> = {
   [HandCategory.Flush]: 6,
   [HandCategory.FourOfAKind]: 7,
   [HandCategory.StraightFlush]: 8,
+  [HandCategory.FiveOfAKind]: 9,
 };
 const BASE = 15 ** 5;
 

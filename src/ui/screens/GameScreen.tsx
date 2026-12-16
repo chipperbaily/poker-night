@@ -11,7 +11,7 @@ import { DrawBar } from '../components/DrawBar';
 import { getCoachOn, getPeekAlways, setCoachOn, setPeekAlways } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
-import { ChatConfig, ChatMode, ChatService, checkLocalChat, LocalChatStatus } from '../../chat/chat';
+import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus } from '../../chat/chat';
 import { applyDeckStyle, DeckStyle, getDeckStyle } from '../prefs';
 import { CardView } from '../components/CardView';
 import { SaveStore, SLOT_IDS, SlotId } from '../../storage/saves';
@@ -41,8 +41,14 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const [tableReplay, setTableReplay] = useState<{ number: number; steps: ReplayStep[]; k: number } | null>(null);
   const g = useGame(initial, store, chat, profile, onProfile, tableReplay !== null);
   const { session, legal, humanTurn } = g;
-  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'games'>(null);
+  const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'game-rules' | 'games'>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // Hide the right-hand column (log, history, chat) to give the table more room.
+  const [sideHidden, setSideHiddenState] = useState(() => localStorage.getItem('holdem.sideHidden') === '1');
+  const setSideHidden = (v: boolean) => {
+    localStorage.setItem('holdem.sideHidden', v ? '1' : '0');
+    setSideHiddenState(v);
+  };
   const [replay, setReplay] = useState<number | null>(null);
   // Newly earned achievements pop up for a few seconds.
   useEffect(() => {
@@ -170,10 +176,13 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           <button className="btn btn-small hide-narrow" onClick={() => setDialog('games')} title="Switch games">🔀</button>
           <button className="btn btn-small" onClick={() => setDialog('rules')} title="How to play this game, hand rankings and rules">?</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
+          <button className="btn btn-small hide-phone" onClick={() => setSideHidden(!sideHidden)} title={sideHidden ? 'Show the side panel (hand log, history, chat)' : 'Hide the side panel for a bigger table'}>
+            {sideHidden ? '⇤' : '⇥'}
+          </button>
         </div>
       </header>
 
-      <main className="game-main">
+      <main className={`game-main ${sideHidden ? 'side-hidden' : ''}`}>
         <div className="table-area">
           {tableReplay && <div className="replay-flag">🎬 Replay · hand #{tableReplay.number}</div>}
           <Table
@@ -255,9 +264,11 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         </div>
       )}
       {replayRecord && <ReplayDialog record={replayRecord} seats={session.game.seats} onClose={() => setReplay(null)} />}
-      {dialog === 'rules' && <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} />}
+      {(dialog === 'rules' || dialog === 'game-rules') && (
+        <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} start={dialog === 'game-rules' ? 'game' : 'rankings'} />
+      )}
       {dialog === 'games' && (
-        <GameSwitchDialog session={session} onPick={g.pickNextGame} onChange={g.updateSettings} onClose={() => setDialog(null)} onRules={() => setDialog('rules')} />
+        <GameSwitchDialog session={session} onPick={g.pickNextGame} onChange={g.updateSettings} onClose={() => setDialog(null)} onRules={() => setDialog('game-rules')} />
       )}
       {dialog === 'save' && (
         <Modal title="Save game" onClose={() => setDialog(null)}>
@@ -366,7 +377,7 @@ function SettingsDialog({
   }, [mode, local]);
   const pickMode = (m: ChatMode) => {
     setMode(m);
-    if (m !== 'api') onChatChange({ mode: m, apiKey: key });
+    if (m !== 'api') onChatChange({ ...chatConfig, mode: m, apiKey: key });
   };
   return (
     <Modal title="Settings" onClose={onClose}>
@@ -439,19 +450,32 @@ function SettingsDialog({
             </button>
           ))}
         </div>
+        {mode !== 'off' && (
+          <div className="choice">
+            {CHAT_MODELS.map((m) => (
+              <button
+                key={m.id}
+                className={chatModelFor({ ...chatConfig, mode }) === m.id ? 'on' : ''}
+                onClick={() => onChatChange({ ...chatConfig, mode, apiKey: mode === 'api' ? key.trim() || chatConfig.apiKey : chatConfig.apiKey, model: m.id })}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        )}
         {mode === 'local' && (
           <small className="muted">
             {!local
               ? 'Checking for Claude Code…'
               : local.available
-                ? `✓ Using Claude Code ${local.version ?? ''} on this computer, with your existing sign-in. No API key needed.`
+                ? `✓ Using Claude Code ${local.version ?? ''} on this computer with ${CHAT_MODELS.find((m) => m.id === chatModelFor({ ...chatConfig, mode }))!.name}, through your existing sign-in. No API key needed.`
                 : `✗ ${local.error ?? 'Claude Code not found.'} Install Claude Code and sign in, then restart "npm run dev".`}
           </small>
         )}
         {mode === 'api' && (
           <>
             <small className="muted">
-              Paste a Claude API key from console.anthropic.com. It stays in this browser only; each chat line is a small paid API call. Works anywhere, including the phone app.
+              Using {CHAT_MODELS.find((m) => m.id === chatModelFor({ ...chatConfig, mode }))!.name}. Paste a Claude API key from console.anthropic.com. It stays in this browser only; each chat line is a small paid API call. Works anywhere, including the phone app.
             </small>
             <input type="password" value={key} placeholder="sk-ant-…" onChange={(e) => setKey(e.target.value)} />
             <div className="setup-btns">
@@ -459,7 +483,7 @@ function SettingsDialog({
                 className="btn btn-small"
                 disabled={!key.trim()}
                 onClick={() => {
-                  onChatChange({ mode: 'api', apiKey: key.trim() });
+                  onChatChange({ ...chatConfig, mode: 'api', apiKey: key.trim() });
                   onClose();
                 }}
               >
