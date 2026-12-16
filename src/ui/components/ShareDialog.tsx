@@ -26,8 +26,10 @@ interface Lan {
   shared: boolean;
 }
 
-/** The game online (Netlify), for sharing from a copy that only runs on this PC. */
-export const PUBLIC_URL = 'https://chipper-poker-night.netlify.app/';
+/** The game online (GitHub Pages), for sharing from a copy that only runs on this PC. */
+export const PUBLIC_URL = 'https://chipperbaily.github.io/poker-night/';
+/** Every place the game is published online. */
+const ONLINE = [PUBLIC_URL, 'https://chipper-poker-night.netlify.app/'];
 
 const isLocal = (host: string) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 
@@ -42,7 +44,7 @@ function useShareLink(): { url: string; lan: Lan | null; localOnly: boolean; onl
       .catch(() => {});
   }, []);
   const here = location.origin + location.pathname;
-  if (!isLocal(location.hostname)) return { url: here, lan: null, localOnly: false, online: here.startsWith(PUBLIC_URL) };
+  if (!isLocal(location.hostname)) return { url: here, lan: null, localOnly: false, online: ONLINE.some((u) => here.startsWith(u)) };
   if (lan?.shared && lan.addresses.length) return { url: `${location.protocol}//${lan.addresses[0]}:${lan.port}${location.pathname}`, lan, localOnly: false, online: false };
   // Running only on this PC: share the online copy instead.
   return { url: PUBLIC_URL, lan, localOnly: true, online: true };
