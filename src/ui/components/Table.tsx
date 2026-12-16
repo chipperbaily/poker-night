@@ -7,6 +7,7 @@ import { CardView, EmptyCardSlot } from './CardView';
 import { BetStack, ChipStack, FlightLayer, Pos, POT_POS, PotCounter, useTableEffects } from './Chips';
 import { boardTexture, readHand, streetSplash, whatChangedForYou } from '../../lingo';
 import { CATEGORY_NAMES, getVariant, wildRuleFor } from '../../engine';
+import { animFactor } from '../motion';
 
 interface Props {
   session: GameSession;
@@ -67,7 +68,9 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
   const showdown = result?.reason === 'showdown';
   const pot = game.seats.reduce((a, p) => a + p.totalBet, 0);
 
-  const narrow = typeof window !== 'undefined' && window.innerWidth < 900;
+  // Phones held sideways use the wide oval layout, like a desktop.
+  const landscapePhone = typeof window !== 'undefined' && window.innerHeight <= 500 && window.innerWidth > window.innerHeight;
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 900 && !landscapePhone;
   // Measure the space so seats, cards and chips scale down on smaller screens instead of overlapping.
   const wrapRef = useRef<HTMLDivElement>(null);
   const feltRef = useRef<HTMLDivElement>(null);
@@ -84,6 +87,46 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
     if (feltRef.current) ro.observe(feltRef.current);
     return () => ro.disconnect();
   }, []);
+  // Dealing: each new hand's cards fly out from the dealer button, and new board cards follow.
+  // Transforms only, so nothing else on the table moves. Off at Instant speed.
+  const dealtFor = useRef<number | null>(null);
+  const boardSeen = useRef(0);
+  useLayoutEffect(() => {
+    const felt = feltRef.current;
+    if (!felt || !hand) return;
+    const k = animFactor();
+    const src = (felt.querySelector('.dealer-btn') ?? felt).getBoundingClientRect();
+    const fx = src.left + src.width / 2;
+    const fy = src.top + src.height / 2;
+    const fly = (el: Element, delay: number) => {
+      const he = el as HTMLElement;
+      const r = he.getBoundingClientRect();
+      const sc = he.offsetWidth ? r.width / he.offsetWidth : 1;
+      const dx = (fx - (r.left + r.width / 2)) / sc;
+      const dy = (fy - (r.top + r.height / 2)) / sc;
+      he.animate(
+        [
+          { transform: `translate(${dx}px, ${dy}px) scale(0.35) rotate(-12deg)`, opacity: 0 },
+          { opacity: 1, offset: 0.25 },
+          { transform: 'none', opacity: 1 },
+        ],
+        { duration: 340 * k, delay: delay * k, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards' },
+      );
+    };
+    if (dealtFor.current !== hand.number) {
+      const first = dealtFor.current === null; // just opened or loaded: don't replay the deal
+      dealtFor.current = hand.number;
+      boardSeen.current = hand.board.length;
+      if (first || k === 0) return;
+      const holders = [...felt.querySelectorAll('.seat .seat-cards')].filter((e) => e.children.length);
+      holders.forEach((el, i) => [...el.children].forEach((c, j) => fly(c, (j * holders.length + i) * 55)));
+      return;
+    }
+    if (hand.board.length > boardSeen.current && k > 0) {
+      [...felt.querySelectorAll('.board > [aria-label]')].slice(boardSeen.current, hand.board.length).forEach((c, i) => fly(c, i * 90));
+    }
+    boardSeen.current = hand.board.length;
+  }, [hand?.number, hand?.board.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const scale = narrow ? 1 : Math.max(0.6, Math.min(1.4, box.h / 560, box.w / 1050));
   const posOf = new Map<number, Pos>(seats.map((i, k) => [i, seatPosition(k, seats.length, narrow)]));
   const seatPos = (i: number): Pos => posOf.get(i) ?? POT_POS;

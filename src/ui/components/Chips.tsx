@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GameEvent, HandState, Seat } from '../../engine';
 import { money } from '../describe';
+import { animFactor } from '../motion';
 
 export interface Pos {
   left: number; // percent of the felt
@@ -62,13 +63,13 @@ export function BetStack({ amount, pos, from }: { amount: number; pos: Pos; from
   const ref = useRef<HTMLDivElement>(null);
   const prev = useRef(0);
   useLayoutEffect(() => {
-    if (amount > prev.current && ref.current) {
+    if (amount > prev.current && ref.current && animFactor() > 0) {
       ref.current.animate(
         [
           { left: `${from.left}%`, top: `${from.top}%`, opacity: 0.3 },
           { left: `${pos.left}%`, top: `${pos.top}%`, opacity: 1 },
         ],
-        { duration: 380, easing: 'cubic-bezier(.2,.7,.3,1)' },
+        { duration: 380 * animFactor(), easing: 'cubic-bezier(.2,.7,.3,1)' },
       );
     }
     prev.current = amount;
@@ -99,7 +100,7 @@ function FlyingChips({ f, onDone }: { f: Flight; onDone: (id: number) => void })
         { left: `${f.to.left}%`, top: `${f.to.top}%`, opacity: 1, offset: 0.9 },
         { left: `${f.to.left}%`, top: `${f.to.top}%`, opacity: 0 },
       ],
-      { duration: 520, delay: f.delay, easing: 'ease-in-out', fill: 'both' },
+      { duration: 520 * animFactor(), delay: f.delay * animFactor(), easing: 'ease-in-out', fill: 'both' },
     );
     if (!a) return;
     a.onfinish = () => onDone(f.id);
@@ -181,7 +182,8 @@ export function useTableEffects(hand: HandState | null, seats: Seat[], seatPos: 
           gather();
           t += 250;
           e.seats.forEach((s) =>
-            newFlights.push({ id: nextId.current++, from: POT_POS, to: seatPos(s), amount: Math.floor(e.amount / e.seats.length), delay: t }),
+            // The pot lands on the winner's chip spot, never on their cards.
+            newFlights.push({ id: nextId.current++, from: POT_POS, to: betPos(s), amount: Math.floor(e.amount / e.seats.length), delay: t }),
           );
           potAfter = 0;
           break;
@@ -190,14 +192,20 @@ export function useTableEffects(hand: HandState | null, seats: Seat[], seatPos: 
       }
     }
 
+    const k = animFactor();
+    // Instant speed: no flying chips at all, the pot just updates.
+    if (k === 0) {
+      setPotShown(potAfter ?? collectedPot);
+      return;
+    }
     if (newFlights.length) setFlights((f) => [...f, ...newFlights]);
     // The pot in the middle grows when the flying chips land.
     const target = potAfter ?? collectedPot;
     if (target > 0 && newFlights.some((f) => f.to === POT_POS)) {
-      setTimeout(() => setPotShown(target), Math.max(0, t - 450) + 480);
+      setTimeout(() => setPotShown(target), (Math.max(0, t - 450) + 480) * k);
     } else if (potAfter === 0) {
       // Award: keep the pot visible until it has slid to the winner.
-      setTimeout(() => setPotShown(0), t + 450);
+      setTimeout(() => setPotShown(0), (t + 450) * k);
     } else {
       setPotShown(collectedPot);
     }

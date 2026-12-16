@@ -44,3 +44,25 @@ export function setStreetBanner(on: boolean) {
   applyStreetBanner();
 }
 export const applyStreetBanner = () => document.documentElement.classList.toggle('no-street-banner', !getStreetBanner());
+
+const HAPTIC_KEY = 'holdem.haptics';
+/** A short buzz on your turn and when you win (phones that support it). On unless turned off. */
+export const getHaptics = () => localStorage.getItem(HAPTIC_KEY) !== '0';
+export const setHaptics = (on: boolean) => localStorage.setItem(HAPTIC_KEY, on ? '1' : '0');
+export function buzz(pattern: number | number[]) {
+  if (!getHaptics()) return;
+  try {
+    navigator.vibrate?.(pattern);
+  } catch {
+    /* not supported */
+  }
+}
+
+const GRACE_KEY = 'holdem.undoGrace';
+/** A moment to undo an all-in or a big bet before it counts. On unless turned off. */
+export const getUndoGrace = () => localStorage.getItem(GRACE_KEY) !== '0';
+export const setUndoGrace = (on: boolean) => localStorage.setItem(GRACE_KEY, on ? '1' : '0');
+
+const TOUR_KEY = 'holdem.tourDone';
+export const getTourDone = () => localStorage.getItem(TOUR_KEY) === '1';
+export const setTourDone = () => localStorage.setItem(TOUR_KEY, '1');

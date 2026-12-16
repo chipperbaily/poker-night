@@ -961,3 +961,59 @@ html.real-table .splash-layer, html.no-street-banner .splash-layer { display: no
   .coach-under-bet .coach { font-size: 0.8em; padding: 6px 10px; justify-content: flex-start; text-align: left; }
 }
 @media (max-width: 900px) { .controls { flex-direction: column; align-items: center; gap: 6px; } }
+
+/* ---------- Instant speed: no animations at all */
+html[data-anim="0"] *, html[data-anim="0"] *::before, html[data-anim="0"] *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition: none !important; }
+
+/* ---------- Undo grace */
+.grace-bar { position: relative; overflow: hidden; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; width: 100%; max-width: 640px; background: var(--panel); border: 1px solid #c98a2b; border-radius: 14px; padding: 12px 16px 16px; }
+.grace-text { font-size: 1.05em; }
+.grace-undo { padding: 10px 22px; font-size: 1.05em; }
+.grace-timer { position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--gold); transform-origin: left; animation: grace-shrink linear forwards; }
+@keyframes grace-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+html[data-anim="0"] .grace-timer { animation-duration: 2500ms !important; }
+
+/* ---------- Quick tour */
+.tour { position: fixed; inset: 0; z-index: 60; }
+.tour-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.6); }
+.tour-spot { position: absolute; border-radius: 12px; box-shadow: 0 0 0 4px var(--gold), 0 0 0 9999px rgba(0, 0, 0, 0.6); pointer-events: none; transition: all 0.25s ease; }
+.tour-card { position: absolute; width: 320px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6); }
+.tour-title { font-weight: 800; font-size: 1.1em; margin-bottom: 4px; }
+.tour-text { color: var(--text); line-height: 1.4; }
+.tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.tour-foot .muted { margin-right: auto; font-size: 0.85em; }
+
+/* ---------- Phones held sideways: wide oval on the left, your controls in a column on the right */
+@media (orientation: landscape) and (max-height: 500px) {
+  .topbar { padding-top: 4px; padding-bottom: 4px; }
+  .game-main, .game-main.side-hidden { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+  .game-main > .side-panel { display: none; }
+  .table-area { flex-direction: row; align-items: stretch; gap: 6px; padding: 4px 6px; overflow: hidden; }
+  .table-wrap { flex: 1 !important; min-height: 0 !important; min-width: 0; container-type: size; padding: 22px 48px 16px !important; }
+  .felt { aspect-ratio: 2 / 1 !important; width: min(100%, 200cqh) !important; max-width: none !important; max-height: none !important; border-width: 8px; border-radius: 50% / 50%; }
+  .dock { width: 250px; flex: none; height: auto !important; min-height: 0 !important; justify-content: center; overflow-y: auto; }
+  .controls { flex-direction: column; align-items: stretch; gap: 6px; }
+  .action-bar, .result-panel, .end-panel, .grace-bar { max-width: none; padding: 8px 10px; }
+  .result-panel { display: flex !important; }
+  .result-panel > .result-actions { flex-direction: row !important; width: auto !important; }
+  .raise-controls { flex-wrap: wrap; }
+  .table-corner-bl, .table-corner-br { width: 34% !important; }
+  .table-corner-br { display: none !important; }
+  .coach-under-bet { display: block; width: 100%; }
+  .coach-under-bet .coach { font-size: 0.78em; padding: 5px 8px; text-align: left; justify-content: flex-start; }
+  .table-info { left: 10px; top: 2px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .topbar-info { display: none; }
+  .table-info { display: block; position: absolute; top: 2px; left: 10px; z-index: 4; font-size: 0.72em; color: var(--muted); text-transform: capitalize; pointer-events: none; }
+  .hide-narrow, .hide-phone { display: none !important; }
+  .topbar-stat .muted { display: none; }
+  /* Results: just the headline, the pot line and the buttons */
+  .result-panel { gap: 3px !important; font-size: 0.85em; }
+  .result-panel .margin-row, .result-panel .result-review-tip, .result-panel .drama-sub, .result-panel .result-why { display: none; }
+  .result-panel .result-big { font-size: 1.1em; }
+  .result-actions .btn-next { flex-basis: 100%; }
+  /* Your cards a touch smaller so they stay clear of the pot */
+  .seat-human .seat-cards .card { --card-w: 34px; }
+  .pot { top: 58% !important; }
+}

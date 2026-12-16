@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { canStartHand, cardToInt, describeWild, getLegalActions, getPlayerView, getVariant, wildRuleFor } from '../../engine';
+import { canStartHand, cardToInt, describeWild, getLegalActions, getPlayerView, getVariant, PlayerAction, wildRuleFor } from '../../engine';
+import { applyAnimSpeed } from '../motion';
+import { Tour } from '../components/Tour';
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
 import { ShareDialog } from '../components/ShareDialog';
@@ -11,7 +13,7 @@ import { ReplayBar } from '../components/ReplayBar';
 import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
 import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption, THEMES } from '../look';
 import { DrawBar } from '../components/DrawBar';
-import { getCoachOn, getPeekAlways, getRealTable, getStreetBanner, setCoachOn, setPeekAlways, setRealTable, setStreetBanner } from '../prefs';
+import { buzz, getCoachOn, getHaptics, getPeekAlways, getRealTable, getStreetBanner, getTourDone, getUndoGrace, setCoachOn, setHaptics, setPeekAlways, setRealTable, setStreetBanner, setTourDone, setUndoGrace } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, nextDealerSeat, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus, localChatPossible } from '../../chat/chat';
@@ -38,6 +40,9 @@ interface Props {
   profile: PlayerProfile;
   onProfile: (p: PlayerProfile) => void;
 }
+
+/** How long an all-in or big bet can still be undone. */
+const GRACE_MS = 2500;
 
 export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig, onChatChange, profile, onProfile }: Props) {
   // Replaying a finished hand on the table: the steps and where you are.
@@ -95,6 +100,38 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   useEffect(() => {
     if (g.newAchievements.length) sounds.achievement();
   }, [g.newAchievements]);
+  // Animations follow the bot speed (Instant = none).
+  useEffect(() => applyAnimSpeed(session.settings.botDelayMs), [session.settings.botDelayMs]);
+  // Phones: a short buzz on your turn and a happy one when you win a pot.
+  useEffect(() => {
+    if (humanTurn) buzz(25);
+  }, [humanTurn]);
+  const iWon = !!hand && hand.phase === 'complete' && hand.events.some((e) => e.kind === 'award' && e.seats.includes(HUMAN_SEAT));
+  useEffect(() => {
+    if (iWon) buzz([40, 60, 40]);
+  }, [hand?.number, iWon]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Undo grace: an all-in or a big bet waits a moment before it counts, in case it was a misclick.
+  const [pending, setPending] = useState<{ action: PlayerAction; label: string } | null>(null);
+  useEffect(() => {
+    if (!pending) return;
+    const t = setTimeout(() => {
+      setPending(null);
+      g.humanAct(pending.action);
+    }, GRACE_MS);
+    return () => clearTimeout(t);
+  }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setPending(null), [hand?.number]);
+  const act = (a: PlayerAction) => {
+    if (!legal || !getUndoGrace()) return g.humanAct(a);
+    const put = a.type === 'raise' ? a.to - me.betThisStreet : a.type === 'call' ? legal.callAmount : 0;
+    const allIn = put >= me.stack && put > 0;
+    const big = a.type === 'raise' && put >= me.stack / 2;
+    if (!allIn && !big) return g.humanAct(a);
+    const label = allIn ? `All-in ${money(me.stack)}` : `${legal.isOpeningBet ? 'Bet' : 'Raise to'} ${money(a.type === 'raise' ? a.to : 0)}`;
+    setPending({ action: a, label });
+  };
+  const [tourOpen, setTourOpen] = useState(() => !getTourDone());
   const insightIdle = !hand ? 'Waiting for the deal' : me.status === 'folded' ? 'You folded this hand' : !inHand ? 'Sitting out' : undefined;
   // After everyone folds you can choose to see what the winner had.
   const [peekHand, setPeekHand] = useState<number | null>(null);
@@ -187,6 +224,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
               <div className="menu-pop" role="menu">
                 <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setDialog('save'); }}>💾 Save game…</button>
+                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setTourOpen(true); }}>🧭 Quick tour</button>
                 <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); onExit(); }}>🏠 Home screen <span className="muted">(autosaved)</span></button>
               </div>
             </>
@@ -203,7 +241,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           <button className={`btn btn-small real-toggle ${realTable ? 'btn-on' : ''}`} onClick={() => toggleReal(!realTable)} title="Real table mode: no hints, odds, board notes or coach. Just you and the cards.">
             Real<span className="hide-phone"> table</span>
           </button>
-          <button className={`btn btn-small ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
+          <button className={`btn btn-small coach-toggle ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
             🎓{coachOn && <span className="hide-phone"> Coach on</span>}
           </button>
           <button className="btn btn-small" onClick={() => setDialog('games')} title="Switch games">🔀</button>
@@ -235,7 +273,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               drawPhase={!tableReplay && session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
             />
             }
-            seatActions={!tableReplay && humanTurn && legal ? seatActionButtons({ legal, stack: me.stack, onAct: g.humanAct, coach: advice, coachOn }) : null}
+            seatActions={!tableReplay && humanTurn && legal && !pending ? seatActionButtons({ legal, stack: me.stack, onAct: act, coach: advice, coachOn }) : null}
           />
           <div className="dock">
           <div className="controls">
@@ -252,9 +290,19 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} />
             ) : g.humanDrawTurn ? (
               <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} suggest={drawSuggest} />
+            ) : humanTurn && legal && pending ? (
+              <div className="grace-bar" role="status">
+                <div className="grace-text">
+                  <strong>{pending.label}</strong> <span className="muted">in a moment…</span>
+                </div>
+                <button className="btn btn-fold grace-undo" onClick={() => setPending(null)} autoFocus>
+                  Undo
+                </button>
+                <div className="grace-timer" style={{ animationDuration: `${GRACE_MS}ms` }} />
+              </div>
             ) : humanTurn && legal ? (
               <>
-                <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} coach={advice} coachOn={coachOn} seatButtons />
+                <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={act} coach={advice} coachOn={coachOn} seatButtons />
                 {coachOn && <div className="coach-under-bet">{<CoachBox advice={advice} />}</div>}
               </>
             ) : hand?.phase === 'complete' && hand.result ? (
@@ -360,6 +408,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       )}
 
       {toast && <div className="toast">{toast}</div>}
+      {tourOpen && <Tour onDone={() => { setTourDone(); setTourOpen(false); }} />}
     </div>
     </WildContext.Provider>
   );
@@ -431,6 +480,8 @@ function SettingsDialog({
   const [local, setLocal] = useState<LocalChatStatus | null>(null);
   const [deck, setDeck] = useState<DeckStyle>(getDeckStyle);
   const [banner, setBannerState] = useState(getStreetBanner);
+  const [grace, setGraceState] = useState(getUndoGrace);
+  const [haptics, setHapticsState] = useState(getHaptics);
   const [peekAlways, setPeekAlwaysState] = useState(getPeekAlways);
   useEffect(() => {
     if (mode === 'local' && !local) void checkLocalChat().then(setLocal);
@@ -464,6 +515,14 @@ function SettingsDialog({
       <label className="field field-check">
         <input type="checkbox" checked={banner && !realTable} disabled={realTable} onChange={(e) => { setStreetBanner(e.target.checked); setBannerState(e.target.checked); }} />
         <span>Show the street banner ("THE TURN") in the corner when a new card comes{realTable ? ' (off in real table mode)' : ''}</span>
+      </label>
+      <label className="field field-check">
+        <input type="checkbox" checked={grace} onChange={(e) => { setUndoGrace(e.target.checked); setGraceState(e.target.checked); }} />
+        <span>Undo grace: all-ins and big bets wait 2½ seconds, with an Undo button, before they count</span>
+      </label>
+      <label className="field field-check">
+        <input type="checkbox" checked={haptics} onChange={(e) => { setHaptics(e.target.checked); setHapticsState(e.target.checked); if (e.target.checked) buzz(30); }} />
+        <span>Vibrate on your turn and when you win (phones that support it)</span>
       </label>
       <label className="field field-check">
         <input type="checkbox" checked={peekAlways} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />
