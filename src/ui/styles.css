@@ -498,7 +498,7 @@ input { font: inherit; }
   .coach { font-size: 0.82em; padding: 4px 8px; }
 }
 @media (max-width: 900px) {
-  .hide-phone { display: none; }
+  .hide-phone { display: none !important; }
 }
 @media (max-width: 520px) {
   .topbar-stat .muted { display: none; }
@@ -1104,3 +1104,21 @@ html.ios-app body { background: var(--panel); }
 .nav-toggle { flex: none; min-width: 84px; justify-content: center; }
 @media (max-width: 900px) { .nav-toggle { min-width: 40px; } .topbar { min-height: 41px; } }
 .home, html.ios-app .home { padding-top: 16px; }
+
+/* ---------- Switch games */
+.game-pick .game-blurb { display: block; color: var(--text); opacity: 0.8; font-size: 0.74em; line-height: 1.25; margin: 2px 0; }
+.field-head { display: flex; align-items: baseline; gap: 10px; }
+.field-head .link-btn, .wild-help-btn { font-size: 0.85em; }
+.wild-help-btn { align-self: flex-start; margin-top: -6px; }
+.help-pop { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 0.88em; line-height: 1.4; margin-top: 6px; }
+.help-pop p { margin: 4px 0; }
+.switch-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; position: sticky; bottom: 0; background: var(--panel); padding-top: 8px; }
+.switch-foot .btn-raise { min-width: 200px; }
+.switch-foot .btn:disabled { opacity: 0.45; cursor: default; }
+.switch-note { display: block; text-align: right; margin-top: 4px; }
+
+/* ---------- Top bar: every pill and button the same height, centred on one line */
+.topbar-btns { align-items: center; }
+.topbar-btns > .btn, .topbar-btns > .topbar-stat, .topbar > .nav-toggle { height: 32px; box-sizing: border-box; display: inline-block; padding-top: 0; padding-bottom: 0; line-height: 30px; white-space: nowrap; }
+.topbar-btns > .topbar-stat { border: 1px solid transparent; }
+@media (max-width: 900px) { .topbar-btns > .btn, .topbar-btns > .topbar-stat, .topbar > .nav-toggle { height: 29px; line-height: 27px; } }

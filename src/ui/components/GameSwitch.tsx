@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { WildPicker } from './WildPicker';
-import { getVariant, listVariants } from '../../engine';
+import { getVariant, listVariants, WildId } from '../../engine';
 import { bettingFor, GameSession, GameSettings, GameSwitch, handInProgress, mixGames, nextDealerSeat } from '../../session';
 
 const SWITCH_MODES: { v: GameSwitch; label: string; what: string }[] = [
@@ -38,6 +39,35 @@ export function NextGameRow({ session, onPick, onMore }: { session: GameSession;
   );
 }
 
+/** One line under each game in the picker. */
+const GAME_BLURB: Record<string, string> = {
+  holdem: '2 cards each, 5 shared. Best 5 of 7.',
+  'short-deck': 'No 2s–5s. A flush beats a full house.',
+  omaha: '4 cards each: use exactly 2, plus 3 from the board.',
+  'omaha-hilo': 'Omaha, but the pot splits between best high and best low.',
+  stud: '7 cards each, some face up. No shared cards.',
+  draw: '5 cards each, swap up to 3 once.',
+};
+
+/** The longer story behind each way of changing games, shown from the "What do these mean?" button. */
+const MODE_HELP: { label: string; text: string }[] = [
+  { label: 'Stay on one game', text: 'You keep playing the same game. It changes only when you pick another one here.' },
+  { label: 'Rotate each orbit', text: 'An "orbit" is one full trip of the dealer button around the table, so everyone deals once. After each orbit the table moves on to the next game in the mix, like a mixed-game night at a casino.' },
+  { label: "Dealer's choice", text: 'Whoever has the button calls the game for that hand, from the games in the mix. Bots pick games that suit their style. On your deal you choose, so look for "Your deal" before the hand starts.' },
+  { label: 'Games in the mix', text: 'For Rotate and Dealer\'s choice: the games the table can switch between. Keep at least two.' },
+];
+
+/** Wild-card table talk, in plain words. */
+const WILD_LINGO: { term: string; text: string }[] = [
+  { term: 'Wild card', text: 'A card that can stand for any card you want, to make your best hand.' },
+  { term: 'Deuces wild', text: '"Deuce" is poker talk for a 2. All four 2s are wild.' },
+  { term: 'The bug', text: 'A joker added to the deck. It is only half wild: it can be an ace, or fill in a straight or a flush, but not make other pairs.' },
+  { term: 'One-eyed jacks', text: 'Two jacks are drawn side-on, so you only see one eye: J♠ and J♥. Those two are wild; the other jacks are normal.' },
+  { term: 'Follow the Queen', text: 'A Seven Card Stud game. Queens are wild, and when a queen is dealt face up, the next face-up card\'s rank becomes wild too. If another queen shows, the wild card changes again.' },
+  { term: 'Five of a kind', text: 'Only possible with wild cards, like four kings plus a wild. It beats a straight flush.' },
+  { term: 'Natural', text: 'A hand made without any wild cards. In a tie, it doesn\'t win extra here: equal hands split the pot.' },
+];
+
 export function GameSwitchDialog({
   session,
   onPick,
@@ -52,21 +82,34 @@ export function GameSwitchDialog({
   onRules: () => void;
 }) {
   const { settings } = session;
-  const mode = settings.gameSwitch ?? 'fixed';
   const cur = session.game.config.variantId;
-  const next = session.nextGame ?? (handInProgress(session) ? null : cur);
-  const mix = mixGames(settings);
+  // Everything here is a draft: nothing changes until "Start with next hand". Cancel or ✕ leaves the table as it was.
+  const [mode, setMode] = useState<GameSwitch>(settings.gameSwitch ?? 'fixed');
+  const [next, setNext] = useState<string>(session.nextGame ?? cur);
+  const [mix, setMix] = useState<string[]>(mixGames(settings));
+  const [wild, setWild] = useState<WildId | undefined>(settings.wild);
+  const [help, setHelp] = useState<null | 'modes' | 'wild'>(null);
   const toggleMix = (id: string) => {
     const set = mix.includes(id) ? mix.filter((x) => x !== id) : [...mix, id];
     // Keep at least two games in the mix.
-    if (set.length >= 2) onChange({ mixGames: listVariants().map((v) => v.id).filter((x) => set.includes(x)) });
+    if (set.length >= 2) setMix(listVariants().map((v) => v.id).filter((x) => set.includes(x)));
+  };
+  const changed =
+    mode !== (settings.gameSwitch ?? 'fixed') ||
+    next !== (session.nextGame ?? cur) ||
+    mix.join() !== mixGames(settings).join() ||
+    (wild ?? 'none') !== (settings.wild ?? 'none');
+  const apply = () => {
+    onChange({ gameSwitch: mode, mixGames: mix, wild });
+    if (next !== (session.nextGame ?? cur)) onPick(next === cur && !handInProgress(session) ? null : next);
+    onClose();
   };
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>Switch games</h3>
-          <button className="btn btn-small" onClick={onClose}>✕</button>
+          <button className="btn btn-small" onClick={onClose} aria-label="Close without changes">✕</button>
         </div>
         <p className="muted">
           Playing <strong>{getVariant(cur).name}</strong>.{' '}
@@ -76,33 +119,38 @@ export function GameSwitchDialog({
           <span>Next hand</span>
           <div className="game-grid">
             {listVariants().map((v) => (
-              <button
-                key={v.id}
-                className={`game-pick ${next === v.id ? 'on' : ''}`}
-                onClick={() => onPick(v.id === cur && !handInProgress(session) ? null : v.id)}
-                title={v.summary}
-              >
+              <button key={v.id} type="button" className={`game-pick ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)} title={v.summary}>
                 <strong>{v.name}</strong>
+                <small className="game-blurb">{GAME_BLURB[v.id] ?? v.summary}</small>
                 <small className="muted">{bettingFor(settings, v.id).replace('-', ' ')}</small>
               </button>
             ))}
           </div>
-          <small className="muted">
-            {session.nextGame
-              ? `${getVariant(session.nextGame).name} starts with the next hand. Your chips and the players stay.`
-              : 'Pick a game and it starts with the next hand, same table, same chips.'}
-          </small>
         </div>
         <div className="field">
-          <span>Game changes</span>
+          <span className="field-head">
+            Game changes
+            <button type="button" className="link-btn" onClick={() => setHelp(help === 'modes' ? null : 'modes')}>
+              What do these mean?
+            </button>
+          </span>
           <div className="choice">
             {SWITCH_MODES.map((m) => (
-              <button key={m.v} className={mode === m.v ? 'on' : ''} onClick={() => onChange({ gameSwitch: m.v })}>
+              <button type="button" key={m.v} className={mode === m.v ? 'on' : ''} onClick={() => setMode(m.v)}>
                 {m.label}
               </button>
             ))}
           </div>
           <small className="muted">{SWITCH_MODES.find((m) => m.v === mode)!.what}</small>
+          {help === 'modes' && (
+            <div className="help-pop">
+              {MODE_HELP.map((h) => (
+                <p key={h.label}>
+                  <strong>{h.label}:</strong> {h.text}
+                </p>
+              ))}
+            </div>
+          )}
         </div>
         {mode !== 'fixed' && (
           <div className="field">
@@ -117,8 +165,28 @@ export function GameSwitchDialog({
             </div>
           </div>
         )}
-        <WildPicker value={session.settings.wild} variantId={next ?? cur} onChange={(w) => onChange({ wild: w })} />
-        <small className="muted">Wild-card changes start with the next hand.</small>
+        <WildPicker value={wild} variantId={next} onChange={setWild} />
+        <button type="button" className="link-btn wild-help-btn" onClick={() => setHelp(help === 'wild' ? null : 'wild')}>
+          What do the wild-card words mean?
+        </button>
+        {help === 'wild' && (
+          <div className="help-pop">
+            {WILD_LINGO.map((h) => (
+              <p key={h.term}>
+                <strong>{h.term}:</strong> {h.text}
+              </p>
+            ))}
+          </div>
+        )}
+        <div className="switch-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-raise" onClick={apply} disabled={!changed}>
+            Start with next hand
+          </button>
+        </div>
+        <small className="muted switch-note">Same table, same chips. Nothing changes until you press Start with next hand.</small>
       </div>
     </div>
   );
