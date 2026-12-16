@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyAction, createGame, fullDeck, GameState, getLegalActions, getPlayerView, parseCards,
+  advance, advanceAll, applyAction, createGame, fullDeck, GameState, getLegalActions, getPlayerView, parseCards,
   PlayerAction, Rng, sameCard, startHand, TableConfig, totalChips, Card,
 } from '../src/engine';
 
@@ -23,7 +23,7 @@ function stackedDeck(cards: string): Card[] {
 }
 
 function act(s: GameState, a: PlayerAction): GameState {
-  return applyAction(s, s.hand!.toAct!, a);
+  return advanceAll(applyAction(s, s.hand!.toAct!, a));
 }
 
 describe('hand setup', () => {
@@ -58,6 +58,42 @@ describe('hand setup', () => {
     expect(s.hand!.phase).toBe('complete');
     s = startHand(s);
     expect(s.hand!.dealerSeat).toBe(1);
+  });
+});
+
+describe('pauses between rounds', () => {
+  it('stops after the last action of a round until advance() is called', () => {
+    let s = startHand(game(2));
+    s = applyAction(s, 0, { type: 'call' });
+    s = applyAction(s, 1, { type: 'check' });
+    expect(s.hand!.phase).toBe('street-end');
+    expect(s.hand!.board).toHaveLength(0);
+    expect(getLegalActions(s)).toBeNull();
+    s = advance(s);
+    expect(s.hand!.phase).toBe('betting');
+    expect(s.hand!.board).toHaveLength(3);
+  });
+
+  it('pauses before each card when everyone is all-in', () => {
+    let s = startHand(game(2));
+    s = applyAction(s, 0, { type: 'raise', to: 1000 });
+    s = applyAction(s, 1, { type: 'call' });
+    const boards: number[] = [];
+    while (s.hand!.phase === 'street-end') {
+      boards.push(s.hand!.board.length);
+      s = advance(s);
+    }
+    expect(boards).toEqual([0, 3, 4, 5]);
+    expect(s.hand!.phase).toBe('complete');
+  });
+
+  it('pauses after the last fold before awarding the pot', () => {
+    let s = startHand(game(2));
+    s = applyAction(s, 0, { type: 'fold' });
+    expect(s.hand!.phase).toBe('street-end');
+    s = advance(s);
+    expect(s.hand!.phase).toBe('complete');
+    expect(s.seats[1].stack).toBe(1005);
   });
 });
 
@@ -214,7 +250,7 @@ describe('fuzz: random legal play keeps invariants', () => {
       let s = game(n, stacks, { bettingId: structures[g % 3], ante: g % 5 === 0 ? 1 : 0 });
       const total = totalChips(s);
       for (let k = 0; k < 50 && s.seats.filter((p) => p.stack > 0).length >= 2; k++) {
-        s = startHand(s);
+        s = advanceAll(startHand(s));
         let guard = 0;
         while (s.hand!.phase === 'betting') {
           expect(totalChips(s)).toBe(total);
@@ -226,7 +262,7 @@ describe('fuzz: random legal play keeps invariants', () => {
             a = { type: 'raise', to: l.minRaiseTo! + rng.int(l.maxRaiseTo! - l.minRaiseTo! + 1) };
           } else if (r < 0.45 && l.canCall) a = { type: 'fold' };
           else a = l.canCheck ? { type: 'check' } : { type: 'call' };
-          s = applyAction(s, l.seat, a);
+          s = advanceAll(applyAction(s, l.seat, a));
           if (++guard > 500) throw new Error('hand did not terminate');
         }
         expect(totalChips(s)).toBe(total);

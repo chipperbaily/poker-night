@@ -101,7 +101,8 @@ export interface HandState {
   bbSeat: number;
   streetIndex: number;
   street: string;
-  phase: 'betting' | 'complete';
+  /** 'street-end': the betting round is over and the game waits for `advance()`. */
+  phase: 'betting' | 'street-end' | 'complete';
   board: Card[];
   deck: Card[];
   currentBet: number;

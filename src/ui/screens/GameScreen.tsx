@@ -84,7 +84,13 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, onApiKeyCh
               <ResultPanel result={hand.result} seats={session.game.seats} onNext={g.deal} canDeal={canDeal} autoDeal={session.settings.autoDeal} />
             ) : (
               <div className="waiting">
-                {g.thinking !== null ? `Waiting for ${session.game.seats[g.thinking].name}…` : ''}
+                {g.thinking !== null
+                  ? `Waiting for ${session.game.seats[g.thinking].name}…`
+                  : hand?.phase === 'street-end'
+                    ? hand.street === 'river' || session.game.seats.filter((p) => p.status === 'active' || p.status === 'allin').length < 2
+                      ? 'Betting is over…'
+                      : 'Betting round over. Next card coming…'
+                    : ''}
                 {me.status === 'folded' && ' You folded. Fast-forwarding to the end of the hand.'}
               </div>
             )}

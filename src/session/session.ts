@@ -4,7 +4,7 @@
  * so a session can be saved and loaded as-is.
  */
 import {
-  applyAction, Card, createGame, GameEvent, GameState, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
+  advance, applyAction, Card, createGame, GameEvent, GameState, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
 } from '../engine';
 import { emptyModel, observeHand, OpponentModel } from '../bots';
 import { makeBot } from './roster';
@@ -90,7 +90,7 @@ export function createSession(settings: GameSettings, seed = randomSeed()): Game
 }
 
 export function handInProgress(s: GameSession): boolean {
-  return !!s.game.hand && s.game.hand.phase === 'betting';
+  return !!s.game.hand && s.game.hand.phase !== 'complete';
 }
 
 /** Deal the next hand, handling busted bots and tournament blinds first. */
@@ -135,6 +135,14 @@ export function act(prev: GameSession, seat: number, action: PlayerAction): Game
   const game = applyAction(prev.game, seat, action);
   let s: GameSession = { ...prev, game, updatedAt: Date.now() };
   if (game.hand?.phase === 'complete') s = finishHand(s);
+  return s;
+}
+
+/** Continue after the pause at the end of a betting round. */
+export function advanceHand(prev: GameSession): GameSession {
+  if (prev.game.hand?.phase !== 'street-end') return prev;
+  let s: GameSession = { ...prev, game: advance(prev.game), updatedAt: Date.now() };
+  if (s.game.hand?.phase === 'complete') s = finishHand(s);
   return s;
 }
 

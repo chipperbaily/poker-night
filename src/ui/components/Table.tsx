@@ -57,10 +57,10 @@ export function Table({ session, thinking }: Props) {
             )}
           </div>
         </div>
-        {(hand?.phase === 'betting' || fx.potShown > 0 || result) && (
+        {((hand && hand.phase !== 'complete') || fx.potShown > 0 || result) && (
           <div className="pot" style={{ left: `${POT_POS.left}%`, top: `${POT_POS.top}%` }}>
             {fx.potShown > 0 && <ChipStack amount={fx.potShown} max={5} columns={3} />}
-            {hand?.phase === 'betting' ? <PotCounter total={pot} /> : result ? <strong>{youify(result.summary[0])}</strong> : null}
+            {(hand && hand.phase !== 'complete') ? <PotCounter total={pot} /> : result ? <strong>{youify(result.summary[0])}</strong> : null}
           </div>
         )}
 
@@ -80,7 +80,7 @@ export function Table({ session, thinking }: Props) {
                 handLabel={shown.get(i)?.hand.description}
                 isWinningCard={result?.reason === 'showdown' ? isWinningCard : undefined}
               />
-              <BetStack amount={hand?.phase === 'betting' ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
+              <BetStack amount={(hand && hand.phase !== 'complete') ? seat.betThisStreet : 0} pos={betPos(i)} from={pos} />
               {hand && hand.dealerSeat === i && (
                 <div className="dealer-btn" style={{ left: `${pos.left + (pos.left >= 50 ? -13 : 13)}%`, top: `${pos.top + 4}%` }}>
                   D

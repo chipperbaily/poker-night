@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { act, createSession, DEFAULT_SETTINGS, GameSession, HUMAN_SEAT, nextHand, rebuyHuman } from '../src/session';
+import { act, advanceHand, createSession, DEFAULT_SETTINGS, GameSession, HUMAN_SEAT, nextHand, rebuyHuman } from '../src/session';
 import { getBotAction } from '../src/bots';
 import { LocalSaveStore } from '../src/storage/saves';
 import { getLegalActions } from '../src/engine';
@@ -14,7 +14,11 @@ class MemStorage {
 /** Play a hand where the human always calls/checks (or folds if asked). */
 async function playHand(s: GameSession, humanFolds = false): Promise<GameSession> {
   s = nextHand(s);
-  while (s.game.hand!.phase === 'betting') {
+  while (s.game.hand!.phase !== 'complete') {
+    if (s.game.hand!.phase === 'street-end') {
+      s = advanceHand(s);
+      continue;
+    }
     const l = getLegalActions(s.game)!;
     if (l.seat === HUMAN_SEAT) {
       s = act(s, l.seat, humanFolds ? { type: 'fold' } : l.canCheck ? { type: 'check' } : { type: 'call' });

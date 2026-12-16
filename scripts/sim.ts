@@ -1,5 +1,5 @@
 // Bot sanity simulation: npx tsx scripts/sim.ts
-import { applyAction, createGame, GameState, Rng, startHand } from '../src/engine';
+import { advanceAll, applyAction, createGame, GameState, Rng, startHand } from '../src/engine';
 import { BotMeta, Difficulty, emptyModel, getBotAction, observeHand, tendencies } from '../src/bots';
 
 async function run(spec: [string, Difficulty][], hands: number, seed: number) {
@@ -13,8 +13,8 @@ async function run(spec: [string, Difficulty][], hands: number, seed: number) {
   const net = spec.map(() => 0);
   for (let k = 0; k < hands; k++) {
     s.seats.forEach((p) => { p.stack = 1000; }); // reset stacks each hand: measure win rate per hand
-    s = startHand(s);
-    while (s.hand!.phase === 'betting') s = applyAction(s, s.hand!.toAct!, await getBotAction(s, model, () => rng.next()));
+    s = advanceAll(startHand(s));
+    while (s.hand!.phase === 'betting') s = advanceAll(applyAction(s, s.hand!.toAct!, await getBotAction(s, model, () => rng.next())));
     s.hand!.result!.netChange.forEach((c, i) => (net[i] += c));
     model = observeHand(model, s.seats.map((p) => p.id), s.hand!.events, s.hand!.result);
   }

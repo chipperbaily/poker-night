@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, createGame, GameState, Rng, startHand, totalChips, setSeat } from '../src/engine';
+import { advanceAll, applyAction, createGame, GameState, Rng, startHand, totalChips, setSeat } from '../src/engine';
 import { BotMeta, Difficulty, emptyModel, estimateEquity, getBotAction, observeHand, PERSONALITIES, registerStrategy } from '../src/bots';
 import { cardToInt, parseCards } from '../src/engine';
 
@@ -20,10 +20,10 @@ async function playHands(s: GameState, hands: number, rng: Rng) {
   for (let k = 0; k < hands; k++) {
     // Rebuy busted bots so the table keeps going.
     s.seats.forEach((p, i) => { if (p.stack === 0) s = setSeat(s, i, { id: p.id, name: p.name, isHuman: false, meta: p.meta }); });
-    s = startHand(s);
+    s = advanceAll(startHand(s));
     while (s.hand!.phase === 'betting') {
       const a = await getBotAction(s, model, rand);
-      s = applyAction(s, s.hand!.toAct!, a);
+      s = advanceAll(applyAction(s, s.hand!.toAct!, a));
     }
     model = observeHand(model, s.seats.map((p) => p.id), s.hand!.events, s.hand!.result);
   }

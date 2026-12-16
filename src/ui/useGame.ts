@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLegalActions, PlayerAction } from '../engine';
 import { BotMeta, getBotAction, getPersonality } from '../bots';
-import { act, addChat, GameSession, handInProgress, HUMAN_SEAT, nextHand, rebuyHuman } from '../session';
+import { act, addChat, advanceHand, GameSession, handInProgress, HUMAN_SEAT, nextHand, rebuyHuman } from '../session';
 import { ChatService } from '../chat/chat';
 import { SaveStore, SlotId } from '../storage/saves';
 
@@ -42,6 +42,19 @@ export function useGame(initial: GameSession, store: SaveStore, chat: ChatServic
       cancelled = true;
       clearTimeout(timer);
     };
+  }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- Pause at the end of each betting round so the last action can be seen,
+  // then gather the chips and deal the next card (one card at a time when all-in).
+  useEffect(() => {
+    const h = session.game.hand;
+    if (h?.phase !== 'street-end') return;
+    const allInRunout = session.game.seats.filter((p) => p.status === 'active').length < 2 && session.game.seats.filter((p) => p.status === 'active' || p.status === 'allin').length > 1;
+    const base = Math.min(1800, Math.max(900, session.settings.botDelayMs * 1.6));
+    const pause = allInRunout ? Math.max(base, 1300) : humanInHand ? base : 600;
+    const snapshot = session;
+    const t = setTimeout(() => setSession((cur) => (cur === snapshot ? advanceHand(cur) : cur)), pause);
+    return () => clearTimeout(t);
   }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- End of hand: autosave, table talk, auto-deal

@@ -288,45 +288,70 @@ export function applyAction(prev: GameState, seatIndex: number, action: PlayerAc
 
 // ---------------------------------------------------------------- progression
 
-/** Move the hand forward until someone must act or the hand is over. Mutates `s`. */
+/**
+ * After an action: if the betting round is over (or only one player is
+ * left), stop in the 'street-end' phase. Nothing else happens until
+ * `advance` is called, which lets the UI pause so everyone can see the
+ * last action before the chips are gathered and the next card is dealt.
+ * Mutates `s`.
+ */
 function settle(s: GameState): GameState {
   const h = s.hand!;
-  const variant = getVariant(s.config.variantId);
-  for (;;) {
-    const contenders = s.seats.filter(inHand);
-    if (contenders.length === 1) {
-      returnUncalled(s);
-      finishUncontested(s);
-      return s;
-    }
-    if (h.toAct !== null) return s;
-
-    // Betting round complete.
-    returnUncalled(s);
-    if (h.streetIndex === variant.streets.length - 1) {
-      finishShowdown(s);
-      return s;
-    }
-    h.streetIndex += 1;
-    const street = variant.streets[h.streetIndex];
-    h.street = street.name;
-    h.currentBet = 0;
-    h.lastRaiseSize = s.config.bigBlind;
-    h.raisesThisStreet = 0;
-    for (const p of s.seats) {
-      p.betThisStreet = 0;
-      p.hasActed = false;
-      if (p.status === 'active') p.lastAction = null;
-    }
-    const newCards = deal(s, street.boardCards);
-    h.board.push(...newCards);
-    log(s, { kind: 'street', street: street.name, newCards, board: h.board.slice() });
-
-    // If fewer than two players can still bet, nobody acts: keep dealing.
-    const canBet = s.seats.filter((p) => p.status === 'active').length;
-    h.toAct = canBet >= 2 ? nextSeat(s, h.dealerSeat, (p) => needsToAct(s, p)) : null;
-    if (h.toAct === -1) h.toAct = null;
+  const contenders = s.seats.filter(inHand);
+  if (contenders.length === 1 || h.toAct === null) {
+    h.phase = 'street-end';
+    h.toAct = null;
   }
+  return s;
+}
+
+/**
+ * Move on from a finished betting round: award an uncontested pot, go to
+ * showdown, or deal the next street. When nobody can bet on the new street
+ * (everyone all-in), it stops in 'street-end' again, one card at a time.
+ */
+export function advance(prev: GameState): GameState {
+  if (prev.hand?.phase !== 'street-end') throw new EngineError('Nothing to advance');
+  const s = clone(prev);
+  const h = s.hand!;
+  const variant = getVariant(s.config.variantId);
+  h.phase = 'betting';
+  returnUncalled(s);
+  if (s.seats.filter(inHand).length === 1) {
+    finishUncontested(s);
+    return s;
+  }
+  if (h.streetIndex === variant.streets.length - 1) {
+    finishShowdown(s);
+    return s;
+  }
+  h.streetIndex += 1;
+  const street = variant.streets[h.streetIndex];
+  h.street = street.name;
+  h.currentBet = 0;
+  h.lastRaiseSize = s.config.bigBlind;
+  h.raisesThisStreet = 0;
+  for (const p of s.seats) {
+    p.betThisStreet = 0;
+    p.hasActed = false;
+    if (p.status === 'active') p.lastAction = null;
+  }
+  const newCards = deal(s, street.boardCards);
+  h.board.push(...newCards);
+  log(s, { kind: 'street', street: street.name, newCards, board: h.board.slice() });
+
+  // If fewer than two players can still bet, nobody acts on this street.
+  const canBet = s.seats.filter((p) => p.status === 'active').length;
+  const next = canBet >= 2 ? nextSeat(s, h.dealerSeat, (p) => needsToAct(s, p)) : -1;
+  h.toAct = next === -1 ? null : next;
+  return settle(s);
+}
+
+/** Advance through every pause until someone must act or the hand is over (tests, simulations). */
+export function advanceAll(state: GameState): GameState {
+  let s = state;
+  while (s.hand?.phase === 'street-end') s = advance(s);
+  return s;
 }
 
 /** If the top bettor was not fully called, give back the excess. */
