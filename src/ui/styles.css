@@ -577,3 +577,16 @@ input { font: inherit; }
 .rival-nemesis { background: rgba(255, 120, 120, 0.18); color: #ff9b9b; }
 .rival-rival { background: rgba(255, 212, 121, 0.15); color: #ffd479; }
 .rival-pigeon { background: rgba(56, 153, 95, 0.2); color: #8fe3ad; }
+
+/* ---------- practice */
+.daily-card { display: flex; align-items: center; gap: 12px; text-align: left; padding: 14px 18px; border-radius: 14px; border: 2px solid #ffd479; background: linear-gradient(135deg, #2f2810, #3d3212); color: var(--text); cursor: pointer; }
+.daily-card.done { border-color: var(--line); background: var(--panel); }
+.daily-card > div { flex: 1; }
+.daily-icon { font-size: 2em; }
+.daily-streak { font-weight: 800; font-size: 1.2em; }
+.spot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.spot-tile { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); cursor: pointer; }
+.spot-tile:hover { border-color: #38995f; }
+.spot-mark { font-size: 1.3em; width: 1.2em; text-align: center; }
+.practice-main { grid-template-columns: 1fr; }
+.practice-title { text-transform: none; }

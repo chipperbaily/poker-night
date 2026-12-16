@@ -14,6 +14,8 @@ interface Props {
   peekSeat?: number | null;
   /** Your record against the regulars, for rivalry badges. */
   rivals?: Record<string, RivalRecord>;
+  /** Practice: show everyone's cards once you've answered. */
+  revealAll?: boolean;
 }
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
@@ -30,7 +32,7 @@ function seatPosition(index: number, count: number) {
   return { left: 50 + 45 * Math.cos(angle), top: 50 + 41 * Math.sin(angle) };
 }
 
-export function Table({ session, thinking, peekSeat = null, rivals }: Props) {
+export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false }: Props) {
   const { game } = session;
   const hand = game.hand;
   const seats = visibleSeats(session);
@@ -94,7 +96,7 @@ export function Table({ session, thinking, peekSeat = null, rivals }: Props) {
                 style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
                 session={session}
                 thinking={thinking === i}
-                showCards={i === HUMAN_SEAT || shown.has(i) || i === peek}
+                showCards={revealAll || i === HUMAN_SEAT || shown.has(i) || i === peek}
                 winner={winners.has(i)}
                 handLabel={shown.get(i)?.hand.description ?? (i === peek ? peekLabel ?? undefined : undefined)}
                 manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}

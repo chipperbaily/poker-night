@@ -4,3 +4,4 @@ export * from './tournament';
 export * from './roster';
 export * from './rating';
 export * from './achievements';
+export * from './practice';

@@ -7,8 +7,9 @@ import { HomeScreen } from './screens/HomeScreen';
 import { NewGameScreen } from './screens/NewGameScreen';
 import { GameScreen } from './screens/GameScreen';
 import { StatsScreen } from './screens/StatsScreen';
+import { PracticeScreen } from './screens/PracticeScreen';
 
-type Screen = { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'game'; session: GameSession; key: number };
+type Screen = { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'game'; session: GameSession; key: number };
 
 const LAST_SETTINGS = 'holdem.lastSettings';
 
@@ -50,6 +51,7 @@ export function App() {
     if (session) setScreen({ name: 'game', session, key: Date.now() });
   };
 
+  if (screen.name === 'practice') return <PracticeScreen onBack={() => setScreen({ name: 'home' })} />;
   if (screen.name === 'stats') return <StatsScreen profile={profile} onBack={() => setScreen({ name: 'home' })} />;
   if (screen.name === 'setup') {
     return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => setScreen({ name: 'home' })} />;
@@ -78,6 +80,7 @@ export function App() {
       onQuickStart={() => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']) })}
       onNewGame={() => setScreen({ name: 'setup' })}
       onStats={() => setScreen({ name: 'stats' })}
+      onPractice={() => setScreen({ name: 'practice' })}
       onTable={(t: TablePreset) => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']), ...t.settings })}
       onLoad={load}
       onDelete={(slot) => {
