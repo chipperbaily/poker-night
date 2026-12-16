@@ -1,6 +1,6 @@
 // Offline play: every page and file is fetched fresh when online (so updates show up
 // right away) and kept in a cache, which is used when there's no connection.
-const CACHE = 'poker-night-v2';
+const CACHE = 'poker-night-v3';
 // (Servers may send "Vary: Origin"; module scripts carry an Origin header, so matches ignore Vary.)
 
 self.addEventListener('install', (e) => {
