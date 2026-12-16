@@ -10,7 +10,7 @@ import { ClientMsg, CreateRoomRequest, RoomSummary, ServerMsg } from '../../onli
  * The room server on Cloudflare. Filled in once it has been deployed (see
  * worker/README.md); a build can also set VITE_ROOM_SERVER.
  */
-export const DEPLOYED_ROOM_SERVER = '';
+export const DEPLOYED_ROOM_SERVER = 'https://poker-night-rooms.micahbennett.workers.dev';
 
 const isLocal = (host: string) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host);
 

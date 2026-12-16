@@ -21,8 +21,10 @@ Cloudflare's free plan.
 5. Actions tab → **Deploy room server (Cloudflare)** → Run workflow. The log
    ends with the server's address, like
    `https://poker-night-rooms.<your-subdomain>.workers.dev`.
-6. Put that address in `DEPLOYED_ROOM_SERVER` in
-   `src/ui/online/connection.ts` (or set `VITE_ROOM_SERVER` for the build).
+6. The game already points at `https://poker-night-rooms.micahbennett.workers.dev`
+   (`DEPLOYED_ROOM_SERVER` in `src/ui/online/connection.ts`). If the worker's
+   name or the subdomain ever changes, update it there
+   (or set `VITE_ROOM_SERVER` for the build).
 
 After that, every push to `main` that touches the server or the game rules
 deploys it again.
