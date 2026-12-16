@@ -4,7 +4,7 @@ import { App } from './ui/App';
 import './ui/styles.css';
 import { applyDeckStyle } from './ui/prefs';
 import { applyBack, applyTheme } from './ui/look';
-import { applyRealTable, applyStreetBanner } from './ui/prefs';
+import { applyBigMode, applyRealTable, applyStreetBanner } from './ui/prefs';
 import { startUpdateCheck } from './ui/updateCheck';
 
 applyDeckStyle();
@@ -12,6 +12,7 @@ applyTheme();
 applyBack();
 applyRealTable();
 applyStreetBanner();
+applyBigMode();
 
 // iPhone / iPad home-screen app: iOS 26 draws a blurred bar over the top of the page and
 // often reports a zero safe area (WebKit bug 301994). When that happens, start the page lower.

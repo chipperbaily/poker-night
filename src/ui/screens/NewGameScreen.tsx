@@ -1,3 +1,4 @@
+import { useEscape } from '../components/useEscape';
 import { WildPicker } from '../components/WildPicker';
 import { useState } from 'react';
 import { getVariant, listBettingStructures, listVariants } from '../../engine';
@@ -37,6 +38,7 @@ function Choice<T extends string | number>({ value, options, onChange }: { value
 export function NewGameScreen({ initial, onStart, onBack, online, busy }: Props) {
   const [s, setS] = useState<GameSettings>({ ...DEFAULT_SETTINGS, ...initial });
   const [turnSeconds, setTurnSeconds] = useState<number>(DEFAULT_TURN_SECONDS);
+  useEscape(onBack);
   const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => setS((cur) => ({ ...cur, [k]: v }));
 
   return (

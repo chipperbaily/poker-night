@@ -94,7 +94,7 @@ export const TABLES: TablePreset[] = [
   { id: 'riverboat', icon: '🚢', name: 'Riverboat', blurb: '6 mixed bots, $10/$20, $2,000', minRating: 1050, settings: { opponents: 6, difficulty: 'mixed', smallBlind: 10, bigBlind: 20, startingStack: 2000 } },
   { id: 'high-rollers', icon: '💎', name: 'High Rollers', blurb: '5 hard bots, $25/$50, $5,000', minRating: 1150, settings: { opponents: 5, difficulty: 'hard', smallBlind: 25, bigBlind: 50, startingStack: 5000 } },
   { id: 'shark-tank', icon: '🦈', name: 'Shark Tank', blurb: 'Heads-up vs 1 hard bot, $50/$100', minRating: 1250, settings: { opponents: 1, difficulty: 'hard', smallBlind: 50, bigBlind: 100, startingStack: 10000 } },
-  { id: 'legends', icon: '🌟', name: 'Legends Lounge', blurb: '6 hard bots, tournament, $10,000', minRating: 1400, settings: { opponents: 6, difficulty: 'hard', mode: 'tournament', smallBlind: 50, bigBlind: 100, startingStack: 10000, handsPerLevel: 8 } },
+  { id: 'legends', icon: '🌟', name: 'Legends Lounge', blurb: '6 hard bots, tournament, $10,000, blinds up every 8 hands', minRating: 1400, settings: { opponents: 6, difficulty: 'hard', mode: 'tournament', smallBlind: 50, bigBlind: 100, startingStack: 10000, handsPerLevel: 8 } },
 ];
 
 export const tableUnlocked = (t: TablePreset, p: PlayerProfile) => p.peakRating >= t.minRating;

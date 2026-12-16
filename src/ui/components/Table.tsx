@@ -73,6 +73,12 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
   // Phones held sideways use the wide oval layout, like a desktop.
   const landscapePhone = typeof window !== 'undefined' && window.innerHeight <= 500 && window.innerWidth > window.innerHeight;
   const narrow = typeof window !== 'undefined' && window.innerWidth < 900 && !landscapePhone;
+  // Phones held sideways: the felt is too short for the pot under the board, so it sits to the board's right.
+  const bigMode = typeof document !== 'undefined' && document.documentElement.classList.contains('big');
+  const stackBoard = narrow && (seats.length >= 5 || (bigMode && seats.length >= 4)) && (typeof window === 'undefined' || window.innerWidth < 600);
+  // Where the pot sits. Phones held sideways: the felt is too short for it under the board, so it goes
+  // to the board's right. A two-row board on a phone pushes it a little lower.
+  Object.assign(POT_POS, landscapePhone ? { left: 79, top: 47 } : stackBoard ? { left: 50, top: 67 } : { left: 50, top: 64 });
   // Measure the space so seats, cards and chips scale down on smaller screens instead of overlapping.
   const wrapRef = useRef<HTMLDivElement>(null);
   const feltRef = useRef<HTMLDivElement>(null);
@@ -125,10 +131,42 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
       return;
     }
     if (hand.board.length > boardSeen.current && k > 0) {
-      [...felt.querySelectorAll('.board > [aria-label]')].slice(boardSeen.current, hand.board.length).forEach((c, i) => fly(c, i * 90));
+      [...felt.querySelectorAll('.board [aria-label]')].slice(boardSeen.current, hand.board.length).forEach((c, i) => fly(c, i * 90));
     }
     boardSeen.current = hand.board.length;
   }, [hand?.number, hand?.board.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Nothing may cover a card. After each render, if any label, chip pile, plate or other card
+  // touches a card, shrink the other players' seats and the middle of the table a step at a time
+  // (down to 60%) until it all fits. Runs before paint, so there is no flicker. Your own seat keeps its size.
+  useLayoutEffect(() => {
+    const felt = feltRef.current;
+    if (!felt) return;
+    const set = (v: number) => felt.style.setProperty('--squeeze', String(v));
+    const setMe = (v: number) => felt.style.setProperty('--squeeze-me', String(v));
+    set(1);
+    setMe(1);
+    const hits = () => {
+      const rect = (e: Element) => e.getBoundingClientRect();
+      const live = (e: Element) => { const r = rect(e); return r.width > 2 && r.height > 2; };
+      const cards = [...felt.querySelectorAll('.card')].filter(live);
+      const others = [...felt.querySelectorAll('.seat-plate, .seat-status > *, .bet-stack, .pot, .tell-cue, .seat-actions-side > *')].filter(live);
+      const group = (e: Element) => e.closest('.seat-down, .seat-cards, .board, .board-row');
+      const touch = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+      for (let i = 0; i < cards.length; i++) {
+        const ra = rect(cards[i]);
+        if (ra.left < 0 || ra.right > window.innerWidth) return true;
+        for (let j = i + 1; j < cards.length; j++) if (group(cards[i]) !== group(cards[j]) && touch(ra, rect(cards[j]))) return true;
+        for (const o of others) if (!o.contains(cards[i]) && touch(ra, rect(o))) return true;
+      }
+      const plates = [...felt.querySelectorAll('.seat-plate')].filter(live).map(rect);
+      for (let i = 0; i < plates.length; i++) for (let j = i + 1; j < plates.length; j++) if (touch(plates[i], plates[j])) return true;
+      return false;
+    };
+    let v = 1;
+    while (v > 0.6 && hits()) set((v = Math.round((v - 0.05) * 100) / 100));
+    // Still touching: your own seat gives a little too (never below 80%).
+    for (let m = 1; m > 0.8 && hits(); ) setMe((m = Math.round((m - 0.05) * 100) / 100));
+  });
   const scale = narrow ? 1 : Math.max(0.6, Math.min(1.4, box.h / 560, box.w / 1050));
   const posOf = new Map<number, Pos>(seats.map((i, k) => [i, seatPosition(k, seats.length, narrow)]));
   const seatPos = (i: number): Pos => posOf.get(i) ?? POT_POS;
@@ -172,17 +210,26 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
       style={narrow ? undefined : ({ '--s': scale, padding: `${Math.round(46 * scale)}px ${Math.round(88 * scale)}px ${Math.round(30 * scale)}px` } as React.CSSProperties)}
     >
       <div className="felt" ref={feltRef}>
-        <div className="table-center">
+        <div className="table-center" style={stackBoard ? { top: '37%' } : undefined}>
           <div className="street-label">{hand ? (hand.phase === 'complete' ? 'Hand over' : streetLabel(hand.street)) : 'Ready'}</div>
-          {hasBoard && <div className="board">
-            {Array.from({ length: 5 }, (_, i) =>
+          {hasBoard && (() => {
+            const slot = (i: number) =>
               hand?.board[i] ? (
                 <CardView key={i} card={hand.board[i]} size="lg" highlight={showdown && isWinningCard(hand.board[i])} raised={showdown && isWinningCard(hand.board[i])} dim={showdown && !isWinningCard(hand.board[i])} />
               ) : (
                 <EmptyCardSlot key={i} size="lg" />
-              ),
-            )}
-          </div>}
+              );
+            // Phones with a full table: the side seats leave too little room for five cards in a row,
+            // so the board goes in two rows (flop, then turn and river) at full size instead of shrinking.
+            return stackBoard ? (
+              <div className="board board-stacked">
+                <div className="board-row">{[0, 1, 2].map(slot)}</div>
+                <div className="board-row">{[3, 4].map(slot)}</div>
+              </div>
+            ) : (
+              <div className="board">{[0, 1, 2, 3, 4].map(slot)}</div>
+            );
+          })()}
           {!hasBoard && hand && <div className="no-board">{variant.name}: no shared cards</div>}
         </div>
         {((hand && hand.phase !== 'complete') || fx.potShown > 0 || result) && (

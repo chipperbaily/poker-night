@@ -1,3 +1,4 @@
+import { useEscape } from '../components/useEscape';
 /**
  * Play with friends: create a room or join one with its five-digit code
  * (or straight from a shared link / QR code), wait in the lobby, then play
@@ -45,6 +46,8 @@ export function OnlineScreen(props: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const server = roomServer();
+  // Escape backs out of the Play-with-friends menu (setup has its own Back; a room needs Leave).
+  useEscape(() => { setUrlRoom(null); props.onExit(); }, step === 'menu');
 
   const exit = () => {
     setUrlRoom(null);

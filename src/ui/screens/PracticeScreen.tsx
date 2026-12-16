@@ -1,3 +1,4 @@
+import { useEscape } from '../components/useEscape';
 import { useMemo, useState } from 'react';
 import { getLegalActions } from '../../engine';
 import { answerSpot, buildSpot, dailySpot, HUMAN_SEAT, Spot, SpotResult, SPOTS, todayKey } from '../../session';
@@ -39,6 +40,7 @@ function moveText(move: string, amount?: number) {
 }
 
 export function PracticeScreen({ onBack }: { onBack: () => void }) {
+  useEscape(onBack);
   const [spot, setSpotState] = useState<Spot | null>(null);
   // Bumped on every (re)start so 'Try again' deals a fresh view.
   const [attempt, setAttempt] = useState(0);
@@ -121,6 +123,7 @@ export function PracticeScreen({ onBack }: { onBack: () => void }) {
 }
 
 function SpotView({ spot, onDone, onBack, onNext, onRetry }: { spot: Spot; onDone: (v: Verdict) => void; onBack: () => void; onNext?: () => void; onRetry: () => void }) {
+  useEscape(onBack);
   const start = useMemo(() => buildSpot(spot), [spot]);
   const [result, setResult] = useState<SpotResult | null>(null);
   const legal = getLegalActions(start.game);

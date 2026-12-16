@@ -260,9 +260,9 @@ describe('online rooms', () => {
     h.room.handle(bob, { t: 'rename', name: 'Ann' });
     const me = h.room.data.players.find((p) => p.id === bob)!;
     expect(me.name).not.toBe('Ann');
-    h.room.handle(bob, { t: 'rename', name: 'Robert' });
-    expect(me.name).toBe('Robert');
-    expect(h.room.data.session!.game.seats[me.seat!].name).toBe('Robert');
+    h.room.handle(bob, { t: 'rename', name: 'Bobby' });
+    expect(me.name).toBe('Bobby');
+    expect(h.room.data.session!.game.seats[me.seat!].name).toBe('Bobby');
   });
 
   it('hands the room to someone still here when the owner is away or leaves', async () => {

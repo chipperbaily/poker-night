@@ -227,6 +227,26 @@ export function nextHand(prev: GameSession): GameSession {
     }
   });
 
+  // Settings changed during play take effect here, at the start of the next hand.
+  if (settings.difficulty !== 'mixed') {
+    const level = settings.difficulty;
+    if (game.seats.some((p) => !p.isHuman && p.meta && (p.meta as BotMeta).difficulty !== level)) {
+      game = { ...game, seats: game.seats.map((p) => (p.isHuman || !p.meta ? p : { ...p, meta: { ...p.meta, difficulty: level } })) };
+      s = addChat(s, null, 'Dealer', `The bots now play at ${level[0].toUpperCase()}${level.slice(1)} level.`);
+    }
+  } else {
+    const bots = game.seats.filter((p) => !p.isHuman && p.meta);
+    if (bots.length > 1 && bots.every((p) => (p.meta as BotMeta).difficulty === (bots[0].meta as BotMeta).difficulty)) {
+      const levels = ['easy', 'medium', 'hard'] as const;
+      game = { ...game, seats: game.seats.map((p) => (p.isHuman || !p.meta ? p : { ...p, meta: { ...p.meta, difficulty: levels[Math.floor(rng.next() * 3)] } })) };
+      s = addChat(s, null, 'Dealer', 'The bots are now a mix of levels.');
+    }
+  }
+  if (settings.mode === 'cash' && (settings.bigBlind !== game.config.bigBlind || settings.smallBlind !== game.config.smallBlind)) {
+    game = { ...game, config: { ...game.config, smallBlind: settings.smallBlind, bigBlind: settings.bigBlind, ante: anteFor(game.config.variantId, settings.bigBlind) } };
+    s = addChat(s, null, 'Dealer', `Stakes are now $${settings.smallBlind}/$${settings.bigBlind}.`);
+  }
+
   if (settings.mode === 'tournament') {
     const lvl = blindLevelFor(game.handsPlayed + 1, settings.handsPerLevel, settings.smallBlind, settings.bigBlind);
     if (lvl.bigBlind !== game.config.bigBlind) {

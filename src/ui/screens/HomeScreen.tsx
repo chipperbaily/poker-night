@@ -39,7 +39,6 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
     <div className="home">
       <h1 className="logo">♠ Chipper's Poker Night ♥</h1>
       <p className="tagline">Texas Hold'em against bots that think for themselves.</p>
-      <ProfileCard p={profile} />
       <div className="home-actions">
         {auto && (
           <button className="btn btn-raise btn-big" onClick={() => onLoad('auto')}>
@@ -77,6 +76,7 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
           </button>
         </div>
       </div>
+      <ProfileCard p={profile} />
       {share && <ShareDialog onClose={() => setShare(false)} />}
       <div className="tables">
         <h3>Tables</h3>
@@ -85,9 +85,10 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
             const open = tableUnlocked(t, profile);
             return (
               <button key={t.id} className={`table-tile ${open ? '' : 'locked'}`} disabled={!open} onClick={() => onTable(t)}>
-                <span className="table-icon">{open ? t.icon : '🔒'}</span>
+                <span className="table-icon">{t.icon}</span>
                 <strong>{t.name}</strong>
-                <span className="small muted">{open ? t.blurb : `Reach ⭐${t.minRating.toLocaleString()} (${ratingTitle(t.minRating)}) to unlock`}</span>
+                <span className="small muted">{t.blurb}</span>
+                {!open && <span className="small table-lock">🔒 Unlocks at ⭐{t.minRating.toLocaleString()} ({ratingTitle(t.minRating)})</span>}
               </button>
             );
           })}

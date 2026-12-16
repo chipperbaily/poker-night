@@ -1213,3 +1213,31 @@ html.ios-top-fix .update-pill { top: 52px; }
 .standings td { padding: 2px 6px; border-top: 1px solid var(--line); }
 .standings .pos { color: #5fd38a; }
 .standings .neg { color: #e57373; }
+
+/* ---------- Phones with a full table: board in two rows */
+.board-stacked { flex-direction: column; align-items: center; gap: 4px; }
+.board-row { display: flex; gap: 4px; justify-content: center; }
+/* Winning board cards lift a little less, so they never reach the street label above */
+.board .card.card-raised { transform: translateY(-7px); }
+
+/* ---------- Bigger text and cards (Settings > Display) */
+html.big body { font-size: 18px; }
+html.big .card-sm { --card-w: 38px; font-size: 0.9em; }
+html.big .card-md { --card-w: 54px; font-size: 1.15em; }
+html.big .card-lg { --card-w: 64px; font-size: 1.35em; }
+@media (max-width: 900px) {
+  html.big body { font-size: 17px; }
+  html.big .card-sm { --card-w: 28px; font-size: 0.75em; }
+  html.big .card-md { --card-w: 44px; font-size: 1.05em; }
+  html.big .card-lg { --card-w: 44px; font-size: 1.1em; }
+}
+
+/* Settings: tabs across the top; Save game sits at the bottom of the Table tab */
+.settings-tabs { margin-bottom: 4px; }
+.settings-save { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
+
+.table-tile .table-lock { color: var(--gold); }
+
+/* Crowded tables: Table.tsx shrinks other players' seats and the middle until nothing covers a card */
+.felt .seat:not(.seat-human), .felt .table-center, .felt .pot, .felt .bet-stack { scale: var(--squeeze, 1); }
+.felt .seat.seat-human { scale: var(--squeeze-me, 1); }

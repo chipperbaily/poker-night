@@ -66,3 +66,12 @@ export const setUndoGrace = (on: boolean) => localStorage.setItem(GRACE_KEY, on 
 const TOUR_KEY = 'holdem.tourDone';
 export const getTourDone = () => localStorage.getItem(TOUR_KEY) === '1';
 export const setTourDone = () => localStorage.setItem(TOUR_KEY, '1');
+
+// Bigger text and cards (accessibility): html.big enlarges type and every card; the layout adapts.
+const BIG_KEY = 'holdem.big';
+export const getBigMode = () => localStorage.getItem(BIG_KEY) === '1';
+export const applyBigMode = () => document.documentElement.classList.toggle('big', getBigMode());
+export const setBigMode = (on: boolean) => {
+  localStorage.setItem(BIG_KEY, on ? '1' : '0');
+  applyBigMode();
+};

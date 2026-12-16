@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { canStartHand, cardToInt, describeWild, getLegalActions, getPlayerView, getVariant, PlayerAction, wildRuleFor } from '../../engine';
+import { canStartHand, cardToInt, describeWild, getLegalActions, getPlayerView, getVariant, listBettingStructures, PlayerAction, wildRuleFor } from '../../engine';
 import { applyAnimSpeed } from '../motion';
 import { Tour } from '../components/Tour';
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
@@ -13,6 +13,7 @@ import { ReplayBar } from '../components/ReplayBar';
 import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
 import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption, THEMES } from '../look';
 import { DrawBar } from '../components/DrawBar';
+import { getBigMode, setBigMode } from '../prefs';
 import { buzz, getCoachOn, getHaptics, getPeekAlways, getRealTable, getStreetBanner, getTourDone, getUndoGrace, setCoachOn, setHaptics, setPeekAlways, setRealTable, setStreetBanner, setTourDone, setUndoGrace } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, nextDealerSeat, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
@@ -623,113 +624,220 @@ function SettingsDialog({
     setMode(m);
     if (m !== 'api') onChatChange({ ...chatConfig, mode: m, apiKey: key });
   };
+  const [tab, setTab] = useState<'table' | 'display' | 'feel' | 'talk'>(online && !online.isHost ? 'display' : 'table');
+  const [big, setBigState] = useState(getBigMode);
+  const st = session.settings;
+  const host = !online || online.isHost;
+  const tournament = st.mode === 'tournament';
+  type SettingsTab = 'table' | 'display' | 'feel' | 'talk';
+  const tabs: [SettingsTab, string][] = [
+    ['table', 'Table'],
+    ['display', 'Display'],
+    ['feel', 'Sound & feel'],
+    ...(online ? [] : ([['talk', 'Table talk']] as [SettingsTab, string][])),
+  ];
   return (
     <Modal title="Settings" onClose={onClose}>
-      {online && (
-        <div className="owner-note">
-          {online.isHost
-            ? <>👑 You own this room: you pick the game and the table settings. If you leave (or are away for 30 seconds), the room passes to someone still here.</>
-            : <>👑 <strong>{online.owner}</strong> owns this room and picks the game and table settings. If they leave, the room passes to someone still here.</>}
-        </div>
-      )}
-      {(!online || online.isHost) && (
-        <div className="field">
-          <span>Game</span>
-          <div className="settings-row">
-            {!online && (
+      <div className="choice settings-tabs" role="tablist">
+        {tabs.map(([t, label]) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === 'table' && (
+        <>
+          {online && (
+            <div className="owner-note">
+              {online.isHost
+                ? <>👑 You own this room: you pick the game and the table settings. If you leave (or are away for 30 seconds), the room passes to someone still here.</>
+                : <>👑 <strong>{online.owner}</strong> owns this room and picks the game and table settings. If they leave, the room passes to someone still here.</>}
+            </div>
+          )}
+          {host && (
+            <div className="field">
+              <span>Game</span>
+              <div className="settings-row">
+                <button type="button" className="btn btn-call" onClick={onGames}>
+                  🔀 Switch games…
+                </button>
+              </div>
+            </div>
+          )}
+          {!online && <small className="muted">Changes here start with the next hand.</small>}
+          {!online && (
+            <div className="field">
+              <span>Bot level</span>
+              <div className="choice">
+                {(['easy', 'medium', 'hard', 'mixed'] as const).map((d) => (
+                  <button key={d} className={st.difficulty === d ? 'on' : ''} onClick={() => onChange({ difficulty: d })}>
+                    {d[0].toUpperCase() + d.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!online && !tournament && (
+            <div className="field">
+              <span>Stakes (blinds)</span>
+              <div className="choice">
+                {STAKE_CHOICES.map(([a, b]) => (
+                  <button key={b} className={st.bigBlind === b ? 'on' : ''} onClick={() => onChange({ smallBlind: a, bigBlind: b })}>
+                    ${a}/${b}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!online && (
+            <div className="field">
+              <span>Betting in {getVariant(session.game.config.variantId).name}</span>
+              <div className="choice">
+                {listBettingStructures().map((bs) => (
+                  <button
+                    key={bs.id}
+                    className={session.game.config.bettingId === bs.id && st.bettingId === bs.id ? 'on' : ''}
+                    onClick={() => onChange({ bettingId: bs.id, variantId: session.game.config.variantId })}
+                  >
+                    {bs.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!online && !tournament && (
+            <div className="field">
+              <span>When a bot goes broke</span>
+              <div className="choice">
+                {(
+                  [
+                    ['replace', 'New bot sits down'],
+                    ['leave', 'Table gets smaller'],
+                  ] as const
+                ).map(([v, label]) => (
+                  <button key={v} className={st.bustPolicy === v ? 'on' : ''} onClick={() => onChange({ bustPolicy: v })}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!online && tournament && (
+            <div className="field">
+              <span>Blinds go up every</span>
+              <div className="choice">
+                {[5, 10, 15, 20].map((n) => (
+                  <button key={n} className={st.handsPerLevel === n ? 'on' : ''} onClick={() => onChange({ handsPerLevel: n })}>
+                    {n} hands
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {host && (
+            <div className="field">
+              <span>Bot speed{online ? ' (for the whole table)' : ''}</span>
+              <div className="choice">
+                {BOT_SPEEDS.map((b) => (
+                  <button key={b.ms} className={st.botDelayMs === b.ms ? 'on' : ''} onClick={() => onChange({ botDelayMs: b.ms })}>
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!online && (
+            <label className="field field-check">
+              <input type="checkbox" checked={st.autoDeal} onChange={(e) => onChange({ autoDeal: e.target.checked })} />
+              <span>Deal the next hand automatically</span>
+            </label>
+          )}
+          {!online && <small className="muted">The number of opponents, starting chips and cash or tournament are set when you start a new game.</small>}
+          {!online && (
+            <div className="field settings-save">
               <button type="button" className="btn btn-call" onClick={onSave}>
                 💾 Save game…
               </button>
-            )}
-            <button type="button" className="btn btn-call" onClick={onGames}>
-              🔀 Switch games…
-            </button>
-          </div>
-        </div>
+            </div>
+          )}
+        </>
       )}
-      {(!online || online.isHost) && (
-        <div className="field">
-          <span>Bot speed{online ? ' (for the whole table)' : ''}</span>
-          <div className="choice">
-            {BOT_SPEEDS.map((b) => (
-              <button key={b.ms} className={session.settings.botDelayMs === b.ms ? 'on' : ''} onClick={() => onChange({ botDelayMs: b.ms })}>
-                {b.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {!online && (
-        <label className="field field-check">
-          <input type="checkbox" checked={session.settings.autoDeal} onChange={(e) => onChange({ autoDeal: e.target.checked })} />
-          <span>Deal the next hand automatically</span>
-        </label>
-      )}
-      <label className="field field-check">
-        <input type="checkbox" checked={realTable} onChange={(e) => onRealTable(e.target.checked)} />
-        <span>
-          Real table mode: no hints. Hides the "Your hand" strip, draw suggestions, odds, board notes, coach marks and the coach.
-        </span>
-      </label>
-      <label className="field field-check">
-        <input type="checkbox" checked={banner && !realTable} disabled={realTable} onChange={(e) => { setStreetBanner(e.target.checked); setBannerState(e.target.checked); }} />
-        <span>Show the street banner ("THE TURN") in the corner when a new card comes{realTable ? ' (off in real table mode)' : ''}</span>
-      </label>
-      <label className="field field-check">
-        <input type="checkbox" checked={grace} onChange={(e) => { setUndoGrace(e.target.checked); setGraceState(e.target.checked); }} />
-        <span>Undo grace: all-ins and big bets wait 2½ seconds, with an Undo button, before they count</span>
-      </label>
-      <label className="field field-check">
-        <input type="checkbox" checked={haptics} onChange={(e) => { setHaptics(e.target.checked); setHapticsState(e.target.checked); if (e.target.checked) buzz(30); }} />
-        <span>Vibrate on your turn and when you win (phones that support it)</span>
-      </label>
-      <label className="field field-check">
-        <input type="checkbox" checked={peekAlways} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />
-        <span>When everyone folds, always show the winner's cards</span>
-      </label>
-      <label className="field field-check">
-        <input
-          type="checkbox"
-          checked={soundOn}
-          onChange={(e) => {
-            setSoundOn(e.target.checked);
-            setSoundOnState(e.target.checked);
-            if (e.target.checked) sounds.chips();
-          }}
-        />
-        <span>🔊 Sound effects</span>
-      </label>
-      <LookPicker label="Table" options={THEMES} value={theme} profile={profile} onPick={(id) => { applyTheme(id); setTheme(id); }} />
-      <LookPicker label="Card backs" options={BACKS} value={back} profile={profile} onPick={(id) => { applyBack(id); setBack(id); }} />
-      <div className="field">
-        <span>Card colors</span>
-        <div className="choice">
-          {(
-            [
-              ['four-color', '4-color'],
-              ['classic', 'Classic red/black'],
-            ] as const
-          ).map(([d, label]) => (
-            <button
-              key={d}
-              className={deck === d ? 'on' : ''}
-              onClick={() => {
-                applyDeckStyle(d);
-                setDeck(d);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="deck-preview">
-          {SAMPLE_CARDS.map((c) => (
-            <CardView key={c.suit} card={c} size="md" />
-          ))}
-        </div>
-      </div>
-      {!online && (
+      {tab === 'display' && (
         <>
+          <label className="field field-check">
+            <input type="checkbox" checked={big} onChange={(e) => { setBigMode(e.target.checked); setBigState(e.target.checked); }} />
+            <span>Bigger text and cards (yours and everyone else's)</span>
+          </label>
+          <label className="field field-check">
+            <input type="checkbox" checked={realTable} onChange={(e) => onRealTable(e.target.checked)} />
+            <span>
+              Real table mode: no hints. Hides the "Your hand" strip, draw suggestions, odds, board notes, coach marks and the coach.
+            </span>
+          </label>
+          <label className="field field-check">
+            <input type="checkbox" checked={banner && !realTable} disabled={realTable} onChange={(e) => { setStreetBanner(e.target.checked); setBannerState(e.target.checked); }} />
+            <span>Show the street banner ("THE TURN") in the corner when a new card comes{realTable ? ' (off in real table mode)' : ''}</span>
+          </label>
+          <label className="field field-check">
+            <input type="checkbox" checked={peekAlways} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />
+            <span>When everyone folds, always show the winner's cards</span>
+          </label>
+          <LookPicker label="Table" options={THEMES} value={theme} profile={profile} onPick={(id) => { applyTheme(id); setTheme(id); }} />
+          <LookPicker label="Card backs" options={BACKS} value={back} profile={profile} onPick={(id) => { applyBack(id); setBack(id); }} />
+          <div className="field">
+            <span>Card colors</span>
+            <div className="choice">
+              {(
+                [
+                  ['four-color', '4-color'],
+                  ['classic', 'Classic red/black'],
+                ] as const
+              ).map(([d, label]) => (
+                <button
+                  key={d}
+                  className={deck === d ? 'on' : ''}
+                  onClick={() => {
+                    applyDeckStyle(d);
+                    setDeck(d);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="deck-preview">
+              {SAMPLE_CARDS.map((c) => (
+                <CardView key={c.suit} card={c} size="md" />
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {tab === 'feel' && (
+        <>
+          <label className="field field-check">
+            <input
+              type="checkbox"
+              checked={soundOn}
+              onChange={(e) => {
+                setSoundOn(e.target.checked);
+                setSoundOnState(e.target.checked);
+                if (e.target.checked) sounds.chips();
+              }}
+            />
+            <span>🔊 Sound effects</span>
+          </label>
+          <label className="field field-check">
+            <input type="checkbox" checked={haptics} onChange={(e) => { setHaptics(e.target.checked); setHapticsState(e.target.checked); if (e.target.checked) buzz(30); }} />
+            <span>Vibrate on your turn and when you win (phones that support it)</span>
+          </label>
+          <label className="field field-check">
+            <input type="checkbox" checked={grace} onChange={(e) => { setUndoGrace(e.target.checked); setGraceState(e.target.checked); }} />
+            <span>Undo grace: all-ins and big bets wait 2½ seconds, with an Undo button, before they count</span>
+          </label>
+        </>
+      )}
+      {tab === 'talk' && !online && (
       <div className="field">
         <span>Bot table talk</span>
         <small className="muted">Optional. Bots' poker decisions never use it; it only writes what they say.</small>
@@ -783,11 +891,18 @@ function SettingsDialog({
           </>
         )}
       </div>
-        </>
       )}
     </Modal>
   );
 }
+
+const STAKE_CHOICES = [
+  [1, 2],
+  [5, 10],
+  [10, 20],
+  [25, 50],
+  [50, 100],
+] as const;
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEscape(onClose);
