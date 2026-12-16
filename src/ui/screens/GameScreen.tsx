@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { canStartHand } from '../../engine';
-import { BOT_SPEEDS, GameSession, HUMAN_SEAT } from '../../session';
+import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
-import { ChatService, getStoredApiKey, setStoredApiKey } from '../../chat/chat';
+import { ChatConfig, ChatMode, ChatService, checkLocalChat, LocalChatStatus } from '../../chat/chat';
+import { applyDeckStyle, DeckStyle, getDeckStyle } from '../prefs';
+import { CardView } from '../components/CardView';
 import { SaveStore, SLOT_IDS, SlotId } from '../../storage/saves';
 import { useGame } from '../useGame';
 import { money } from '../describe';
 import { Table } from '../components/Table';
 import { ActionBar } from '../components/ActionBar';
 import { ResultPanel } from '../components/ResultPanel';
+import { HandInsight } from '../components/HandInsight';
 import { SidePanel } from '../components/SidePanel';
 
 interface Props {
@@ -17,17 +20,22 @@ interface Props {
   chat: ChatService;
   onExit: () => void;
   onNewGame: () => void;
-  onApiKeyChange: (key: string) => void;
+  chatConfig: ChatConfig;
+  onChatChange: (c: ChatConfig) => void;
+  profile: PlayerProfile;
+  onProfile: (p: PlayerProfile) => void;
 }
 
-export function GameScreen({ initial, store, chat, onExit, onNewGame, onApiKeyChange }: Props) {
-  const g = useGame(initial, store, chat);
+export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig, onChatChange, profile, onProfile }: Props) {
+  const g = useGame(initial, store, chat, profile, onProfile);
   const { session, legal, humanTurn } = g;
   const [dialog, setDialog] = useState<null | 'save' | 'settings'>(null);
   const [toast, setToast] = useState<string | null>(null);
   const hand = session.game.hand;
   const me = session.game.seats[HUMAN_SEAT];
   const handOver = !hand || hand.phase === 'complete';
+  const net = sessionNet(session);
+  const showInsight = hand && hand.phase !== 'complete' && (me.status === 'active' || me.status === 'allin');
   const canDeal = handOver && session.status === 'playing' && canStartHand(session.game);
 
   // Deal the first hand straight away for a brand-new game.
@@ -67,6 +75,12 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, onApiKeyCh
           {level && ` · Level ${level.level}`} · {session.settings.bettingId.replace('-', ' ')}
         </div>
         <div className="topbar-btns">
+          <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
+            ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
+          </span>
+          <span className={`topbar-stat ${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}`} title="Win/loss this game, counting rebuys">
+            Session {net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
+          </span>
           <button className="btn btn-small" onClick={() => setDialog('save')}>Save</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
         </div>
@@ -75,13 +89,14 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, onApiKeyCh
       <main className="game-main">
         <div className="table-area">
           <Table session={session} thinking={g.thinking} />
+          {showInsight && <HandInsight hole={me.holeCards} board={hand!.board} />}
           <div className="controls">
             {session.status !== 'playing' ? (
               <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} />
             ) : humanTurn && legal ? (
               <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} />
             ) : hand?.phase === 'complete' && hand.result ? (
-              <ResultPanel result={hand.result} seats={session.game.seats} onNext={g.deal} canDeal={canDeal} autoDeal={session.settings.autoDeal} />
+              <ResultPanel game={session.game} result={hand.result} onNext={g.deal} canDeal={canDeal} autoDeal={session.settings.autoDeal} ratingDelta={g.ratingDelta} />
             ) : (
               <div className="waiting">
                 {g.thinking !== null
@@ -129,7 +144,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, onApiKeyCh
           session={session}
           onClose={() => setDialog(null)}
           onChange={g.updateSettings}
-          onApiKeyChange={onApiKeyChange}
+          chatConfig={chatConfig}
+          onChatChange={onChatChange}
         />
       )}
 
@@ -149,6 +165,7 @@ function EndPanel({ session, onRebuy, onNewGame, onExit }: { session: GameSessio
     <div className="end-panel">
       <div className="result-head">{msg}</div>
       {session.game.hand?.result && <div className="result-summary">{session.game.hand.result.summary.join(' · ')}</div>}
+      {session.status === 'busted' && <div className="result-why">Going broke cost you {BUST_PENALTY} rating points. Pick your spots!</div>}
       <div className="action-buttons">
         {session.status === 'busted' && (
           <button className="btn btn-raise" onClick={onRebuy}>
@@ -162,18 +179,43 @@ function EndPanel({ session, onRebuy, onNewGame, onExit }: { session: GameSessio
   );
 }
 
+const CHAT_MODES: { mode: ChatMode; label: string }[] = [
+  { mode: 'off', label: 'Off' },
+  { mode: 'local', label: 'Claude Code (this PC)' },
+  { mode: 'api', label: 'API key' },
+];
+
+const SAMPLE_CARDS = [
+  { rank: 14, suit: 's' },
+  { rank: 13, suit: 'h' },
+  { rank: 12, suit: 'd' },
+  { rank: 11, suit: 'c' },
+] as const;
+
 function SettingsDialog({
   session,
   onClose,
   onChange,
-  onApiKeyChange,
+  chatConfig,
+  onChatChange,
 }: {
   session: GameSession;
   onClose: () => void;
   onChange: (p: Partial<GameSession['settings']>) => void;
-  onApiKeyChange: (k: string) => void;
+  chatConfig: ChatConfig;
+  onChatChange: (c: ChatConfig) => void;
 }) {
-  const [key, setKey] = useState(getStoredApiKey());
+  const [mode, setMode] = useState<ChatMode>(chatConfig.mode);
+  const [key, setKey] = useState(chatConfig.apiKey);
+  const [local, setLocal] = useState<LocalChatStatus | null>(null);
+  const [deck, setDeck] = useState<DeckStyle>(getDeckStyle);
+  useEffect(() => {
+    if (mode === 'local' && !local) void checkLocalChat().then(setLocal);
+  }, [mode, local]);
+  const pickMode = (m: ChatMode) => {
+    setMode(m);
+    if (m !== 'api') onChatChange({ mode: m, apiKey: key });
+  };
   return (
     <Modal title="Settings" onClose={onClose}>
       <div className="field">
@@ -191,35 +233,71 @@ function SettingsDialog({
         <span>Deal the next hand automatically</span>
       </label>
       <div className="field">
-        <span>Bot table talk (Claude)</span>
-        <small className="muted">
-          Optional. Paste a Claude API key from console.anthropic.com to let bots chat. The key stays in this browser only; each chat line is a small paid API call. Bots' poker decisions never use it.
-        </small>
-        <input type="password" value={key} placeholder="sk-ant-…" onChange={(e) => setKey(e.target.value)} />
-        <div className="setup-btns">
-          <button
-            className="btn btn-small"
-            onClick={() => {
-              setStoredApiKey(key);
-              onApiKeyChange(key);
-              onClose();
-            }}
-          >
-            Save key
-          </button>
-          {key && (
+        <span>Card colors</span>
+        <div className="choice">
+          {(
+            [
+              ['four-color', '4-color'],
+              ['classic', 'Classic red/black'],
+            ] as const
+          ).map(([d, label]) => (
             <button
-              className="btn btn-small btn-fold"
+              key={d}
+              className={deck === d ? 'on' : ''}
               onClick={() => {
-                setKey('');
-                setStoredApiKey('');
-                onApiKeyChange('');
+                applyDeckStyle(d);
+                setDeck(d);
               }}
             >
-              Turn off chat
+              {label}
             </button>
-          )}
+          ))}
         </div>
+        <div className="deck-preview">
+          {SAMPLE_CARDS.map((c) => (
+            <CardView key={c.suit} card={c} size="md" />
+          ))}
+        </div>
+      </div>
+      <div className="field">
+        <span>Bot table talk</span>
+        <small className="muted">Optional. Bots' poker decisions never use it; it only writes what they say.</small>
+        <div className="choice">
+          {CHAT_MODES.map((c) => (
+            <button key={c.mode} className={mode === c.mode ? 'on' : ''} onClick={() => pickMode(c.mode)}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+        {mode === 'local' && (
+          <small className="muted">
+            {!local
+              ? 'Checking for Claude Code…'
+              : local.available
+                ? `✓ Using Claude Code ${local.version ?? ''} on this computer, with your existing sign-in. No API key needed.`
+                : `✗ ${local.error ?? 'Claude Code not found.'} Install Claude Code and sign in, then restart "npm run dev".`}
+          </small>
+        )}
+        {mode === 'api' && (
+          <>
+            <small className="muted">
+              Paste a Claude API key from console.anthropic.com. It stays in this browser only; each chat line is a small paid API call. Works anywhere, including the phone app.
+            </small>
+            <input type="password" value={key} placeholder="sk-ant-…" onChange={(e) => setKey(e.target.value)} />
+            <div className="setup-btns">
+              <button
+                className="btn btn-small"
+                disabled={!key.trim()}
+                onClick={() => {
+                  onChatChange({ mode: 'api', apiKey: key.trim() });
+                  onClose();
+                }}
+              >
+                Save key
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </Modal>
   );

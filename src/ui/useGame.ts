@@ -6,11 +6,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getLegalActions, PlayerAction } from '../engine';
 import { BotMeta, getBotAction, getPersonality } from '../bots';
-import { act, addChat, advanceHand, GameSession, handInProgress, HUMAN_SEAT, nextHand, rebuyHuman } from '../session';
+import { act, addChat, advanceHand, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, rebuyHuman, recordHand, recordTournament } from '../session';
 import { ChatService } from '../chat/chat';
 import { SaveStore, SlotId } from '../storage/saves';
 
-export function useGame(initial: GameSession, store: SaveStore, chat: ChatService) {
+export function useGame(
+  initial: GameSession,
+  store: SaveStore,
+  chat: ChatService,
+  profile: PlayerProfile,
+  onProfile: (p: PlayerProfile) => void,
+) {
+  const [ratingDelta, setRatingDelta] = useState<number | null>(null);
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
   const [session, setSession] = useState(initial);
   const [thinking, setThinking] = useState<number | null>(null);
   const latest = useRef(session);
@@ -63,6 +72,15 @@ export function useGame(initial: GameSession, store: SaveStore, chat: ChatServic
     if (session.game.handsPlayed === lastHandSeen.current) return;
     lastHandSeen.current = session.game.handsPlayed;
     store.save('auto', session);
+    // Update your lasting rating and record.
+    let { profile: p, delta } = recordHand(profileRef.current, session);
+    if (session.settings.mode === 'tournament' && (session.status === 'won' || session.status === 'lost')) {
+      const t = recordTournament(p, session);
+      p = t.profile;
+      delta += t.delta;
+    }
+    onProfile(p);
+    setRatingDelta(delta);
     void maybeTalkAfterHand(session, chat, (seat, name, text) =>
       setSession((cur) => addChat(cur, seat, name, text)),
     );
@@ -98,7 +116,10 @@ export function useGame(initial: GameSession, store: SaveStore, chat: ChatServic
     });
   }, []);
 
-  const deal = useCallback(() => setSession((cur) => nextHand(cur)), []);
+  const deal = useCallback(() => {
+    setRatingDelta(null);
+    setSession((cur) => nextHand(cur));
+  }, []);
   const rebuy = useCallback(() => setSession((cur) => rebuyHuman(cur)), []);
   const saveTo = useCallback((slot: SlotId) => store.save(slot, latest.current), [store]);
   const updateSettings = useCallback(
@@ -129,7 +150,7 @@ export function useGame(initial: GameSession, store: SaveStore, chat: ChatServic
     [chat],
   );
 
-  return { session, legal, humanTurn, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings };
+  return { session, legal, humanTurn, thinking, humanAct, deal, rebuy, saveTo, sendChat, updateSettings, ratingDelta };
 }
 
 /** Public description of the table, safe to share with the chat service. */

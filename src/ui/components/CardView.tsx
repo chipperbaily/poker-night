@@ -14,7 +14,7 @@ export function CardView({ card, faceDown, size = 'md', highlight, dim }: Props)
   const red = card.suit === 'h' || card.suit === 'd';
   const rank = rankChar(card.rank).replace('T', '10');
   return (
-    <div className={`${cls} ${red ? 'card-red' : 'card-black'}`} aria-label={`${rank}${card.suit}`}>
+    <div className={`${cls} ${red ? 'card-red' : 'card-black'} suit-${card.suit}`} aria-label={`${rank}${card.suit}`}>
       <span className="card-rank">{rank}</span>
       <span className="card-suit">{SUIT_SYMBOLS[card.suit]}</span>
     </div>

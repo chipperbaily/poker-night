@@ -55,7 +55,9 @@ export function youify(text: string): string {
       `You ${({ posts: 'post', calls: 'call', checks: 'check', folds: 'fold', bets: 'bet', raises: 'raise', wins: 'win', splits: 'split', has: 'have', is: 'are' } as Record<string, string>)[v]}`,
     )
     .replace(/\b(and|&) You (split|splits)\b/g, '$1 You split')
-    .replace(/\bbut You\b/g, 'but you');
+    .replace(/\bbut You\b/g, 'but you')
+    // Mid-sentence "You" reads better lower-case ("the river gave you Two Pair").
+    .replace(/([a-z,] )You\b/g, '$1you');
 }
 
 /** Short badge shown on a seat for its latest action this street, with the event index (changes on every new action). */

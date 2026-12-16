@@ -1,0 +1,210 @@
+/**
+ * Poker lingo for a player's own hand as it develops: "Top pair, Aces,
+ * King kicker", "Open-ended straight draw (8 outs)", "Pocket Rockets".
+ * Uses only the player's own cards and the public board.
+ */
+import { bestHand, Card, HandCategory, rankName } from '../engine';
+import { preflopPercentile } from '../bots/preflop';
+import { cardToInt } from '../engine';
+
+export interface HandReading {
+  /** Main line, e.g. "Top pair, Aces (King kicker)" */
+  made: string;
+  /** Extra notes such as draws, e.g. ["Nut flush draw: 9 outs"] */
+  draws: string[];
+  /** Total clean-ish outs to improve, 0 if none. */
+  outs: number;
+  /** Chance to hit one of the outs by the river, 0..1 (null preflop / on the river). */
+  hitChance: number | null;
+  /** Rough strength label for colour coding. */
+  tier: 'monster' | 'strong' | 'good' | 'marginal' | 'weak';
+}
+
+const NICKNAMES: Record<string, string> = {
+  AA: 'Pocket Rockets', KK: 'Cowboys', QQ: 'Ladies', JJ: 'Hooks', TT: 'Dimes', '99': 'Popeyes', '88': 'Snowmen',
+  '77': 'Hockey Sticks', '66': 'Route 66', '55': 'Speed Limit', '44': 'Sailboats', '33': 'Crabs', '22': 'Ducks',
+  AK: 'Big Slick', AQ: 'Big Chick', AJ: 'Blackjack', KQ: 'Royal Couple', KJ: 'Kojak', QJ: 'Maverick', J5: 'Motown',
+  T2: 'Doyle Brunson', '72': 'the worst hand in poker', '32': 'Mighty Mouse', K9: 'Canine', Q7: 'Computer Hand',
+};
+
+const R = (r: number) => (r === 14 ? 'A' : r === 13 ? 'K' : r === 12 ? 'Q' : r === 11 ? 'J' : r === 10 ? 'T' : String(r));
+
+export function readPreflop(hole: Card[]): HandReading {
+  const [a, b] = [...hole].sort((x, y) => y.rank - x.rank);
+  const suited = a.suit === b.suit;
+  const key = R(a.rank) + R(b.rank);
+  const nick = NICKNAMES[key];
+  const pct = preflopPercentile(cardToInt(a), cardToInt(b));
+  let made: string;
+  if (a.rank === b.rank) made = `Pocket ${rankName(a.rank, true)}`;
+  else {
+    const gap = a.rank - b.rank;
+    const shape = gap === 1 ? (suited ? 'suited connectors' : 'connectors') : suited ? 'suited' : 'offsuit';
+    made = `${rankName(a.rank)}-${rankName(b.rank)} ${shape}`;
+  }
+  if (nick) made += ` ("${nick}")`;
+  const tier = pct >= 0.95 ? 'monster' : pct >= 0.85 ? 'strong' : pct >= 0.65 ? 'good' : pct >= 0.4 ? 'marginal' : 'weak';
+  const advice = {
+    monster: 'Premium starting hand',
+    strong: 'Strong starting hand',
+    good: 'Playable hand',
+    marginal: 'Marginal: careful facing raises',
+    weak: 'Weak: usually a fold',
+  }[tier];
+  return { made, draws: [`${advice} (top ${Math.max(1, Math.round((1 - pct) * 100))}% of hands)`], outs: 0, hitChance: null, tier };
+}
+
+function straightHighFromMask(mask: number): number {
+  for (let hi = 14; hi >= 5; hi--) {
+    let ok = true;
+    for (let r = hi; r > hi - 5; r--) {
+      const rr = r === 1 ? 14 : r;
+      if (!(mask & (1 << rr))) { ok = false; break; }
+    }
+    if (ok) return hi;
+  }
+  return 0;
+}
+
+function rankMask(cards: Card[]): number {
+  let m = 0;
+  for (const c of cards) m |= 1 << c.rank;
+  if (m & (1 << 14)) m |= 1 << 1; // ace plays low too
+  return m;
+}
+
+/** Ranks that would complete a straight (that uses a hole card and beats any board-only straight). */
+function straightOutRanks(hole: Card[], board: Card[]): number[] {
+  const all = [...hole, ...board];
+  if (straightHighFromMask(rankMask(all))) return [];
+  const out: number[] = [];
+  for (let r = 2; r <= 14; r++) {
+    const add = 1 << r | (r === 14 ? 2 : 0);
+    const withCard = straightHighFromMask(rankMask(all) | add);
+    if (!withCard) continue;
+    const boardOnly = straightHighFromMask(rankMask(board) | add);
+    if (withCard > boardOnly) out.push(r);
+  }
+  return out;
+}
+
+export function readHand(hole: Card[], board: Card[]): HandReading {
+  if (hole.length < 2) return { made: '', draws: [], outs: 0, hitChance: null, tier: 'weak' };
+  if (board.length < 3) return readPreflop(hole);
+
+  const best = bestHand([...hole, ...board]);
+  const boardBest = board.length >= 5 ? bestHand(board) : null;
+  const boardRanks: number[] = [...new Set<number>(board.map((c) => c.rank))].sort((a, b) => b - a);
+  const holeRanks: number[] = hole.map((c) => c.rank).sort((a, b) => b - a);
+  const pocketPair = holeRanks[0] === holeRanks[1];
+  const playingBoard = boardBest && boardBest.score === best.score;
+  let made = best.description;
+  let tier: HandReading['tier'] = 'weak';
+
+  switch (best.category) {
+    case HandCategory.HighCard: {
+      const overs = holeRanks.filter((r) => r > boardRanks[0]).length;
+      made = `${rankName(holeRanks[0])} high${overs === 2 ? ', two overcards' : overs === 1 ? ', one overcard' : ''}`;
+      tier = 'weak';
+      break;
+    }
+    case HandCategory.OnePair: {
+      const r = best.tiebreak[0];
+      if (pocketPair && r === holeRanks[0]) {
+        made = r > boardRanks[0] ? `Overpair, ${rankName(r, true)}` : `Pocket ${rankName(r, true)} (underpair)`;
+        tier = r > boardRanks[0] ? 'strong' : 'marginal';
+      } else if (holeRanks.includes(r)) {
+        const kicker = holeRanks.find((x) => x !== r) ?? 0;
+        const pos = boardRanks.indexOf(r);
+        const where = pos === 0 ? 'Top pair' : pos === boardRanks.length - 1 ? 'Bottom pair' : 'Middle pair';
+        made = `${where}, ${rankName(r, true)} (${rankName(kicker)} kicker)`;
+        tier = pos === 0 ? (kicker >= 11 ? 'good' : 'marginal') : 'marginal';
+      } else {
+        made = `Pair of ${rankName(r, true)} on the board, ${rankName(holeRanks[0])} high`;
+        tier = 'weak';
+      }
+      break;
+    }
+    case HandCategory.TwoPair: {
+      const [p1, p2] = best.tiebreak;
+      const used = [p1, p2].filter((p) => holeRanks.includes(p)).length;
+      made = used === 2 ? `Two pair, ${rankName(p1, true)} and ${rankName(p2, true)}` : `Two pair (one pair on the board), ${rankName(p1, true)} and ${rankName(p2, true)}`;
+      tier = used === 2 ? 'strong' : 'marginal';
+      break;
+    }
+    case HandCategory.ThreeOfAKind: {
+      const r = best.tiebreak[0];
+      if (pocketPair && holeRanks[0] === r) made = `A set of ${rankName(r, true)}!`;
+      else if (holeRanks.includes(r)) made = `Trips, ${rankName(r, true)}`;
+      else made = `Trips on the board (${rankName(r, true)})`;
+      tier = holeRanks.includes(r) ? 'strong' : 'marginal';
+      break;
+    }
+    case HandCategory.Flush: {
+      const suit = best.cards[0].suit;
+      const nut = hole.some((c) => c.suit === suit && c.rank === 14);
+      made = nut ? `The nut flush! (${best.description})` : best.description;
+      tier = 'monster';
+      break;
+    }
+    case HandCategory.StraightFlush:
+      made = best.tiebreak[0] === 14 ? 'ROYAL FLUSH!!' : `${best.description}!`;
+      tier = 'monster';
+      break;
+    default:
+      made = best.description + (best.category >= HandCategory.FullHouse ? '!' : '');
+      tier = best.category >= HandCategory.Straight ? 'monster' : 'strong';
+  }
+  if (playingBoard) {
+    made = `Playing the board: ${best.description}`;
+    tier = 'weak';
+  }
+
+  // ---- Draws (only with cards still to come)
+  const draws: string[] = [];
+  let outs = 0;
+  if (board.length < 5 && best.category < HandCategory.Flush) {
+    for (const suit of ['c', 'd', 'h', 's'] as const) {
+      const holeOfSuit = hole.filter((c) => c.suit === suit);
+      if (!holeOfSuit.length) continue;
+      const n = holeOfSuit.length + board.filter((c) => c.suit === suit).length;
+      if (n === 4) {
+        const nut = holeOfSuit.some((c) => c.rank === 14);
+        draws.push(`${nut ? 'Nut flush draw' : 'Flush draw'}: 9 outs`);
+        outs += 9;
+      } else if (n === 3 && board.length === 3 && holeOfSuit.length === 2) {
+        draws.push('Backdoor flush draw');
+      }
+    }
+    if (best.category < HandCategory.Straight) {
+      const ranks = straightOutRanks(hole, board);
+      if (ranks.length >= 2) {
+        draws.push(`Open-ended straight draw: ${ranks.length * 4} outs`);
+        outs += ranks.length * 4 - (outs ? 2 : 0);
+      } else if (ranks.length === 1) {
+        draws.push(`Gutshot straight draw (needs a ${rankName(ranks[0])}): 4 outs`);
+        outs += 4 - (outs ? 1 : 0);
+      }
+    }
+    if (best.category === HandCategory.HighCard) {
+      const overs = holeRanks.filter((r) => r > boardRanks[0]).length;
+      if (overs) {
+        draws.push(`${overs === 2 ? 'Two overcards' : 'An overcard'}: ${overs * 3} outs to top pair`);
+        outs += overs * 3;
+      }
+    }
+    if (best.category === HandCategory.TwoPair || best.category === HandCategory.ThreeOfAKind) {
+      const fh = best.category === HandCategory.TwoPair ? 4 : 7;
+      draws.push(`Outs to a full house: ${fh}`);
+    }
+    if (draws.length && tier === 'weak') tier = outs >= 12 ? 'good' : 'marginal';
+  }
+  const unseen = 52 - hole.length - board.length;
+  const hitChance =
+    outs > 0 && board.length < 5
+      ? board.length === 3
+        ? 1 - ((unseen - outs) * (unseen - outs - 1)) / (unseen * (unseen - 1))
+        : outs / unseen
+      : null;
+  return { made, draws, outs, hitChance, tier };
+}

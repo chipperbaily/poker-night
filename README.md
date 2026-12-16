@@ -26,7 +26,13 @@ Other commands:
 - **New custom game**: opponents (1-6), difficulty (Easy/Medium/Hard/Mixed), Cash or Tournament, No Limit / Pot Limit / Fixed Limit, starting chips, blinds, what happens when a bot goes broke, bot speed.
 - Keyboard: **F** fold, **C** check/call, **R** bet/raise, **Space** next hand.
 - The game autosaves after every hand (and when you close the tab). **Save** stores a copy in slot 1-3.
-- **Bot table talk (optional):** in ⚙ Settings paste a Claude API key. Bots then chat after hands and answer you in the Chat tab. The key is kept only in your browser. Bots' poker decisions never use it.
+- **Bot table talk (optional):** in ⚙ Settings → Bot table talk pick one:
+  - **Claude Code (this PC):** uses the `claude` command you're already signed in to. No API key. Works only while running `npm run dev` on your computer (the dev server runs `claude -p` with all tools off, one line at a time, model `haiku`; set `HOLDEM_CHAT_MODEL` to change it). If lines don't appear, check the terminal running `npm run dev` for a `[table talk]` warning.
+  - **API key:** paste a Claude API key. Kept only in this browser. Works anywhere, including the phone app later.
+
+  Bots' poker decisions never use either one; chat only writes what they say, from public information.
+- **Card colors:** ⚙ Settings → Card colors. The default 4-color deck makes clubs green and diamonds blue so spades and clubs are easy to tell apart. "Classic" goes back to red/black.
+- **Rating and session:** the ⭐ number is your player rating. It moves after every hand by how much you won or lost compared with the blinds (more on Hard, less on Easy), and busting out costs 20 points, so reckless all-ins hurt. The top bar also shows this session's win/loss.
 
 ## How the code is organised
 
@@ -48,7 +54,9 @@ src/
     index.ts                  strategy registry: plug in a new bot type here
   session/    A game around the table: cash/tournament, busts, rebuys, history
   storage/    Save slots (localStorage today, swappable later)
-  chat/       Optional Claude table talk
+  (server/claudeCodeChat.ts: dev-server helper for local Claude Code chat)
+  chat/       Optional Claude table talk (API key or local Claude Code)
+  lingo/      Poker lingo: hand reading, draws, showdown drama, street splashes
   ui/         React screens and components
 tests/        Automated tests
 scripts/sim.ts  Bot-vs-bot simulation

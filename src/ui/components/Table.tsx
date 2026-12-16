@@ -4,6 +4,7 @@ import { GameSession, HUMAN_SEAT, visibleSeats } from '../../session';
 import { actionBadge, money, streetLabel, youify } from '../describe';
 import { CardView, EmptyCardSlot } from './CardView';
 import { BetStack, ChipStack, FlightLayer, Pos, POT_POS, PotCounter, useTableEffects } from './Chips';
+import { boardTexture, describeShowdown, streetSplash } from '../../lingo';
 
 interface Props {
   session: GameSession;
@@ -91,6 +92,26 @@ export function Table({ session, thinking }: Props) {
         })}
 
         <FlightLayer flights={fx.flights} onDone={fx.onFlightDone} />
+
+        {result && <ShowdownBanner key={hand!.number} session={session} />}
+        {hand && !result && hand.streetIndex > 0 && <StreetSplash key={`${hand.number}-${hand.street}`} session={session} />}
+
+        {session.chat
+          .filter((c) => c.seat !== null && Date.now() - c.at < 6000 && posOf.has(c.seat))
+          .slice(-3)
+          .map((c) => {
+            const p = seatPos(c.seat!);
+            const below = p.top < 30;
+            return (
+              <div
+                key={c.at + c.speaker}
+                className={`chat-bubble ${below ? 'chat-bubble-below' : ''} ${p.left > 60 ? 'chat-bubble-left' : p.left < 40 ? 'chat-bubble-right' : ''}`}
+                style={{ left: `${p.left}%`, top: `${below ? p.top + 12 : p.top - 14}%` }}
+              >
+                {c.text}
+              </div>
+            );
+          })}
       </div>
     </div>
   );
@@ -159,6 +180,31 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
         {handLabel && <span className={`badge ${winner ? 'badge-win' : 'badge-hand'}`}>{handLabel}</span>}
         {net !== 0 && <span className={`badge ${net > 0 ? 'badge-win' : 'badge-loss'}`}>{net > 0 ? '+' : '−'}{money(Math.abs(net))}</span>}
       </div>
+    </div>
+  );
+}
+
+/** The big dramatic call-out at the end of a hand. */
+function ShowdownBanner({ session }: { session: GameSession }) {
+  const d = describeShowdown(session.game);
+  if (!d) return null;
+  return (
+    <div className={`showdown-banner banner-${d.tag}`}>
+      <div className="banner-head">{youify(d.headline)}</div>
+      <div className="banner-sub">{youify(d.subline)}</div>
+    </div>
+  );
+}
+
+/** A splash when the flop, turn or river comes out. */
+function StreetSplash({ session }: { session: GameSession }) {
+  const h = session.game.hand!;
+  const ev = [...h.events].reverse().find((e) => e.kind === 'street');
+  const texture = ev && ev.kind === 'street' ? boardTexture(ev.board, ev.newCards) : null;
+  return (
+    <div className="street-splash">
+      <div className="splash-head">{streetSplash(h.street, h.number)}</div>
+      {texture && <div className="splash-sub">{texture}</div>}
     </div>
   );
 }

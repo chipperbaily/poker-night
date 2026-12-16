@@ -1,22 +1,25 @@
 import { SaveStore, SaveSummary, SlotId } from '../../storage/saves';
 import { money } from '../describe';
+import { bestSession, PlayerProfile, ratingTitle } from '../../session';
 
 interface Props {
   store: SaveStore;
   saves: SaveSummary[];
+  profile: PlayerProfile;
   onQuickStart: () => void;
   onNewGame: () => void;
   onLoad: (slot: SlotId) => void;
   onDelete: (slot: SlotId) => void;
 }
 
-export function HomeScreen({ saves, onQuickStart, onNewGame, onLoad, onDelete }: Props) {
+export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onLoad, onDelete }: Props) {
   const auto = saves.find((s) => s.slot === 'auto');
   const slots = saves.filter((s) => s.slot !== 'auto');
   return (
     <div className="home">
       <h1 className="logo">♠ Hold'em Table ♥</h1>
       <p className="tagline">Texas Hold'em against bots that think for themselves.</p>
+      <ProfileCard p={profile} />
       <div className="home-actions">
         {auto && (
           <button className="btn btn-raise btn-big" onClick={() => onLoad('auto')}>
@@ -52,6 +55,38 @@ export function HomeScreen({ saves, onQuickStart, onNewGame, onLoad, onDelete }:
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function ProfileCard({ p }: { p: PlayerProfile }) {
+  const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '–');
+  const hist = p.ratingHistory.slice(-40);
+  const lo = Math.min(...hist, p.rating) - 5;
+  const hi = Math.max(...hist, p.rating) + 5;
+  const pts = hist.map((r, i) => `${(i / Math.max(1, hist.length - 1)) * 100},${30 - ((r - lo) / (hi - lo)) * 30}`).join(' ');
+  return (
+    <div className="profile-card">
+      <div className="profile-rating">
+        <div className="big">⭐ {Math.round(p.rating).toLocaleString()}</div>
+        <div className="title">{ratingTitle(p.rating)}</div>
+        <div className="muted small">Peak {Math.round(p.peakRating).toLocaleString()}</div>
+      </div>
+      {hist.length > 1 && (
+        <svg className="sparkline" viewBox="0 0 100 30" preserveAspectRatio="none" aria-label="Rating trend">
+          <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        </svg>
+      )}
+      <div className="profile-stats">
+        <div><span>{p.handsPlayed.toLocaleString()}</span>hands</div>
+        <div><span>{pct(p.handsWon, p.handsPlayed)}</span>won</div>
+        <div><span>{pct(p.showdownsWon, p.showdowns)}</span>showdowns won</div>
+        <div><span className={p.netChips >= 0 ? 'pos' : 'neg'}>{p.netChips >= 0 ? '+' : '−'}{money(Math.abs(p.netChips))}</span>lifetime</div>
+        <div><span>{money(p.biggestPotWon)}</span>biggest pot</div>
+        <div><span>{money(bestSession(p))}</span>best game</div>
+        <div><span>{p.busts}</span>busts</div>
+        {p.tournamentsPlayed > 0 && <div><span>{p.tournamentsWon}/{p.tournamentsPlayed}</span>tournaments won</div>}
+      </div>
     </div>
   );
 }

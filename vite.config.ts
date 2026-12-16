@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { claudeCodeChat } from './server/claudeCodeChat';
 
 export default defineConfig({
-  plugins: [react()],
+  // claudeCodeChat: optional table talk through Claude Code, only under `npm run dev`.
+  plugins: [react(), claudeCodeChat()],
   // Relative paths so the build also works inside a phone app wrapper (Capacitor).
   base: './',
 });

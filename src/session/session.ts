@@ -6,7 +6,7 @@
 import {
   advance, applyAction, Card, createGame, GameEvent, GameState, PlayerAction, randomSeed, rebuy, Rng, setSeat, startHand,
 } from '../engine';
-import { emptyModel, observeHand, OpponentModel } from '../bots';
+import { emptyModel, observeHand, OpponentModel, PlayerStats } from '../bots';
 import { makeBot } from './roster';
 import { blindLevelFor } from './tournament';
 import { GameSettings } from './settings';
@@ -45,6 +45,8 @@ export interface GameSession {
   chat: ChatLine[];
   status: SessionStatus;
   rebuys: number;
+  /** Total chips the human has bought in for (start + rebuys). Older saves may lack it. */
+  buyIns?: number;
   /** For bot creation (names, personalities). Separate from the deck RNG. */
   tableRngState: number;
   botCounter: number;
@@ -53,7 +55,11 @@ export interface GameSession {
 const MAX_HISTORY = 100;
 const MAX_CHAT = 200;
 
-export function createSession(settings: GameSettings, seed = randomSeed()): GameSession {
+/**
+ * @param humanStyle what the bots learned about you in earlier games, so they
+ * remember how you play.
+ */
+export function createSession(settings: GameSettings, seed = randomSeed(), humanStyle?: PlayerStats | null): GameSession {
   const rng = new Rng(seed ^ 0x5bd1e995);
   const players = [{ id: 'human', name: settings.playerName || 'You', isHuman: true }];
   for (let i = 0; i < settings.opponents; i++) {
@@ -79,11 +85,12 @@ export function createSession(settings: GameSettings, seed = randomSeed()): Game
     updatedAt: now,
     settings: { ...settings },
     game,
-    model: emptyModel(),
+    model: humanStyle ? { players: { human: structuredClone(humanStyle) } } : emptyModel(),
     history: [],
     chat: [],
     status: 'playing',
     rebuys: 0,
+    buyIns: settings.startingStack,
     tableRngState: rng.state,
     botCounter: settings.opponents,
   };
@@ -188,6 +195,7 @@ export function rebuyHuman(prev: GameSession): GameSession {
     game: rebuy(prev.game, HUMAN_SEAT, amount),
     status: 'playing',
     rebuys: prev.rebuys + 1,
+    buyIns: (prev.buyIns ?? prev.settings.startingStack * (1 + prev.rebuys)) + amount,
   };
 }
 

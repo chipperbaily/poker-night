@@ -24,13 +24,114 @@ export interface ChatService {
 export const noChat: ChatService = { enabled: false, say: async () => null };
 
 const KEY_STORAGE = 'holdem.claudeApiKey';
+const MODE_STORAGE = 'holdem.chatMode';
 export const getStoredApiKey = () => localStorage.getItem(KEY_STORAGE) ?? '';
 export const setStoredApiKey = (k: string) =>
   k ? localStorage.setItem(KEY_STORAGE, k.trim()) : localStorage.removeItem(KEY_STORAGE);
 
+/**
+ * Where table talk comes from:
+ *  - off:   bots stay quiet (they still play the same)
+ *  - local: Claude Code on this computer, through the dev server (no API key)
+ *  - api:   the Claude API with a key saved in this browser
+ */
+export type ChatMode = 'off' | 'local' | 'api';
+export interface ChatConfig {
+  mode: ChatMode;
+  apiKey: string;
+}
+
+export function getChatConfig(): ChatConfig {
+  const apiKey = getStoredApiKey();
+  const saved = localStorage.getItem(MODE_STORAGE) as ChatMode | null;
+  const mode: ChatMode = saved === 'off' || saved === 'local' || saved === 'api' ? saved : apiKey ? 'api' : 'off';
+  return { mode, apiKey };
+}
+
+export function saveChatConfig(c: ChatConfig) {
+  localStorage.setItem(MODE_STORAGE, c.mode);
+  setStoredApiKey(c.apiKey);
+}
+
+export function createChat(c: ChatConfig): ChatService {
+  if (c.mode === 'local') return new LocalClaudeCodeChat();
+  if (c.mode === 'api' && c.apiKey) return new ClaudeChat(c.apiKey);
+  return noChat;
+}
+
 const SYSTEM = `You voice a character at a friendly home Texas Hold'em game.
 Reply with ONE short line of table talk (under 18 words), in character, as plain text with no quotes or name prefix.
 Keep it light and good-natured. Never reveal or guess specific hidden cards, and never give the human strategy advice unless they ask.`;
+
+/** The user-turn prompt; only public information goes in. */
+export function buildTalkPrompt(req: TalkRequest): string {
+  return [
+    `You are ${req.speaker} (${req.personality}).`,
+    `What just happened: ${req.situation}`,
+    req.recent.length ? `Recent table chat:\n${req.recent.join('\n')}` : '',
+    req.humanSaid ? `The human player just said to the table: "${req.humanSaid}". Respond to them.` : 'Say something about it.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** Trim a model reply down to one clean line of talk. */
+export function cleanLine(text: string): string | null {
+  const line = text
+    .split('\n')
+    .map((l) => l.trim())
+    .find(Boolean)
+    ?.replace(/^["'“]|["'”]$/g, '')
+    .trim();
+  return line ? line.slice(0, 200) : null;
+}
+
+export interface LocalChatStatus {
+  available: boolean;
+  version?: string;
+  error?: string;
+}
+
+/** Ask the dev server whether Claude Code can be used on this computer. */
+export async function checkLocalChat(): Promise<LocalChatStatus> {
+  try {
+    const r = await fetch('api/claude-chat/status');
+    if (!r.ok || !(r.headers.get('content-type') ?? '').includes('json')) {
+      return { available: false, error: 'Only works while running "npm run dev" on your computer.' };
+    }
+    return (await r.json()) as LocalChatStatus;
+  } catch {
+    return { available: false, error: 'Only works while running "npm run dev" on your computer.' };
+  }
+}
+
+/**
+ * Table talk through Claude Code on this computer (headless `claude -p`),
+ * using your existing Claude Code sign-in. Works only with `npm run dev`.
+ */
+export class LocalClaudeCodeChat implements ChatService {
+  readonly enabled = true;
+  private failures = 0;
+
+  async say(req: TalkRequest): Promise<string | null> {
+    if (this.failures >= 3) return null; // stop trying if Claude Code isn't working
+    try {
+      const r = await fetch('api/claude-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: `${SYSTEM}\n\n${buildTalkPrompt(req)}` }),
+      });
+      if (!r.ok) throw new Error(`status ${r.status}`);
+      const { text } = (await r.json()) as { text?: string };
+      this.failures = 0;
+      return text ? cleanLine(text) : null;
+    } catch (e) {
+      this.failures++;
+      console.warn('Table talk (Claude Code) unavailable', e);
+      return null;
+    }
+  }
+}
 
 /** Claude-backed table talk. The API key stays in this browser only (prototype use). */
 export class ClaudeChat implements ChatService {
@@ -47,14 +148,7 @@ export class ClaudeChat implements ChatService {
 
   async say(req: TalkRequest): Promise<string | null> {
     if (!this.client) return null;
-    const prompt = [
-      `You are ${req.speaker} (${req.personality}).`,
-      `What just happened: ${req.situation}`,
-      req.recent.length ? `Recent table chat:\n${req.recent.join('\n')}` : '',
-      req.humanSaid ? `The human player just said to the table: "${req.humanSaid}". Respond to them.` : 'Say something about it.',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+    const prompt = buildTalkPrompt(req);
     try {
       const client = await this.client;
       const res = await client.beta.messages.create({
@@ -67,12 +161,7 @@ export class ClaudeChat implements ChatService {
         messages: [{ role: 'user', content: prompt }],
       });
       if (res.stop_reason === 'refusal') return null;
-      const text = res.content
-        .flatMap((b) => (b.type === 'text' ? [b.text] : []))
-        .join(' ')
-        .trim()
-        .replace(/^["']|["']$/g, '');
-      return text ? text.slice(0, 200) : null;
+      return cleanLine(res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' '));
     } catch (e) {
       console.warn('Table talk unavailable', e);
       return null;

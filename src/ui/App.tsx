@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings } from '../session';
+import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings, PlayerProfile } from '../session';
+import { loadProfile, saveProfile } from '../storage/profile';
 import { LocalSaveStore, SlotId } from '../storage/saves';
-import { ClaudeChat, getStoredApiKey } from '../chat/chat';
+import { ChatConfig, createChat, getChatConfig, saveChatConfig } from '../chat/chat';
 import { HomeScreen } from './screens/HomeScreen';
 import { NewGameScreen } from './screens/NewGameScreen';
 import { GameScreen } from './screens/GameScreen';
@@ -20,15 +21,25 @@ function lastSettings(): Partial<GameSettings> {
 
 export function App() {
   const store = useMemo(() => new LocalSaveStore(), []);
-  const [apiKey, setApiKey] = useState(getStoredApiKey());
-  const chat = useMemo(() => new ClaudeChat(apiKey), [apiKey]);
+  const [chatConfig, setChatConfig] = useState<ChatConfig>(getChatConfig);
+  const chat = useMemo(() => createChat(chatConfig), [chatConfig]);
+  const changeChat = (c: ChatConfig) => {
+    saveChatConfig(c);
+    setChatConfig(c);
+  };
   const [screen, setScreen] = useState<Screen>({ name: 'home' });
+  const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
+  const updateProfile = (p: PlayerProfile) => {
+    saveProfile(p);
+    setProfile(p);
+  };
   const [savesVersion, setSavesVersion] = useState(0);
   const saves = useMemo(() => store.list(), [store, savesVersion, screen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = (settings: GameSettings) => {
     localStorage.setItem(LAST_SETTINGS, JSON.stringify(settings));
-    const session = createSession(settings);
+    // The bots start out knowing how you've played in earlier games.
+    const session = createSession(settings, undefined, profile.style);
     store.save('auto', session);
     setScreen({ name: 'game', session, key: Date.now() });
   };
@@ -50,7 +61,10 @@ export function App() {
         chat={chat}
         onExit={() => setScreen({ name: 'home' })}
         onNewGame={() => setScreen({ name: 'setup' })}
-        onApiKeyChange={setApiKey}
+        chatConfig={chatConfig}
+        onChatChange={changeChat}
+        profile={profile}
+        onProfile={updateProfile}
       />
     );
   }
@@ -58,6 +72,7 @@ export function App() {
     <HomeScreen
       store={store}
       saves={saves}
+      profile={profile}
       onQuickStart={() => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']) })}
       onNewGame={() => setScreen({ name: 'setup' })}
       onLoad={load}
