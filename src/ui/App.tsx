@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings, emptyProfile, PlayerProfile, TablePreset } from '../session';
 import { loadProfile, saveProfile } from '../storage/profile';
 import { LocalSaveStore, SlotId } from '../storage/saves';
@@ -10,6 +10,12 @@ import { StatsScreen } from './screens/StatsScreen';
 import { PracticeScreen } from './screens/PracticeScreen';
 import { OnlineScreen } from './online/OnlineScreen';
 import { roomFromUrl } from './online/connection';
+
+/** What the browser's history remembers for each screen. */
+interface NavState {
+  depth: number;
+  name: Screen['name'];
+}
 
 type Screen = { name: 'online'; code: string | null } | { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'game'; session: GameSession; key: number };
 
@@ -33,6 +39,51 @@ export function App() {
   };
   // A shared room link (?room=12345) opens straight into that room.
   const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online', code: roomFromUrl() } : { name: 'home' }));
+
+  // The browser's Back button: the home screen is the bottom of the app's history and every other
+  // screen sits one step above it, so Back always returns home (and never leaves for a page that isn't there).
+  useEffect(() => {
+    const here = new URL(location.href);
+    if ((history.state as NavState | null)?.depth === undefined) {
+      const room = here.searchParams.get('room');
+      here.searchParams.delete('room');
+      history.replaceState({ depth: 0, name: 'home' } satisfies NavState, '', here.toString());
+      if (room && screen.name === 'online') {
+        here.searchParams.set('room', room);
+        history.pushState({ depth: 1, name: 'online' } satisfies NavState, '', here.toString());
+      }
+    }
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as NavState | null;
+      if (!st || st.depth === 0) return setScreen({ name: 'home' });
+      // Forward again: reopen what can be reopened.
+      if (st.name === 'game') {
+        const session = store.load('auto');
+        return setScreen(session ? { name: 'game', session, key: Date.now() } : { name: 'home' });
+      }
+      if (st.name === 'online') return setScreen({ name: 'online', code: roomFromUrl() });
+      if (st.name === 'setup' || st.name === 'stats' || st.name === 'practice') return setScreen({ name: st.name } as Screen);
+      setScreen({ name: 'home' });
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Change screens, keeping the browser's history in step (see above). */
+  const go = (next: Screen) => {
+    const depth = (history.state as NavState | null)?.depth ?? 0;
+    if (next.name === 'home') {
+      if (depth > 0) history.back();
+      else setScreen(next);
+      return;
+    }
+    const url = new URL(location.href);
+    if (next.name !== 'online') url.searchParams.delete('room');
+    const st: NavState = { depth: 1, name: next.name };
+    if (depth === 0) history.pushState(st, '', url.toString());
+    else history.replaceState(st, '', url.toString());
+    setScreen(next);
+  };
   const [profile, setProfile] = useState<PlayerProfile>(() => loadProfile());
   const updateProfile = (p: PlayerProfile) => {
     saveProfile(p);
@@ -46,12 +97,12 @@ export function App() {
     // The bots start out knowing how you've played in earlier games.
     const session = createSession(settings, undefined, profile.style);
     store.save('auto', session);
-    setScreen({ name: 'game', session, key: Date.now() });
+    go({ name: 'game', session, key: Date.now() });
   };
 
   const load = (slot: SlotId) => {
     const session = store.load(slot);
-    if (session) setScreen({ name: 'game', session, key: Date.now() });
+    if (session) go({ name: 'game', session, key: Date.now() });
   };
 
   if (screen.name === 'online') {
@@ -59,7 +110,7 @@ export function App() {
       <OnlineScreen
         code={screen.code}
         initialSettings={lastSettings()}
-        onExit={() => setScreen({ name: 'home' })}
+        onExit={() => go({ name: 'home' })}
         store={store}
         chat={chat}
         chatConfig={chatConfig}
@@ -69,13 +120,13 @@ export function App() {
       />
     );
   }
-  if (screen.name === 'practice') return <PracticeScreen onBack={() => setScreen({ name: 'home' })} />;
+  if (screen.name === 'practice') return <PracticeScreen onBack={() => go({ name: 'home' })} />;
   if (screen.name === 'stats')
     return (
       <StatsScreen
         profile={profile}
         chat={chat}
-        onBack={() => setScreen({ name: 'home' })}
+        onBack={() => go({ name: 'home' })}
         onReset={() => {
           updateProfile(emptyProfile());
           localStorage.removeItem('holdem.practice');
@@ -84,7 +135,7 @@ export function App() {
       />
     );
   if (screen.name === 'setup') {
-    return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => setScreen({ name: 'home' })} />;
+    return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => go({ name: 'home' })} />;
   }
   if (screen.name === 'game') {
     return (
@@ -93,8 +144,8 @@ export function App() {
         initial={screen.session}
         store={store}
         chat={chat}
-        onExit={() => setScreen({ name: 'home' })}
-        onNewGame={() => setScreen({ name: 'setup' })}
+        onExit={() => go({ name: 'home' })}
+        onNewGame={() => go({ name: 'setup' })}
         chatConfig={chatConfig}
         onChatChange={changeChat}
         profile={profile}
@@ -108,10 +159,10 @@ export function App() {
       saves={saves}
       profile={profile}
       onQuickStart={() => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']) })}
-      onNewGame={() => setScreen({ name: 'setup' })}
-      onStats={() => setScreen({ name: 'stats' })}
-      onPractice={() => setScreen({ name: 'practice' })}
-      onOnline={() => setScreen({ name: 'online', code: null })}
+      onNewGame={() => go({ name: 'setup' })}
+      onStats={() => go({ name: 'stats' })}
+      onPractice={() => go({ name: 'practice' })}
+      onOnline={() => go({ name: 'online', code: null })}
       onTable={(t: TablePreset) => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']), ...t.settings })}
       onLoad={load}
       onDelete={(slot) => {

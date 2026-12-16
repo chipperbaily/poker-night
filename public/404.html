@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Chipper's Poker Night</title>
+    <script>
+      // GitHub Pages shows this for any address that isn't a real file: go to the game instead
+      // (keeping ?room=12345 so a friend's link still works).
+      (function () {
+        var p = location.pathname;
+        var i = p.indexOf('/poker-night/');
+        var base = i >= 0 ? p.slice(0, i + 13) : '/';
+        location.replace(base + location.search);
+      })();
+    </script>
+  </head>
+  <body style="background:#0f1a14;color:#eef4ef;font-family:system-ui,sans-serif">
+    <p><a href="./" style="color:#f2c14e">Back to Chipper's Poker Night</a></p>
+  </body>
+</html>
