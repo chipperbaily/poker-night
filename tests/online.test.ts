@@ -224,4 +224,44 @@ describe('online rooms', () => {
     h.room.handle(bob, { t: 'kick', playerId: 'host01' });
     expect(h.room.data.players).toHaveLength(2);
   });
+
+  it('lets the only person pause, and resumes when someone joins', async () => {
+    const h = harness(7, { opponents: 3, turnSeconds: 20 });
+    h.room.connect('host01');
+    h.room.handle('host01', { t: 'start' });
+    await h.run(1500);
+    expect(h.last('host01')!.room.canPause).toBe(true);
+    h.room.handle('host01', { t: 'pause', on: true });
+    expect(h.last('host01')!.room.paused).toBe(true);
+    const before = JSON.stringify(h.room.data.session!.game);
+    await h.run(600_000);
+    expect(JSON.stringify(h.room.data.session!.game)).toBe(before);
+    h.room.handle('host01', { t: 'pause', on: false });
+    await h.run(60_000);
+    expect(JSON.stringify(h.room.data.session!.game)).not.toBe(before);
+    // Two people: no pausing, and a pause ends when someone joins.
+    h.room.handle('host01', { t: 'pause', on: true });
+    const bob = (h.room.join('bob-token-1', 'Bob') as { id: string }).id;
+    h.room.connect(bob);
+    expect(h.last(bob)!.room.paused).toBe(false);
+    expect(h.last(bob)!.room.canPause).toBe(false);
+    h.room.handle(bob, { t: 'pause', on: true });
+    expect(h.last(bob)!.room.paused).toBe(false);
+    expect(parseClientMsg(JSON.stringify({ t: 'pause', on: 'yes' }))).toBeNull();
+  });
+
+  it('renames a player, keeping names unique', async () => {
+    const h = harness(8, { opponents: 2 });
+    h.room.connect('host01');
+    const bob = (h.room.join('bob-token-1', 'Bob') as { id: string }).id;
+    h.room.connect(bob);
+    h.room.handle('host01', { t: 'start' });
+    await h.run(1500);
+    h.room.handle(bob, { t: 'rename', name: 'Ann' });
+    const me = h.room.data.players.find((p) => p.id === bob)!;
+    expect(me.name).not.toBe('Ann');
+    h.room.handle(bob, { t: 'rename', name: 'Robert' });
+    expect(me.name).toBe('Robert');
+    expect(h.room.data.session!.game.seats[me.seat!].name).toBe('Robert');
+  });
 });

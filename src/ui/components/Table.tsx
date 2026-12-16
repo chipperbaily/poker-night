@@ -287,8 +287,12 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
   const out = seat.status === 'out';
   const toAct = hand?.toAct === index;
   const net = hand?.phase === 'complete' ? hand.result?.netChange[index] ?? 0 : 0;
+  // Online tables mix people and bots: say plainly which is which.
+  const onlineTable = session.game.seats.some((p) => p.meta?.online);
+  const person = onlineTable && seat.isHuman;
   const cls = [
     'seat',
+    person ? 'seat-person' : '',
     index === HUMAN_SEAT ? 'seat-human' : '',
     folded ? 'seat-folded' : '',
     out ? 'seat-out' : '',
@@ -329,6 +333,7 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
           <div className="seat-name">
             {seat.name}
             {rivalry && <span className="rival-badge" title={`${rivalry.label}: ${rivalry.detail}`}>{rivalry.icon}</span>}
+            {onlineTable && !seat.isHuman && <span className="bot-tag" title="A bot, played by the game">🤖 BOT</span>}
             {meta?.difficulty && <span className={`diff diff-${meta.difficulty}`}>{meta.difficulty[0].toUpperCase()}</span>}
           </div>
           <div className="seat-stack">{out ? (seat.stack === 0 ? 'Busted' : 'Sitting out') : money(seat.stack)}</div>

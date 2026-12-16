@@ -59,6 +59,8 @@ export interface OnlineProps {
   notice: string | null;
   /** The room code, QR code and link. */
   invite: React.ReactNode;
+  /** Pause or resume (only while you're the only person in the room). */
+  onPause: (on: boolean) => void;
 }
 
 /** How long an all-in or big bet can still be undone. */
@@ -259,7 +261,13 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             <button className={`btn btn-small room-chip ${online.status !== 'open' ? 'room-chip-lost' : ''}`} onClick={() => setDialog('invite')} title="Room code: tap to invite friends">
               {online.status !== 'open' ? '⚠ Reconnecting' : online.rtt !== null && online.rtt > 1500 ? '⚠ Slow link' : <>👥 {online.room.code}</>}
             </button>
-          ) : (
+          ) : null}
+          {online && (online.room.canPause || online.room.paused) && (
+            <button className={`btn btn-small ${online.room.paused ? 'btn-on' : ''}`} onClick={() => online.onPause(!online.room.paused)} title={online.room.paused ? 'Resume the game' : "Pause the game (you're the only person here)"}>
+              {online.room.paused ? '▶' : '⏸'}<span className="hide-narrow">{online.room.paused ? ' Resume' : ' Pause'}</span>
+            </button>
+          )}
+          {online ? null : (
             <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
               ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
             </span>
@@ -350,7 +358,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               />
             ) : (
               <div className="waiting">
-                {g.thinking !== null
+                {online?.room.paused ? (
+                  <>⏸ Paused. <button className="btn btn-small btn-raise" onClick={() => online.onPause(false)}>▶ Resume</button></>
+                ) : g.thinking !== null
                   ? <>{`Waiting for ${session.game.seats[g.thinking].name}${hand?.phase === 'draw' ? ' to draw' : ''}…`}{online && <WaitClock online={online} />}</>
                   : hand?.phase === 'street-end'
                     ? hand.street === 'river' || session.game.seats.filter((p) => p.status === 'active' || p.status === 'allin').length < 2

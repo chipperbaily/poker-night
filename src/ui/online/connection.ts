@@ -82,6 +82,15 @@ export function tokenFor(code: string): string {
   return all[code];
 }
 
+/** Has this browser already got a seat in that room? */
+export function hasTokenFor(code: string): boolean {
+  try {
+    return !!JSON.parse(localStorage.getItem(TOKENS_KEY) ?? '{}')[code];
+  } catch {
+    return false;
+  }
+}
+
 export function forgetRoom(code: string) {
   try {
     const all = JSON.parse(localStorage.getItem(TOKENS_KEY) ?? '{}');
