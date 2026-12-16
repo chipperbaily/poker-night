@@ -140,34 +140,64 @@ export function Table({ session, thinking, peekSeat = null, rivals, myRating, re
   // Nothing may cover a card. After each render, if any label, chip pile, plate or other card
   // touches a card, shrink the other players' seats and the middle of the table a step at a time
   // (down to 60%) until it all fits. Runs before paint, so there is no flicker. Your own seat keeps its size.
+  // The size only ever steps down during a hand (it starts over on a new hand, a resize or a
+  // change of seats), so it can't bounce between sizes when chips or cards move. Anything still
+  // flying (dealt cards, chips) is ignored until it lands, then checked again.
+  const fit = useRef({ key: '', v: 1, m: 1 });
   useLayoutEffect(() => {
     const felt = feltRef.current;
     if (!felt) return;
     const set = (v: number) => felt.style.setProperty('--squeeze', String(v));
     const setMe = (v: number) => felt.style.setProperty('--squeeze-me', String(v));
-    set(1);
-    setMe(1);
-    const hits = () => {
-      const rect = (e: Element) => e.getBoundingClientRect();
-      const live = (e: Element) => { const r = rect(e); return r.width > 2 && r.height > 2; };
-      const cards = [...felt.querySelectorAll('.card')].filter(live);
-      const others = [...felt.querySelectorAll('.seat-plate, .seat-status > *, .bet-stack, .pot, .tell-cue, .seat-actions-side > *')].filter(live);
-      const group = (e: Element) => e.closest('.seat-down, .seat-cards, .board, .board-row');
-      const touch = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
-      for (let i = 0; i < cards.length; i++) {
-        const ra = rect(cards[i]);
-        if (ra.left < 0 || ra.right > window.innerWidth) return true;
-        for (let j = i + 1; j < cards.length; j++) if (group(cards[i]) !== group(cards[j]) && touch(ra, rect(cards[j]))) return true;
-        for (const o of others) if (!o.contains(cards[i]) && touch(ra, rect(o))) return true;
-      }
-      const plates = [...felt.querySelectorAll('.seat-plate')].filter(live).map(rect);
-      for (let i = 0; i < plates.length; i++) for (let j = i + 1; j < plates.length; j++) if (touch(plates[i], plates[j])) return true;
-      return false;
+    const key = `${hand?.number ?? '-'}|${Math.round(box.w)}x${Math.round(box.h)}|${seats.join(',')}|${bigMode}|${stackBoard}|${window.innerWidth}`;
+    if (fit.current.key !== key) fit.current = { key, v: 1, m: 1 };
+    set(fit.current.v);
+    setMe(fit.current.m);
+    const run = (): void => {
+      const anims = (felt.getAnimations?.({ subtree: true }) ?? [])
+        // Only things flown by script (dealt cards, chips in flight); CSS pop-ins count as they are.
+        .filter((a) => a.playState === 'running' && !(a instanceof CSSAnimation) && !(a instanceof CSSTransition))
+        .filter((a) => Number.isFinite(a.effect?.getComputedTiming().iterations ?? 1));
+      const moving = anims.map((a) => (a.effect as KeyframeEffect | null)?.target).filter((t): t is Element => !!t);
+      const still = (e: Element) => !moving.some((t) => t.contains(e) || e.contains(t));
+      const hits = () => {
+        const rect = (e: Element) => e.getBoundingClientRect();
+        const live = (e: Element) => { const r = rect(e); return r.width > 2 && r.height > 2 && still(e); };
+        const cards = [...felt.querySelectorAll('.card')].filter(live);
+        const others = [...felt.querySelectorAll('.seat-plate, .seat-status > *, .bet-stack, .pot, .tell-cue, .seat-actions-side > *')].filter(live);
+        const group = (e: Element) => e.closest('.seat-down, .seat-cards, .board, .board-row');
+        const touch = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+        for (let i = 0; i < cards.length; i++) {
+          const ra = rect(cards[i]);
+          if (ra.left < 0 || ra.right > window.innerWidth) return true;
+          for (let j = i + 1; j < cards.length; j++) if (group(cards[i]) !== group(cards[j]) && touch(ra, rect(cards[j]))) return true;
+          for (const o of others) if (!o.contains(cards[i]) && touch(ra, rect(o))) return true;
+        }
+        const plates = [...felt.querySelectorAll('.seat-plate')].filter(live).map(rect);
+        for (let i = 0; i < plates.length; i++) for (let j = i + 1; j < plates.length; j++) if (touch(plates[i], plates[j])) return true;
+        return false;
+      };
+      let v = fit.current.v;
+      while (v > 0.6 && hits()) set((v = Math.round((v - 0.05) * 100) / 100));
+      // Still touching: your own seat gives a little too (never below 80%).
+      let m = fit.current.m;
+      while (m > 0.8 && hits()) setMe((m = Math.round((m - 0.05) * 100) / 100));
+      fit.current.v = v;
+      fit.current.m = m;
+      // A seat showing its cards at the very edge of a phone can still poke off screen: slide it in.
+      felt.querySelectorAll<HTMLElement>('.seat').forEach((seat) => {
+        seat.style.translate = '';
+        const cs = [...seat.querySelectorAll('.card')].filter(still).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 2);
+        if (!cs.length) return;
+        const over = Math.max(...cs.map((r) => r.right)) - (window.innerWidth - 2);
+        const under = 2 - Math.min(...cs.map((r) => r.left));
+        if (over > 0) seat.style.translate = `${-Math.ceil(over)}px 0`;
+        else if (under > 0) seat.style.translate = `${Math.ceil(under)}px 0`;
+      });
+      // Check again once everything has landed.
+      if (anims.length) Promise.allSettled(anims.map((a) => a.finished)).then(() => { if (fit.current.key === key) run(); });
     };
-    let v = 1;
-    while (v > 0.6 && hits()) set((v = Math.round((v - 0.05) * 100) / 100));
-    // Still touching: your own seat gives a little too (never below 80%).
-    for (let m = 1; m > 0.8 && hits(); ) setMe((m = Math.round((m - 0.05) * 100) / 100));
+    run();
   });
   const scale = narrow ? 1 : Math.max(0.6, Math.min(1.4, box.h / 560, box.w / 1050));
   const posOf = new Map<number, Pos>(seats.map((i, k) => [i, seatPosition(k, seats.length, narrow)]));
