@@ -1,15 +1,18 @@
 /** Display preferences that belong to this device, not to a saved game. */
 export type DeckStyle = 'four-color' | 'classic';
 
-const DECK_KEY = 'holdem.deckStyle';
+// A new key: the old one saved the four-color default automatically, so it can't tell a real choice.
+const DECK_KEY = 'holdem.deck';
 
+/** Classic red and black unless the four-color deck was picked in Settings. */
 export function getDeckStyle(): DeckStyle {
-  return localStorage.getItem(DECK_KEY) === 'classic' ? 'classic' : 'four-color';
+  return localStorage.getItem(DECK_KEY) === 'four-color' ? 'four-color' : 'classic';
 }
 
 /** Four-color deck: spades black, hearts red, diamonds blue, clubs green. */
-export function applyDeckStyle(style: DeckStyle = getDeckStyle()) {
-  localStorage.setItem(DECK_KEY, style);
+export function applyDeckStyle(style?: DeckStyle) {
+  if (style) localStorage.setItem(DECK_KEY, style);
+  else style = getDeckStyle();
   document.documentElement.classList.toggle('deck-4', style === 'four-color');
 }
 

@@ -3,8 +3,8 @@ import { Card, rankName } from '../engine';
 
 const NAMES: Record<string, string[]> = {
   flop: ['THE FLOP', 'HERE COMES THE FLOP', 'FLOP!'],
-  turn: ['THE TURN', 'FOURTH STREET', 'TURN CARD'],
-  river: ['THE RIVER', 'FIFTH STREET', 'DOWN THE RIVER'],
+  turn: ['THE TURN', 'TURN CARD'],
+  river: ['THE RIVER', 'DOWN THE RIVER'],
   // Seven Card Stud
   fourth: ['FOURTH STREET', '4TH STREET'],
   fifth: ['FIFTH STREET', '5TH STREET'],
@@ -40,17 +40,28 @@ export function boardTexture(board: Card[], newCards: Card[]): string | null {
   }
   const card = newCards[0];
   if (!card) return null;
+  const before = board.slice(0, board.length - newCards.length);
+  const lastStreet = board.length >= 5;
   if (ranks.filter((r) => r === card.rank).length >= 2) return `The board pairs ${rankName(card.rank, true)}. Full houses possible!`;
-  if ((suits.get(card.suit) ?? 0) >= 3 && maxSuit === suits.get(card.suit)) {
-    return (suits.get(card.suit) ?? 0) === 3 ? 'Three to a flush on board. A flush is possible!' : 'Four to a flush on board!';
-  }
-  // Four ranks within a five-card window means a straight is close.
-  for (let lo = 1; lo <= 10; lo++) {
-    const inWin = sorted.filter((r) => (r >= lo && r <= lo + 4) || (lo === 1 && r === 14)).length;
-    if (inWin >= 4) return 'Four to a straight on board!';
-  }
-  if (card.rank >= 13 && card.rank > Math.max(...ranks.filter((_, i) => i !== ranks.length - 1))) return `An overcard: ${rankName(card.rank)}`;
-  return street(board.length) === 'river' ? 'A blank on the river' : 'A brick. Nothing much changes';
+  const sameSuit = suits.get(card.suit) ?? 0;
+  if (sameSuit >= 4) return 'Four to a flush on board!';
+  if (sameSuit === 3) return 'Three to a flush on board. A flush is possible!';
+  if (straightRun(ranks) >= 4 && straightRun(before.map((c) => c.rank)) < 4) return 'Four to a straight on board!';
+  if (straightRun(ranks) >= 3 && straightRun(before.map((c) => c.rank)) < 3) return lastStreet ? 'Three to a straight: straights are possible now' : 'Straight draws open up: three cards close together on board';
+  if (!lastStreet && sameSuit === 2) return 'A second card of that suit: flush draws are possible now';
+  if (card.rank >= 12 && card.rank > Math.max(...before.map((c) => c.rank))) return `An overcard: ${rankName(card.rank)}`;
+  return lastStreet ? 'A blank on the river: the board stays the same' : 'A blank: the board stays about the same';
 }
 
-const street = (n: number) => (n >= 5 ? 'river' : n === 4 ? 'turn' : 'flop');
+/** Most board ranks that fit in one five-card straight window (aces count high and low). */
+function straightRun(ranks: number[]): number {
+  const set = new Set(ranks.flatMap((r) => (r === 14 ? [14, 1] : [r])));
+  let best = 0;
+  for (let lo = 1; lo <= 10; lo++) {
+    let n = 0;
+    for (let r = lo; r <= lo + 4; r++) if (set.has(r)) n++;
+    best = Math.max(best, n);
+  }
+  return best;
+}
+

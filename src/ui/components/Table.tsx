@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, sameCard, Seat } from '../../engine';
 import { BotMeta, getCharacter, getCue, getPersonality } from '../../bots';
 import { GameSession, HUMAN_SEAT, RivalRecord, rivalryLabel, visibleSeats } from '../../session';
 import { actionBadge, money, streetLabel, youify } from '../describe';
 import { CardView, EmptyCardSlot } from './CardView';
 import { BetStack, ChipStack, FlightLayer, Pos, POT_POS, PotCounter, useTableEffects } from './Chips';
-import { boardTexture, readHand, streetSplash } from '../../lingo';
-import { getVariant, wildRuleFor } from '../../engine';
+import { boardTexture, readHand, streetSplash, whatChangedForYou } from '../../lingo';
+import { CATEGORY_NAMES, getVariant, wildRuleFor } from '../../engine';
 
 interface Props {
   session: GameSession;
@@ -21,6 +21,10 @@ interface Props {
   tellNotes?: TellNotes;
   /** Shown in the table's bottom-right corner (coach mode). */
   corner?: React.ReactNode;
+  /** Shown in the bottom-left corner (your hand). */
+  cornerLeft?: React.ReactNode;
+  /** Your turn: buttons on either side of your seat. */
+  seatActions?: { left: React.ReactNode; right: React.ReactNode } | null;
 }
 
 type TellNotes = Record<string, Record<string, { strong: number; weak: number }>>;
@@ -28,17 +32,24 @@ type TellNotes = Record<string, Record<string, { strong: number; weak: number }>
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
 /** Chat bubbles live in the empty corners around the oval, on the speaker's side, so they never cover cards. */
 function cornerFor(p: Pos): Corner {
-  // Top-left holds the street banner and bottom-right the coach, so chat uses the other two.
-  return p.left < 50 ? 'bl' : 'tr';
+  // Bottom-left holds your hand and bottom-right the coach, so chat uses the top corners (left one under the street banner).
+  return p.left < 50 ? 'tl' : 'tr';
 }
 
 /** Position seats around an oval, human at the bottom centre. */
-function seatPosition(index: number, count: number) {
+function seatPosition(index: number, count: number, narrow = false) {
+  // Phones: the others sit around the top part of the tall oval, leaving the bottom to you,
+  // your cards and your Fold / Call buttons.
+  if (narrow && index > 0 && count > 2) {
+    const from = (62 / 180) * Math.PI, to = (298 / 180) * Math.PI;
+    const a = Math.PI / 2 + from + ((index - 1) / (count - 2)) * (to - from);
+    return { left: 50 + 45 * Math.cos(a), top: 47 + 42 * Math.sin(a) };
+  }
   const angle = Math.PI / 2 + (index / count) * Math.PI * 2;
   return { left: 50 + 45 * Math.cos(angle), top: 50 + 41 * Math.sin(angle) };
 }
 
-export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false, tellNotes, corner }: Props) {
+export function Table({ session, thinking, peekSeat = null, rivals, revealAll = false, tellNotes, corner, cornerLeft, seatActions }: Props) {
   const { game } = session;
   const hand = game.hand;
   const seats = visibleSeats(session);
@@ -74,7 +85,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
     return () => ro.disconnect();
   }, []);
   const scale = narrow ? 1 : Math.max(0.6, Math.min(1, box.h / 560, box.w / 1050));
-  const posOf = new Map<number, Pos>(seats.map((i, k) => [i, seatPosition(k, seats.length)]));
+  const posOf = new Map<number, Pos>(seats.map((i, k) => [i, seatPosition(k, seats.length, narrow)]));
   const seatPos = (i: number): Pos => posOf.get(i) ?? POT_POS;
   const betPos = (i: number): Pos => {
     const p = seatPos(i);
@@ -91,10 +102,23 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
       if (narrow) return { left: 50 + (88 / fw) * 100, top: p.top + 3 };
       return { left: 50 + ((105 * scale) / fw) * 100, top: POT_POS.top };
     }
+    if (betFix[i]) return betFix[i];
     const k = narrow ? 0.72 : 0.55;
     return { left: 50 + (p.left - 50) * k, top: 50 + (p.top - 50) * k };
   };
+  // Chip piles must never cover a seat, its tags, the cards, the board or the pot. After each
+  // render, measure what's on the felt and move any pile that would overlap to a clear spot.
+  const [betFix, setBetFix] = useState<Record<number, Pos>>({});
+  useLayoutEffect(() => {
+    const felt = feltRef.current;
+    if (!felt) return;
+    const next = placeBets(felt, seats.filter((i) => i !== HUMAN_SEAT && (game.seats[i].betThisStreet ?? 0) > 0 && !!hand && hand.phase !== 'complete'), narrow, scale, betPos(HUMAN_SEAT), (game.seats[HUMAN_SEAT]?.betThisStreet ?? 0) > 0);
+    if (JSON.stringify(next) !== JSON.stringify(betFix)) setBetFix(next);
+  });
   const fx = useTableEffects(hand, game.seats, seatPos, betPos);
+  // Half the width of your cards (or name plate), so the Fold and Call buttons sit just outside them.
+  const myCards = game.seats[HUMAN_SEAT]?.holeCards.length ?? 0;
+  const humanGap = Math.round(Math.max(narrow ? 62 : 80, (myCards * (narrow ? 38 : 58) + 8) / 2) * scale);
 
   return (
     <div
@@ -136,7 +160,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
                 thinking={thinking === i}
                 showCards={revealAll || i === HUMAN_SEAT || shown.has(i) || i === peek}
                 winner={winners.has(i)}
-                handLabel={shown.get(i)?.hand.description ?? (i === peek ? peekLabel ?? undefined : undefined)}
+                handLabel={shown.get(i) ? (narrow ? CATEGORY_NAMES[shown.get(i)!.hand.category] : shown.get(i)!.hand.description) : i === peek ? peekLabel ?? undefined : undefined}
                 manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}
                 open={showdown && shown.has(i)}
                 best={showdown ? shown.get(i)?.hand.cards : undefined}
@@ -150,6 +174,12 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
         })}
 
         <FlightLayer flights={fx.flights} onDone={fx.onFlightDone} />
+        {seatActions && (
+          <div className="seat-actions" style={{ left: `${seatPos(HUMAN_SEAT).left}%`, top: `${seatPos(HUMAN_SEAT).top}%`, '--gap': `${humanGap}px` } as React.CSSProperties}>
+            <div className="seat-actions-side seat-actions-left">{seatActions.left}</div>
+            <div className="seat-actions-side seat-actions-right">{seatActions.right}</div>
+          </div>
+        )}
 
       </div>
       {hand && !result && hand.streetIndex > 0 && (
@@ -158,6 +188,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
           <StreetSplash key={`${hand.number}-${hand.street}`} session={session} center={!hasBoard} />
         </div>
       )}
+      {cornerLeft && <div className="table-corner-bl">{cornerLeft}</div>}
       {corner && <div className="table-corner-br">{corner}</div>}
       <ChatCorners session={session} posOf={posOf} />
     </div>
@@ -221,7 +252,13 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
   ].join(' ');
 
   return (
-    <div className={cls} style={style}>
+    <div className={cls} style={style} data-seat={index}>
+      {winner && hand?.phase === 'complete' && (
+        // Flashes over the winner's head, then fades: it never stays over anything.
+        <div key={`wins-${hand.number}`} className="wins-flash" aria-hidden>
+          WINS{net > 0 ? ` ${money(net)}` : ''}
+        </div>
+      )}
       <div className={`seat-cards ${manyCards ? 'seat-cards-many' : ''} ${open ? 'seat-cards-open' : ''}`}>
         {!out && !folded && seat.holeCards.length > 0
           ? seat.holeCards.map((c, j) => (
@@ -279,10 +316,16 @@ function StreetSplash({ session, center }: { session: GameSession; center?: bool
   const h = session.game.hand!;
   const ev = [...h.events].reverse().find((e) => e.kind === 'street');
   const texture = ev && ev.kind === 'street' ? boardTexture(ev.board, ev.newCards) : null;
+  const me = session.game.seats[HUMAN_SEAT];
+  const you =
+    ev && ev.kind === 'street' && me && me.status !== 'folded' && me.status !== 'out'
+      ? whatChangedForYou(me.holeCards, ev.board, ev.newCards.length, session.game.config.variantId, wildRuleFor(session.game.config, h))
+      : null;
   return (
     <div className={`street-splash ${center ? 'splash-center' : ''}`}>
       <div className="splash-head">{streetSplash(h.street, h.number)}</div>
       {texture && <div className="splash-sub">{texture}</div>}
+      {you && <div className="splash-sub splash-you">{you}</div>}
     </div>
   );
 }
@@ -334,4 +377,76 @@ function winnerNames(session: GameSession): string {
   if (!r) return '';
   const won = r.netChange.map((n, i) => ({ n, i })).filter((x) => x.n > 0);
   return won.map(({ n, i }) => `${i === HUMAN_SEAT ? 'You' : session.game.seats[i].name} +${money(n)}`).join(' · ');
+}
+
+type Box = { l: number; t: number; r: number; b: number };
+const hits = (a: Box, b: Box) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+
+/**
+ * Where each bot's chip pile goes: the first spot (toward the middle first, then beside the seat,
+ * then further out) that stays on the felt and clears every seat, tag, card, the board, the pot,
+ * your Fold/Call buttons and the other piles.
+ */
+function placeBets(felt: HTMLElement, betting: number[], narrow: boolean, scale: number, humanBet: Pos, humanBetting: boolean): Record<number, Pos> {
+  const fr = felt.getBoundingClientRect();
+  const fw = felt.clientWidth, fh = felt.clientHeight;
+  if (!fw || !fh) return {};
+  // getBoundingClientRect includes the rail border; positions are measured inside it.
+  const ox = fr.left + (fr.width - fw) / 2, oy = fr.top + (fr.height - fh) / 2;
+  const rel = (e: Element): Box => {
+    const r = e.getBoundingClientRect();
+    return { l: r.left - ox, t: r.top - oy, r: r.right - ox, b: r.bottom - oy };
+  };
+  const pad = 4;
+  const obstacles: Box[] = [...felt.querySelectorAll('.seat, .seat-status > *, .table-center, .street-label, .board, .pot, .seat-actions-side > *')]
+    .map(rel)
+    .filter((b) => b.r > b.l && b.b > b.t)
+    .map((b) => ({ l: b.l - pad, t: b.t - pad, r: b.r + pad, b: b.b + pad }));
+  const W = (narrow ? 46 : 64) * scale, H = (narrow ? 42 : 56) * scale;
+  const boxAt = (x: number, y: number): Box => ({ l: x - W / 2, t: y - H / 2, r: x + W / 2, b: y + H / 2 });
+  const placed: Box[] = humanBetting ? [boxAt((humanBet.left / 100) * fw, (humanBet.top / 100) * fh)] : [];
+  // Inside the oval (with a little margin from the rail).
+  const onFelt = (b: Box) =>
+    [[b.l, b.t], [b.r, b.t], [b.l, b.b], [b.r, b.b]].every(([x, y]) => ((x - fw / 2) / (fw / 2 - 4)) ** 2 + ((y - fh / 2) / (fh / 2 - 4)) ** 2 <= 1);
+  const out: Record<number, Pos> = {};
+  for (const i of betting) {
+    const el = felt.querySelector(`.seat[data-seat="${i}"]`);
+    if (!el) continue;
+    const s = rel(el);
+    const cx = (s.l + s.r) / 2, cy = (s.t + s.b) / 2;
+    const mx = fw / 2, my = fh / 2;
+    const toMiddle = cx <= mx ? 1 : -1;
+    const along = (k: number): [number, number] => [mx + (cx - mx) * k, my + (cy - my) * k];
+    const beside = (side: number): [number, number] => [side > 0 ? s.r + W / 2 + 6 : s.l - W / 2 - 6, cy];
+    const cands: [number, number][] = [
+      along(narrow ? 0.72 : 0.55),
+      along(narrow ? 0.62 : 0.45),
+      along(narrow ? 0.8 : 0.65),
+      beside(toMiddle),
+      [cx, s.b + H / 2 + 6],
+      along(0.35),
+      along(0.85),
+      beside(-toMiddle),
+      [cx, s.t - H / 2 - 6],
+    ];
+    // Also try sliding sideways from the first choices.
+    for (const [x, y] of cands.slice(0, 3)) for (const dx of [W, -W, 2 * W, -2 * W]) cands.push([x + dx, y]);
+    // Then any clear spot on the felt, nearest to the seat first.
+    const grid: [number, number][] = [];
+    for (let gx = W / 2; gx < fw; gx += W / 3) for (let gy = H / 2; gy < fh; gy += H / 3) grid.push([gx, gy]);
+    grid.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+    const near = grid.filter(([gx, gy]) => Math.hypot(gx - cx, gy - cy) < Math.max(fw, fh) * 0.45);
+    const overlap = (b: Box) =>
+      [...obstacles, ...placed].reduce((n, o) => n + Math.max(0, Math.min(b.r, o.r) - Math.max(b.l, o.l)) * Math.max(0, Math.min(b.b, o.b) - Math.max(b.t, o.t)), 0);
+    const all = [...cands, ...near];
+    const ok = all.find(([x, y]) => {
+      const b = boxAt(x, y);
+      return onFelt(b) && overlap(b) === 0;
+    });
+    // Nowhere fully clear (a very crowded small screen): the spot that covers the least.
+    const [x, y] = ok ?? all.filter(([x, y]) => onFelt(boxAt(x, y))).reduce((best, c) => (overlap(boxAt(c[0], c[1])) < overlap(boxAt(best[0], best[1])) ? c : best), cands[0]);
+    placed.push(boxAt(x, y));
+    out[i] = { left: Math.round((x / fw) * 1000) / 10, top: Math.round((y / fh) * 1000) / 10 };
+  }
+  return out;
 }

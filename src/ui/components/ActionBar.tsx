@@ -12,9 +12,11 @@ interface Props {
   /** Coach mode: advice for this decision (null while it's being worked out). */
   coach?: CoachAdvice | null;
   coachOn?: boolean;
+  /** Fold and Check/Call are shown beside your seat on the table instead. */
+  seatButtons?: boolean;
 }
 
-export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach, coachOn }: Props) {
+export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach, coachOn, seatButtons }: Props) {
   const min = legal.minRaiseTo ?? 0;
   const max = legal.maxRaiseTo ?? 0;
   const [raiseTo, setRaiseTo] = useState(min);
@@ -65,7 +67,9 @@ export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach,
           <>No bet to you · pot {money(legal.potTotal)}</>
         )}
       </div>
-      <div className="action-buttons">
+      <div className={`action-buttons ${seatButtons ? 'action-buttons-raise' : ''}`}>
+        {!seatButtons && (
+          <>
         <button className={`btn btn-fold ${pick === 'fold' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'fold' })} title="F">
           Fold
         </button>
@@ -77,6 +81,8 @@ export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach,
           <button className={`btn btn-call ${pick === 'call' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'call' })} title="C">
             {callIsAllIn ? `Call all-in ${money(legal.callAmount)}` : `Call ${money(legal.callAmount)}`}
           </button>
+        )}
+          </>
         )}
         {legal.canRaise && (
           <button className={`btn btn-raise ${pick === 'raise' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'raise', to: clamp(raiseTo) })} title="R">
@@ -114,4 +120,26 @@ export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach,
       )}
     </div>
   );
+}
+
+/** Fold (left of your seat) and Check/Call (right of it), placed on the table. */
+export function seatActionButtons({ legal, stack, onAct, coach, coachOn }: Pick<Props, 'legal' | 'stack' | 'onAct' | 'coach' | 'coachOn'>): { left: React.ReactNode; right: React.ReactNode } {
+  const pick = !coachOn || !coach ? null : coach.move === 'bet' ? 'raise' : coach.move;
+  const callIsAllIn = legal.callAmount >= stack;
+  return {
+    left: (
+      <button className={`btn btn-fold seat-btn ${pick === 'fold' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'fold' })} title="F">
+        Fold
+      </button>
+    ),
+    right: legal.canCheck ? (
+      <button className={`btn btn-call seat-btn ${pick === 'check' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'check' })} title="C">
+        Check
+      </button>
+    ) : (
+      <button className={`btn btn-call seat-btn ${pick === 'call' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'call' })} title="C">
+        {callIsAllIn ? <>Call all-in<br />{money(legal.callAmount)}</> : <>Call<br />{money(legal.callAmount)}</>}
+      </button>
+    ),
+  };
 }

@@ -3,7 +3,7 @@ import { canStartHand, cardToInt, describeWild, getLegalActions, getPlayerView, 
 import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
 import { ShareDialog } from '../components/ShareDialog';
-import { GameSwitchDialog, NextGameRow } from '../components/GameSwitch';
+import { GameSwitchDialog } from '../components/GameSwitch';
 import { AiCoachDialog } from '../components/AiCoachDialog';
 import { AI_COACH_SYSTEM, handPrompt } from '../aiCoach';
 import { ReplayDialog } from '../components/ReplayDialog';
@@ -12,7 +12,7 @@ import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
 import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption, THEMES } from '../look';
 import { DrawBar } from '../components/DrawBar';
 import { getCoachOn, getPeekAlways, getRealTable, setCoachOn, setPeekAlways, setRealTable } from '../prefs';
-import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
+import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, nextDealerSeat, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus, localChatPossible } from '../../chat/chat';
 import { applyDeckStyle, DeckStyle, getDeckStyle } from '../prefs';
@@ -21,7 +21,7 @@ import { SaveStore, SLOT_IDS, SlotId } from '../../storage/saves';
 import { useGame } from '../useGame';
 import { money } from '../describe';
 import { Table } from '../components/Table';
-import { ActionBar } from '../components/ActionBar';
+import { ActionBar, seatActionButtons } from '../components/ActionBar';
 import { ResultPanel } from '../components/ResultPanel';
 import { HandInsight } from '../components/HandInsight';
 import { CoachBox } from '../components/CoachBox';
@@ -168,7 +168,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     <WildContext.Provider value={wildRule}>
     <div className="game">
       <header className="topbar">
-        <button className="btn btn-small" onClick={onExit}>☰ Menu</button>
+        <button className="btn btn-small" onClick={onExit}>☰<span className="hide-narrow"> Menu</span></button>
         <div className="topbar-info">
           {hand ? `Hand #${hand.number}` : 'New table'} ·{' '}
           {session.game.config.variantId === 'stud'
@@ -183,16 +183,15 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
           </span>
           <span className={`topbar-stat ${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}`} title="Win/loss this game, counting rebuys">
-            Session {net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
+            <span className="hide-narrow">Session </span>{net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
           <button className="btn btn-small" onClick={() => setDialog('save')}>Save</button>
           {realTable && <span className="real-tag hide-phone" title="Real table mode: no hints (change in ⚙ Settings)">🃏 Real table</span>}
           <button className={`btn btn-small ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
             🎓{coachOn && <span className="hide-phone"> Coach on</span>}
           </button>
-          <button className="btn btn-small hide-narrow" onClick={() => setDialog('games')} title="Switch games">🔀</button>
+          <button className="btn btn-small" onClick={() => setDialog('games')} title="Switch games">🔀</button>
           <button className="btn btn-small" onClick={() => setDialog('rules')} title="How to play this game, hand rankings and rules">?</button>
-          <button className="btn btn-small hide-narrow" onClick={() => setDialog('share')} title="Share, or play on your phone (QR code)">📲</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
           <button className="btn btn-small hide-phone" onClick={() => setSideHidden(!sideHidden)} title={sideHidden ? 'Show the side panel (hand log, history, chat)' : 'Hide the side panel for a bigger table'}>
             {sideHidden ? '⇤' : '⇥'}
@@ -210,6 +209,16 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             rivals={profile.rivals}
             tellNotes={profile.tellNotes}
             corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : null}
+            cornerLeft={
+              <HandInsight
+              hole={tableReplay ? tableReplay.steps[tableReplay.k].state.seats[HUMAN_SEAT].holeCards : me.holeCards}
+              board={tableReplay ? tableReplay.steps[tableReplay.k].state.hand?.board ?? [] : hand?.board ?? []}
+              variantId={tableReplay ? tableReplay.steps[tableReplay.k].state.config.variantId : session.game.config.variantId}
+              idle={tableReplay ? undefined : insightIdle}
+              drawPhase={!tableReplay && session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
+            />
+            }
+            seatActions={!tableReplay && humanTurn && legal ? seatActionButtons({ legal, stack: me.stack, onAct: g.humanAct, coach: advice, coachOn }) : null}
           />
           <div className="dock">
           <div className="controls">
@@ -227,7 +236,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             ) : g.humanDrawTurn ? (
               <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} suggest={drawSuggest} />
             ) : humanTurn && legal ? (
-              <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} coach={advice} coachOn={coachOn} />
+              <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} coach={advice} coachOn={coachOn} seatButtons />
             ) : hand?.phase === 'complete' && hand.result ? (
               <ResultPanel
                 game={session.game}
@@ -237,6 +246,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 autoDeal={session.settings.autoDeal}
                 ratingDelta={g.ratingDelta}
                 decisions={session.history.find((r) => r.number === hand.number)?.decisions}
+                onGames={() => setDialog('games')}
+                yourDeal={(session.settings.gameSwitch ?? 'fixed') === 'dealer' && nextDealerSeat(session.game) === HUMAN_SEAT}
                 onAskAi={chat.enabled && !realTable && session.history.some((r) => r.number === hand.number) ? () => setAiHand(hand.number) : undefined}
                 onReview={session.history.some((r) => r.number === hand.number) ? () => openReplay(hand.number) : undefined}
                 onPeek={uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
@@ -254,16 +265,6 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               </div>
             )}
           </div>
-          {!tableReplay && session.status === 'playing' && handOver && (
-            <NextGameRow session={session} onPick={g.pickNextGame} onMore={() => setDialog('games')} />
-          )}
-          <HandInsight
-            hole={tableReplay ? tableReplay.steps[tableReplay.k].state.seats[HUMAN_SEAT].holeCards : me.holeCards}
-            board={tableReplay ? tableReplay.steps[tableReplay.k].state.hand?.board ?? [] : hand?.board ?? []}
-            variantId={tableReplay ? tableReplay.steps[tableReplay.k].state.config.variantId : session.game.config.variantId}
-            idle={tableReplay ? undefined : insightIdle}
-            drawPhase={!tableReplay && session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
-          />
           </div>
         </div>
         <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} onReplay={openReplay} />

@@ -58,3 +58,20 @@ describe('describeShowdown', () => {
     expect(d.headline).toBe('RIVER SUCK-OUT!');
   });
 });
+
+describe('street banner', () => {
+  it('does not call a card that adds draws a brick', async () => {
+    const { boardTexture, whatChangedForYou } = await import('../src/lingo');
+    const { parseCards } = await import('../src/engine');
+    const board = parseCards('6d 8s Kc 9s');
+    const t = boardTexture(board, [board[3]])!;
+    expect(t).not.toMatch(/brick/i);
+    const you = whatChangedForYou(parseCards('5s Qs'), board, 1, 'holdem')!;
+    expect(you).toMatch(/flush draw/i);
+    expect(you).toMatch(/gutshot/i);
+    // A real blank stays a blank, and nothing is said about your hand.
+    const b2 = parseCards('Kd 8s 3c 2h');
+    expect(boardTexture(b2, [b2[3]])).toMatch(/blank/i);
+    expect(whatChangedForYou(parseCards('Jd Td'), b2, 1, 'holdem')).toBeNull();
+  });
+});

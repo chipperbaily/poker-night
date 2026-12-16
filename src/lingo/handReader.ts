@@ -335,3 +335,30 @@ function readHoldem(hole: Card[], board: Card[]): HandReading {
       : null;
   return { made, draws, outs, hitChance, tier };
 }
+
+/**
+ * What the newest shared card did for YOUR hand, for the street banner: a better made hand or a
+ * new draw. Null when it changed nothing for you (or the game has no shared cards).
+ */
+export function whatChangedForYou(hole: Card[], board: Card[], newCount: number, variantId: string, wild?: WildRule | null): string | null {
+  const v = getVariant(variantId);
+  if (board.length < 3 || hole.length < 2 || !v.streets.some((s) => s.boardCards > 0)) return null;
+  const prev = board.slice(0, board.length - newCount);
+  const after = readHand(hole, board, variantId, false, wild);
+  const cat = (b: Card[]) => (b.length >= 3 ? v.bestHand(hole, b, wild).category : -1);
+  const drawName = (d: string) => d.split(':')[0].trim();
+  const isDraw = (d: string) => /draw/i.test(d) && !/backdoor/i.test(d);
+  if (prev.length < 3) {
+    // The flop: what you have now.
+    const draws = after.draws.filter(isDraw).map(drawName);
+    if (after.tier !== 'weak') return `For you: ${after.made.replace(/!$/, '')}${draws.length ? `, plus ${lower(draws.join(' and '))}` : ''}`;
+    return draws.length ? `For you: ${lower(draws.join(' and '))}` : null;
+  }
+  const before = readHand(hole, prev, variantId, false, wild);
+  if (cat(board) > cat(prev)) return `You improve: ${after.made.replace(/!$/, '')}`;
+  const had = new Set(before.draws.filter(isDraw).map(drawName));
+  const fresh = after.draws.filter(isDraw).map(drawName).filter((d) => !had.has(d));
+  return fresh.length ? `You pick up a ${lower(fresh.join(' and a '))}` : null;
+}
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);

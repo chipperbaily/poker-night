@@ -21,12 +21,16 @@ interface Props {
   decisions?: DecisionReview[];
   /** Ask the AI coach about this hand (only when an AI is set up). */
   onAskAi?: () => void;
+  /** Opens the switch-games window (⋯). */
+  onGames?: () => void;
+  /** Dealer's choice and you deal next: you pick the game. */
+  yourDeal?: boolean;
 }
 
 /** Shows who won, with what, and why: each shown hand and how it compared. */
 const COMPARE_KEY = 'holdem.showCompare';
 
-export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek, onReview, decisions = [], onAskAi }: Props) {
+export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDelta, onPeek, onReview, decisions = [], onAskAi, onGames, yourDeal }: Props) {
   const [compare, setCompare] = useState(() => localStorage.getItem(COMPARE_KEY) === '1');
   const toggleCompare = () => {
     localStorage.setItem(COMPARE_KEY, compare ? '0' : '1');
@@ -52,7 +56,7 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
       {drama && (
         <div className={`result-drama banner-${drama.tag}`}>
           <div className="result-big">{youify(drama.headline)}</div>
-          {youify(drama.subline)}
+          {drama.tag !== 'uncontested' && <span className="drama-sub">{youify(drama.subline)}</span>}
         </div>
       )}
       {drama && drama.margin && (
@@ -112,7 +116,7 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
           </tbody>
         </table>
       )}
-      {(decisions.length > 0 || onReview) && (
+      {decisions.length > 0 && (
         <div className="result-review">
           {decisions.length > 0 && (
             <span className="result-review-marks" title={decisions.map((d) => d.tip).join('\n')}>
@@ -124,22 +128,27 @@ export function ResultPanel({ game, result, onNext, canDeal, autoDeal, ratingDel
             </span>
           )}
           {decisions.find((d) => d.verdict === 'mistake') && <span className="result-review-tip">{decisions.find((d) => d.verdict === 'mistake')!.tip}</span>}
+        </div>
+      )}
+      <div className="result-actions">
           {onReview && (
             <button className="btn btn-small" onClick={onReview}>
-              🎬 Replay on table
+              🎬 Replay<span className="hide-narrow"> on table</span>
             </button>
           )}
           {onAskAi && (
             <button className="btn btn-small ai-coach-btn" onClick={onAskAi} title="A longer review of this hand from the AI coach">
-              🤖 Ask the coach
+              🤖 Ask<span className="hide-narrow"> the coach</span>
             </button>
           )}
-        </div>
-      )}
-      <div className="result-actions">
+        {onGames && (
+          <button className={`btn btn-small ${yourDeal ? 'btn-on' : ''}`} onClick={onGames} title="Switch games">
+            {yourDeal ? 'Your deal: pick ⋯' : '⋯'}
+          </button>
+        )}
         {ranked.length > 0 && (
           <button className="btn btn-small" onClick={toggleCompare}>
-            {compare ? 'Hide hands ▴' : 'Compare hands ▾'}
+            {compare ? <>Hide<span className="hide-narrow"> hands</span> ▴</> : <>Compare<span className="hide-narrow"> hands</span> ▾</>}
           </button>
         )}
         {onPeek && (

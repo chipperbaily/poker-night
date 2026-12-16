@@ -22,7 +22,7 @@ export function NextGameRow({ session, onPick, onMore }: { session: GameSession;
     );
   }
   return (
-    <div className={`next-game-row ${mode === 'dealer' ? 'your-deal' : ''}`}>
+    <div className={`next-game-row ${mode === 'dealer' ? 'your-deal' : ''} ${mode === 'fixed' && !session.nextGame ? 'next-game-optional' : ''}`}>
       <span>{mode === 'dealer' ? 'Your deal! Pick the game:' : 'Next hand:'}</span>
       <select value={current} onChange={(e) => onPick(e.target.value)} aria-label="Game for the next hand">
         {listVariants().map((v) => (
