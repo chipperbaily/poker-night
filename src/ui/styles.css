@@ -1061,3 +1061,10 @@ html[data-anim="0"] .grace-timer { animation-duration: 2500ms !important; }
 .turn-clock-low .turn-clock-bar { background: rgba(230, 90, 70, 0.6); }
 .turn-clock span { position: relative; }
 .turn-wrap { display: flex; flex-direction: column; align-items: stretch; max-width: 100%; }
+
+/* ---------- ☰ toggles between the game and the home screen */
+.home { position: relative; }
+.home-back { position: absolute; top: 10px; left: 10px; z-index: 5; }
+.settings-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.settings-row .btn { flex: 1; min-width: 140px; }
+.modal-head .btn-tour { margin-left: auto; margin-right: 6px; }

@@ -26,6 +26,11 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
   const [share, setShare] = useState(false);
   return (
     <div className="home">
+      {auto && (
+        <button className="btn btn-small home-back" onClick={() => onLoad('auto')} title="Back to your game">
+          ☰<span className="hide-narrow"> Game</span>
+        </button>
+      )}
       <h1 className="logo">♠ Chipper's Poker Night ♥</h1>
       <p className="tagline">Texas Hold'em against bots that think for themselves.</p>
       <ProfileCard p={profile} />

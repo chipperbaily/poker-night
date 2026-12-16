@@ -162,7 +162,6 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const canDeal = handOver && session.status === 'playing' && canStartHand(session.game);
 
   // Coach mode: work out advice from the player's own view once it's their turn.
-  const [menuOpen, setMenuOpen] = useState(false);
   const [realTable, setRealTableState] = useState(getRealTable);
   const toggleReal = (on: boolean) => {
     setRealTable(on);
@@ -247,27 +246,11 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     <WildContext.Provider value={wildRule}>
     <div className="game">
       <header className="topbar">
-        <div className="menu-wrap">
-          <button className={`btn btn-small ${menuOpen ? 'btn-on' : ''}`} onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen}>☰<span className="hide-narrow"> Menu</span></button>
-          {menuOpen && (
-            <>
-              <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
-              <div className="menu-pop" role="menu">
-                {online ? (
-                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setDialog('invite'); }}>📨 Invite friends (room {online.room.code})</button>
-                ) : (
-                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setDialog('save'); }}>💾 Save game…</button>
-                )}
-                <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); setTourOpen(true); }}>🧭 Quick tour</button>
-                {online ? (
-                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); online.onLeave(); }}>🚪 Leave room <span className="muted">(a bot takes your seat)</span></button>
-                ) : (
-                  <button className="menu-item" role="menuitem" onClick={() => { setMenuOpen(false); onExit(); }}>🏠 Home screen <span className="muted">(autosaved)</span></button>
-                )}
-              </div>
-            </>
-          )}
-        </div>
+        {online ? (
+          <button className="btn btn-small" onClick={() => setDialog('invite')} title="The room: invite friends, see who's here, or leave">☰<span className="hide-narrow"> Room</span></button>
+        ) : (
+          <button className="btn btn-small" onClick={onExit} title="Home screen (your game is saved; tap ☰ there to come back)">☰<span className="hide-narrow"> Home</span></button>
+        )}
         <div className="topbar-info">{tableInfo}</div>
         <div className="topbar-btns">
           {online ? (
@@ -407,7 +390,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       )}
       {replayRecord && <ReplayDialog record={replayRecord} seats={session.game.seats} onClose={() => setReplay(null)} />}
       {(dialog === 'rules' || dialog === 'game-rules') && (
-        <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} start={dialog === 'game-rules' ? 'game' : 'rankings'} />
+        <RulesDialog onClose={() => setDialog(null)} variantId={session.game.config.variantId} config={session.game.config} start={dialog === 'game-rules' ? 'game' : 'rankings'} onTour={() => { setDialog(null); setTourOpen(true); }} />
       )}
       {dialog === 'share' && <ShareDialog onClose={() => setDialog(null)} />}
       {dialog === 'invite' && online && (
@@ -415,6 +398,10 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           {online.invite}
           <div className="small muted">
             At the table: {online.room.players.map((p) => `${p.name}${p.isHost ? ' 👑' : ''}${p.connected ? '' : ' (away)'}`).join(', ')}
+          </div>
+          <div className="setup-btns">
+            <button className="btn btn-fold" onClick={online.onLeave}>🚪 Leave room</button>
+            <span className="small muted">A bot takes your seat and chips.</span>
           </div>
         </Modal>
       )}
@@ -458,6 +445,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           realTable={realTable}
           onRealTable={toggleReal}
           onGames={() => setDialog('games')}
+          onSave={() => setDialog('save')}
           online={online ? { isHost } : undefined}
         />
       )}
@@ -525,8 +513,10 @@ function SettingsDialog({
   realTable,
   onRealTable,
   onGames,
+  onSave,
 }: {
   onGames: () => void;
+  onSave: () => void;
   realTable: boolean;
   onRealTable: (on: boolean) => void;
   /** Online rooms: only the host sets the bot speed, and bot table talk is off. */
@@ -561,9 +551,16 @@ function SettingsDialog({
       {(!online || online.isHost) && (
         <div className="field">
           <span>Game</span>
-          <button type="button" className="btn btn-call settings-games" onClick={onGames}>
-            🔀 Switch games / dealer's choice…
-          </button>
+          <div className="settings-row">
+            {!online && (
+              <button type="button" className="btn btn-call" onClick={onSave}>
+                💾 Save game…
+              </button>
+            )}
+            <button type="button" className="btn btn-call" onClick={onGames}>
+              🔀 Switch games…
+            </button>
+          </div>
         </div>
       )}
       {(!online || online.isHost) && (
