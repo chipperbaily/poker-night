@@ -1272,3 +1272,15 @@ html.back-legend .card-back { background: repeating-linear-gradient(45deg, #1010
 .game-pick.fun strong { color: #d9c4ff; }
 .mix-list.fun-mix { margin-top: 4px; }
 .fun-tag { font-size: 0.7em; color: var(--fun); border: 1px solid var(--fun); border-radius: 10px; padding: 1px 7px; vertical-align: middle; font-weight: 600; }
+
+/* Settings: a panel that grows out of the ⚙ button (top right) and keeps one size on every tab */
+.modal-bg.modal-bg-pop { display: block; background: rgba(0, 0, 0, 0.35); }
+.modal.modal-pop {
+  position: fixed; right: 8px; top: calc(env(safe-area-inset-top) + 46px);
+  width: min(480px, calc(100vw - 16px)); height: min(640px, calc(100dvh - env(safe-area-inset-top) - 60px)); max-height: none;
+  transform-origin: calc(100% - 22px) 0; animation: gear-pop 0.18s ease-out;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+html.ios-top-fix .modal.modal-pop { top: 92px; height: min(640px, calc(100dvh - 106px)); }
+@keyframes gear-pop { from { transform: scale(0.15); opacity: 0; } to { transform: none; opacity: 1; } }
+html[data-anim="0"] .modal.modal-pop { animation: none; }

@@ -107,12 +107,6 @@ export function GameSwitchDialog({
   const [next, setNext] = useState<string>(session.nextGame ?? cur);
   const [mix, setMix] = useState<string[]>(mixGames(settings));
   const [wild, setWild] = useState<WildId | undefined>(settings.wild);
-  const [help, setHelp] = useState<null | 'games' | 'modes' | 'wild'>(null);
-  const toggleMix = (id: string) => {
-    const set = mix.includes(id) ? mix.filter((x) => x !== id) : [...mix, id];
-    // Keep at least two games in the mix.
-    if (set.length >= 2) setMix(listVariants().map((v) => v.id).filter((x) => set.includes(x)));
-  };
   const changed =
     mode !== (settings.gameSwitch ?? 'fixed') ||
     next !== (session.nextGame ?? cur) ||
@@ -124,20 +118,6 @@ export function GameSwitchDialog({
     onClose();
   };
   useEscape(onClose);
-  const groups = groupVariants();
-  const pick = (v: PokerVariant) => (
-    <button key={v.id} type="button" className={`game-pick ${v.fun ? 'fun' : ''} ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)}>
-      <strong>{v.name}</strong>
-      <small className="game-blurb">{(GAME_BLURB[v.id] ?? v.blurb) ?? v.summary}</small>
-      <small className="muted">{bettingFor(settings, v.id).replace('-', ' ')}</small>
-    </button>
-  );
-  const mixBox = (v: PokerVariant) => (
-    <label key={v.id} className="field-check">
-      <input type="checkbox" checked={mix.includes(v.id)} onChange={() => toggleMix(v.id)} />
-      <span>{v.name}</span>
-    </label>
-  );
   return (
     <div className="modal-bg" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -149,10 +129,86 @@ export function GameSwitchDialog({
           Playing <strong>{getVariant(cur).name}</strong>.{' '}
           <button className="link-btn" onClick={onRules}>How to play it</button>
         </p>
+        <GameChoices
+          heading="Next hand"
+          game={next}
+          onGame={setNext}
+          mode={mode}
+          onMode={setMode}
+          mix={mix}
+          onMix={setMix}
+          wild={wild}
+          onWild={setWild}
+          betting={(id) => bettingFor(settings, id)}
+        />
+        <div className="switch-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-raise" onClick={apply} disabled={!changed}>
+            Start with next hand
+          </button>
+        </div>
+        <small className="muted switch-note">Same table, same chips. Nothing changes until you press Start with next hand.</small>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The game, how games change, and wild cards, as cards with a line each and a "More about this"
+ * unfold. Used by Switch games (between hands) and by the New game screen.
+ */
+export function GameChoices({
+  heading,
+  game: next,
+  onGame: setNext,
+  mode,
+  onMode: setMode,
+  mix,
+  onMix: setMix,
+  wild,
+  onWild: setWild,
+  betting,
+}: {
+  heading: string;
+  game: string;
+  onGame: (id: string) => void;
+  mode: GameSwitch;
+  onMode: (m: GameSwitch) => void;
+  mix: string[];
+  onMix: (ids: string[]) => void;
+  wild: WildId | undefined;
+  onWild: (w: WildId) => void;
+  /** The betting each game is played with here, shown on its card. */
+  betting: (variantId: string) => string;
+}) {
+  const [help, setHelp] = useState<null | 'games' | 'modes' | 'wild'>(null);
+  const toggleMix = (id: string) => {
+    const set = mix.includes(id) ? mix.filter((x) => x !== id) : [...mix, id];
+    // Keep at least two games in the mix.
+    if (set.length >= 2) setMix(listVariants().map((v) => v.id).filter((x) => set.includes(x)));
+  };
+  const groups = groupVariants();
+  const pick = (v: PokerVariant) => (
+    <button key={v.id} type="button" className={`game-pick ${v.fun ? 'fun' : ''} ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)}>
+      <strong>{v.name}</strong>
+      <small className="game-blurb">{(GAME_BLURB[v.id] ?? v.blurb) ?? v.summary}</small>
+      <small className="muted">{betting(v.id).replace('-', ' ')}</small>
+    </button>
+  );
+  const mixBox = (v: PokerVariant) => (
+    <label key={v.id} className="field-check">
+      <input type="checkbox" checked={mix.includes(v.id)} onChange={() => toggleMix(v.id)} />
+      <span>{v.name}</span>
+    </label>
+  );
+  return (
+    <>
         <div className="field">
           <span className="field-head">
             <span>
-              Next hand: <span className="next-pick">{getVariant(next).name}</span>
+              {heading}: <span className="next-pick">{getVariant(next).name}</span>
             </span>
             <button type="button" className="link-btn" onClick={() => setHelp(help === 'games' ? null : 'games')}>
               {help === 'games' ? 'Less' : 'More about this'}
@@ -225,16 +281,6 @@ export function GameSwitchDialog({
             ))}
           </div>
         )}
-        <div className="switch-foot">
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-raise" onClick={apply} disabled={!changed}>
-            Start with next hand
-          </button>
-        </div>
-        <small className="muted switch-note">Same table, same chips. Nothing changes until you press Start with next hand.</small>
-      </div>
-    </div>
+    </>
   );
 }

@@ -664,7 +664,7 @@ function SettingsDialog({
     ...(online ? [] : ([['talk', 'Table talk']] as [SettingsTab, string][])),
   ];
   return (
-    <Modal title="Settings" onClose={onClose}>
+    <Modal title="Settings" onClose={onClose} pop>
       <div className="choice settings-tabs" role="tablist">
         {tabs.map(([t, label]) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
@@ -931,11 +931,11 @@ const STAKE_CHOICES = [
   [50, 100],
 ] as const;
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Modal({ title, onClose, children, pop }: { title: string; onClose: () => void; children: React.ReactNode; /** Opens as a panel that grows out of the ⚙ button. */ pop?: boolean }) {
   useEscape(onClose);
   return (
-    <div className="modal-bg" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+    <div className={`modal-bg ${pop ? 'modal-bg-pop' : ''}`} onClick={onClose}>
+      <div className={`modal ${pop ? 'modal-pop' : ''}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>{title}</h3>
           <button className="btn btn-small" onClick={onClose}>✕</button>

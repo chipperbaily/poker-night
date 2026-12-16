@@ -1,10 +1,9 @@
 import { useEscape } from '../components/useEscape';
-import { WildPicker } from '../components/WildPicker';
+import { GameChoices } from '../components/GameSwitch';
 import { useState } from 'react';
-import { getVariant, groupVariants, listBettingStructures } from '../../engine';
-import { FunFold } from '../components/FunFold';
+import { getVariant, listBettingStructures } from '../../engine';
 
-import { BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings, USUAL_BETTING } from '../../session';
+import { bettingFor, BOT_SPEEDS, DEFAULT_SETTINGS, GameSettings, mixGames, USUAL_BETTING } from '../../session';
 import { DEFAULT_TURN_SECONDS, TURN_CHOICES } from '../../online/protocol';
 
 interface Props {
@@ -98,42 +97,23 @@ export function NewGameScreen({ initial, onStart, onBack, online, busy }: Props)
             : 'Blinds rise over time, no rebuys. Last player with chips wins.'}
         </small>
       </div>
+      {/* The same picker as Switch games: cards with a line each, fun variations folded away, "More about this" for the rules. */}
+      <GameChoices
+        heading="Game"
+        game={s.variantId}
+        onGame={pickGame}
+        mode={s.gameSwitch ?? 'fixed'}
+        onMode={(m) => set('gameSwitch', m)}
+        mix={mixGames(s)}
+        onMix={(ids) => set('mixGames', ids)}
+        wild={s.wild}
+        onWild={(w) => set('wild', w)}
+        betting={(id) => bettingFor(s, id)}
+      />
       <div className="field">
-        <span>Game</span>
-        <Choice
-          value={s.variantId}
-          options={groupVariants().classic.map((v) => ({ v: v.id, label: v.name }))}
-          onChange={pickGame}
-        />
-        <FunFold count={groupVariants().fun.length} startOpen={getVariant(s.variantId).fun}>
-          <Choice value={s.variantId} options={groupVariants().fun.map((v) => ({ v: v.id, label: v.name, cls: 'fun' }))} onChange={pickGame} />
-        </FunFold>
-        <small className="muted">{getVariant(s.variantId).summary}</small>
-      </div>
-      <div className="field">
-        <span>Betting</span>
+        <span>Betting in {getVariant(s.variantId).name}</span>
         <Choice value={s.bettingId} options={listBettingStructures().map((b) => ({ v: b.id, label: b.name }))} onChange={(v) => set('bettingId', v)} />
       </div>
-      <div className="field">
-        <span>Game changes</span>
-        <Choice
-          value={s.gameSwitch ?? 'fixed'}
-          options={[
-            { v: 'fixed', label: 'Stay on this game' },
-            { v: 'rotate', label: 'Rotate each orbit' },
-            { v: 'dealer', label: "Dealer's choice" },
-          ]}
-          onChange={(v) => set('gameSwitch', v)}
-        />
-        <small className="muted">
-          {(s.gameSwitch ?? 'fixed') === 'fixed'
-            ? 'You can still switch games between hands with the 🔀 button.'
-            : s.gameSwitch === 'rotate'
-              ? 'Every game takes a turn, changing each time the button goes round the table.'
-              : 'Whoever deals calls the game. On your deal, you pick.'}
-        </small>
-      </div>
-      <WildPicker value={s.wild} variantId={s.variantId} onChange={(w) => set('wild', w)} />
       <div className="field">
         <span>Starting chips</span>
         <Choice value={s.startingStack} options={[500, 1000, 2000, 5000].map((n) => ({ v: n, label: `$${n.toLocaleString()}` }))} onChange={(v) => set('startingStack', v)} />
