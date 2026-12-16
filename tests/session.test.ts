@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { act, advanceHand, createSession, DEFAULT_SETTINGS, GameSession, HUMAN_SEAT, nextHand, rebuyHuman } from '../src/session';
 import { getBotAction } from '../src/bots';
 import { LocalSaveStore } from '../src/storage/saves';
-import { getLegalActions } from '../src/engine';
+import { getLegalActions, Rng } from '../src/engine';
+
+// Seeded so bot decisions (and so these tests) are the same every run.
+const rng = new Rng(99);
 
 class MemStorage {
   m = new Map<string, string>();
@@ -22,7 +25,7 @@ async function playHand(s: GameSession, humanFolds = false): Promise<GameSession
     const l = getLegalActions(s.game)!;
     if (l.seat === HUMAN_SEAT) {
       s = act(s, l.seat, humanFolds ? { type: 'fold' } : l.canCheck ? { type: 'check' } : { type: 'call' });
-    } else s = act(s, l.seat, await getBotAction(s.game, s.model));
+    } else s = act(s, l.seat, await getBotAction(s.game, s.model, () => rng.next()));
   }
   return s;
 }
@@ -37,8 +40,11 @@ describe('session', () => {
 
   it('records history and learns', async () => {
     let s = createSession({ ...DEFAULT_SETTINGS, opponents: 2 }, 2);
-    for (let i = 0; i < 5; i++) s = await playHand(s);
-    expect(s.history).toHaveLength(5);
+    let played = 0;
+    for (; played < 5 && s.status === 'playing'; played++) s = await playHand(s);
+    // The always-calling human can go broke early; every hand played must be recorded.
+    expect(s.history).toHaveLength(played);
+    expect(played).toBeGreaterThanOrEqual(1);
     expect(Object.keys(s.model.players)).toContain('human');
   });
 
