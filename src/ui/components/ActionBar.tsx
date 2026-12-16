@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { LegalActions, PlayerAction } from '../../engine';
 import { money } from '../describe';
+import type { CoachAdvice } from '../../bots';
+import { CoachBox } from './CoachBox';
 
 interface Props {
   legal: LegalActions;
@@ -8,17 +10,26 @@ interface Props {
   betThisStreet: number;
   bigBlind: number;
   onAct: (a: PlayerAction) => void;
+  /** Coach mode: advice for this decision (null while it's being worked out). */
+  coach?: CoachAdvice | null;
+  coachOn?: boolean;
 }
 
-export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct }: Props) {
+export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct, coach, coachOn }: Props) {
   const min = legal.minRaiseTo ?? 0;
   const max = legal.maxRaiseTo ?? 0;
   const [raiseTo, setRaiseTo] = useState(min);
+  const coachTo = coach && (coach.move === 'bet' || coach.move === 'raise') ? coach.raiseTo : undefined;
   useEffect(() => setRaiseTo(min), [min, legal.seat, legal.currentBet]);
+  // Start the slider at the coach's size once the advice arrives.
+  useEffect(() => {
+    if (coachTo) setRaiseTo(Math.max(min, Math.min(max, Math.round(coachTo))));
+  }, [coachTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const potAfterCall = legal.potTotal + legal.callAmount;
   const clamp = (x: number) => Math.max(min, Math.min(max, Math.round(x)));
   const presets = [
+    ...(coachTo ? [{ label: '🎓 Coach', to: clamp(coachTo) }] : []),
     { label: 'Min', to: min },
     { label: '½ Pot', to: clamp(legal.currentBet + potAfterCall / 2) },
     { label: 'Pot', to: clamp(legal.currentBet + potAfterCall) },
@@ -26,6 +37,7 @@ export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct }: Prop
   ].filter((p, i, arr) => arr.findIndex((q) => q.to === p.to) === i);
 
   const allIn = raiseTo >= betThisStreet + stack;
+  const pick = !coachOn || !coach ? null : coach.move === 'bet' ? 'raise' : coach.move;
   const raiseWord = legal.isOpeningBet ? 'Bet' : 'Raise to';
   const callIsAllIn = legal.callAmount >= stack;
 
@@ -44,31 +56,32 @@ export function ActionBar({ legal, stack, betThisStreet, bigBlind, onAct }: Prop
 
   return (
     <div className="action-bar">
+      {coachOn && <CoachBox advice={coach ?? null} />}
       <div className="action-info">
         {legal.canCall ? (
           <>
             <strong>{money(legal.callAmount)}</strong> to call · pot {money(legal.potTotal)}
-            <span className="odds"> · you need to win {Math.round((legal.callAmount / (potAfterCall)) * 100)}% to break even</span>
+            {!coachOn && <span className="odds"> · you need to win {Math.round((legal.callAmount / (potAfterCall)) * 100)}% to break even</span>}
           </>
         ) : (
           <>No bet to you · pot {money(legal.potTotal)}</>
         )}
       </div>
       <div className="action-buttons">
-        <button className="btn btn-fold" onClick={() => onAct({ type: 'fold' })} title="F">
+        <button className={`btn btn-fold ${pick === 'fold' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'fold' })} title="F">
           Fold
         </button>
         {legal.canCheck ? (
-          <button className="btn btn-call" onClick={() => onAct({ type: 'check' })} title="C">
+          <button className={`btn btn-call ${pick === 'check' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'check' })} title="C">
             Check
           </button>
         ) : (
-          <button className="btn btn-call" onClick={() => onAct({ type: 'call' })} title="C">
+          <button className={`btn btn-call ${pick === 'call' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'call' })} title="C">
             {callIsAllIn ? `Call all-in ${money(legal.callAmount)}` : `Call ${money(legal.callAmount)}`}
           </button>
         )}
         {legal.canRaise && (
-          <button className="btn btn-raise" onClick={() => onAct({ type: 'raise', to: clamp(raiseTo) })} title="R">
+          <button className={`btn btn-raise ${pick === 'raise' ? 'coach-pick' : ''}`} onClick={() => onAct({ type: 'raise', to: clamp(raiseTo) })} title="R">
             {allIn ? `All-in ${money(raiseTo)}` : `${raiseWord} ${money(raiseTo)}`}
           </button>
         )}

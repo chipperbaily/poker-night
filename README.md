@@ -36,6 +36,7 @@ Texas Hold'em, Short Deck (flush beats full house), Omaha, Omaha Hi-Lo (split hi
 
   Bots' poker decisions never use either one; chat only writes what they say, from public information.
 - **Card colors:** ⚙ Settings → Card colors. The default 4-color deck makes clubs green and diamonds blue so spades and clubs are easy to tell apart. "Classic" goes back to red/black.
+- **Coach mode:** tap 🎓 in the top bar. On your turn it shows your chance to win, the pot odds you need, and a suggested play with a one-line reason (the suggested button glows; a "🎓 Coach" bet size appears by the slider). In Five Card Draw it suggests which cards to throw. It sees only what you see.
 - **Rating and session:** the ⭐ number is your player rating. It moves after every hand by how much you won or lost compared with the blinds (more on Hard, less on Easy), and busting out costs 20 points, so reckless all-ins hurt. The top bar also shows this session's win/loss.
 
 ## How the code is organised
@@ -52,6 +53,8 @@ src/
     view.ts                   what ONE player may see (hides others' cards and the deck)
   bots/       Bot brains. Only ever receive a player's view, so they cannot cheat.
     heuristicBot.ts           built-in AI: hand strength, pot odds, personality, reads
+    handStrength.ts           win chance from one seat's view (shared by bots and coach)
+    coach.ts                  coach mode advice for the human
     equity.ts, preflop.ts     simulations and starting-hand strength
     opponentModel.ts          learns each player's habits from public actions
     personalities.ts          Rock, Shark, Maniac, Calling Station, Professor, Gambler

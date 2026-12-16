@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { advanceAll, applyAction, createGame, GameState, getLegalActions, getPlayerView, parseCard, startHand } from '../src/engine';
+import { BotMeta, emptyModel, getCoachAdvice } from '../src/bots';
+
+const cards = (s: string) => s.split(' ').map(parseCard);
+const meta: BotMeta = { strategyId: 'heuristic', personalityId: 'professor', difficulty: 'medium' };
+
+/** Heads-up no-limit Hold'em with the given hole cards for seat 0 (the "human") and seat 1. */
+function headsUp(mine: string, theirs: string): GameState {
+  let s = createGame(
+    { variantId: 'holdem', bettingId: 'no-limit', smallBlind: 5, bigBlind: 10, ante: 0, startingStack: 1000 },
+    [
+      { id: 'you', name: 'You', isHuman: true },
+      { id: 'bot', name: 'Bot', isHuman: false, meta },
+    ],
+    3,
+  );
+  s = advanceAll(startHand(s));
+  s.seats[0].holeCards = cards(mine);
+  s.seats[1].holeCards = cards(theirs);
+  return s;
+}
+
+/** Plays check/call for whoever acts until it's seat 0's turn. */
+function untilMyTurn(s: GameState): GameState {
+  for (let i = 0; i < 20; i++) {
+    const l = getLegalActions(s);
+    if (l && l.seat === 0) return s;
+    if (!l) s = advanceAll(s);
+    else s = advanceAll(applyAction(s, l.seat, l.canCheck ? { type: 'check' } : { type: 'call' }));
+  }
+  throw new Error('never my turn');
+}
+
+const advise = (s: GameState) => getCoachAdvice(getPlayerView(s, 0), 0, getLegalActions(s)!, emptyModel());
+
+describe('coach', () => {
+  it('raises aces before the flop', () => {
+    const a = advise(untilMyTurn(headsUp('As Ad', '7c 2h')));
+    expect(['raise', 'bet']).toContain(a.move);
+    expect(a.raiseTo).toBeGreaterThan(10);
+  });
+
+  it('folds junk facing a big raise', () => {
+    let s = untilMyTurn(headsUp('7c 2d', 'As Ad'));
+    // Make the bot raise big first if it is to act; otherwise we act first, so raise for it after we limp.
+    const l = getLegalActions(s)!;
+    if (l.callAmount === 0) return; // we are big blind with no raise: nothing to test here
+    s = advanceAll(applyAction(s, 0, { type: 'call' }));
+    const bot = getLegalActions(s)!;
+    s = advanceAll(applyAction(s, bot.seat, { type: 'raise', to: 200 }));
+    expect(advise(s).move).toBe('fold');
+  });
+
+  it('gives the same advice whatever the opponent really holds', () => {
+    const a = advise(untilMyTurn(headsUp('Kh Qh', 'As Ad')));
+    const b = advise(untilMyTurn(headsUp('Kh Qh', '7c 2d')));
+    expect(a).toEqual(b);
+  });
+
+  it('weighs equity against pot odds after the flop', () => {
+    let s = untilMyTurn(headsUp('Ah Kh', '9c 9d'));
+    // Limp/check to the flop.
+    while (s.hand!.streetIndex === 0) {
+      const l = getLegalActions(s)!;
+      s = advanceAll(applyAction(s, l.seat, l.canCheck ? { type: 'check' } : { type: 'call' }));
+    }
+    s.hand!.board = cards('Qh Jh Th'); // a royal flush for us
+    s = untilMyTurn(s);
+    const a = advise(s);
+    expect(a.equity).toBeGreaterThan(0.95);
+    expect(['bet', 'raise']).toContain(a.move);
+    expect(a.reason.length).toBeGreaterThan(10);
+  });
+});

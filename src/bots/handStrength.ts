@@ -1,0 +1,118 @@
+/**
+ * Shared hand-strength reading: the chance a seat's hand wins, judged only
+ * from that seat's own view of the table. Used by the built-in bot and by
+ * the coach that advises the human player.
+ */
+import { cardToInt, GameState, getVariant } from '../engine';
+import { estimateEquity } from './equity';
+import { estimateGameEquity } from './games';
+import { OpponentModel, tendencies } from './opponentModel';
+
+const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+
+/** Seats that voluntarily put money in preflop this hand, and those that raised. */
+export function preflopActions(view: GameState) {
+  const vpip = new Set<number>();
+  const raised = new Set<number>();
+  for (const e of view.hand!.events) {
+    if (e.kind !== 'action' || e.street !== 'preflop') continue;
+    if (e.action === 'call' || e.action === 'raise' || e.action === 'bet') vpip.add(e.seat);
+    if (e.action === 'raise' || e.action === 'bet') raised.add(e.seat);
+  }
+  return { vpip, raised };
+}
+
+/** Seats that bet/raised or called after the flop this hand. */
+export function postflopActions(view: GameState) {
+  const aggressors = new Set<number>();
+  const callers = new Set<number>();
+  for (const e of view.hand!.events) {
+    if (e.kind !== 'action' || e.street === 'preflop') continue;
+    if (e.action === 'bet' || e.action === 'raise') aggressors.add(e.seat);
+    if (e.action === 'call') callers.add(e.seat);
+  }
+  return { aggressors, callers };
+}
+
+/** Five Card Draw: how strong an opponent's hand probably is, judged by how many cards they took. */
+export function drawFloor(view: GameState, seat: number): number {
+  const d = [...view.hand!.events].reverse().find((e) => e.kind === 'draw' && e.seat === seat);
+  if (!d || d.kind !== 'draw') return 0.3;
+  return d.count === 0 ? 0.9 : d.count === 1 ? 0.6 : d.count === 2 ? 0.8 : 0.5;
+}
+
+export interface StrengthOptions {
+  /** Monte Carlo samples (Hold'em scale; other games use fewer). */
+  iterations: number;
+  /** Use learned opponent tendencies. */
+  usesModel: boolean;
+  /** How much to read strength into opponents' bets and calls, 0..1 */
+  readsBets: number;
+}
+
+/** Opponents still in the hand, from `seat`'s point of view. */
+export function liveOpponents(view: GameState, seat: number) {
+  return view.seats
+    .map((s, i) => ({ s, i }))
+    .filter(({ s, i }) => i !== seat && (s.status === 'active' || s.status === 'allin'));
+}
+
+/**
+ * Chance (0..1) that `seat` ends up with the best hand (split pots count as a
+ * share), against ranges guessed from how each opponent has played.
+ * `view` must be getPlayerView(state, seat): nothing hidden is used.
+ */
+export function seatEquity(view: GameState, seat: number, model: OpponentModel, opts: StrengthOptions, random: () => number): number {
+  const h = view.hand!;
+  const me = view.seats[seat];
+  const opponents = liveOpponents(view, seat);
+  const hole = me.holeCards.map(cardToInt);
+  const variantId = view.config.variantId;
+  const variant = getVariant(variantId);
+  const omaha = variantId === 'omaha';
+  // Hold'em and Omaha use the specialised simulator (with hand reading); other games the general one.
+  const generic = variantId !== 'holdem' && variantId !== 'omaha';
+  const { vpip, raised } = preflopActions(view);
+
+  const floors = opponents.map(({ s, i }) => {
+    if (!vpip.has(i)) return 0; // only in via blinds: any two cards
+    let looseness = 0.35;
+    if (opts.usesModel) looseness = tendencies(model, s.id).looseness;
+    const base = clamp(1 - looseness - 0.1, 0, 0.8);
+    return raised.has(i) ? clamp(base + 0.15, 0, 0.9) : base * 0.8;
+  });
+  // Hand reading: players who bet or called after the flop usually hold something.
+  const postflopRole = postflopActions(view);
+  const connect = opponents.map(({ s, i }) => {
+    if (opts.readsBets === 0) return 0;
+    const bluffy = opts.usesModel ? tendencies(model, s.id).bluffiness : 0.2;
+    if (postflopRole.aggressors.has(i)) return opts.readsBets * clamp(1 - bluffy, 0.4, 0.95);
+    if (postflopRole.callers.has(i)) return opts.readsBets * 0.6;
+    return 0;
+  });
+  if (generic) {
+    return estimateGameEquity({
+      variantId,
+      mine: hole,
+      board: h.board.map(cardToInt),
+      opponents: opponents.map(({ s, i }, k) => ({
+        known: s.holeCards.map(cardToInt), // Stud: their face-up cards (nothing hidden is ever visible)
+        hidden: variantId === 'stud' ? me.holeCards.length - s.holeCards.length : variant.holeCards,
+        floor: variantId === 'draw' ? drawFloor(view, i) : floors[k] * (variantId === 'stud' ? 0.6 : 1),
+      })),
+      dead: view.seats.flatMap((s, i) => (i !== seat && s.status === 'folded' ? s.holeCards.map(cardToInt) : [])),
+      iterations: Math.ceil(opts.iterations / 4),
+      random,
+    });
+  }
+  return estimateEquity({
+    hole,
+    board: h.board.map(cardToInt),
+    opponentFloors: floors,
+    opponentConnect: connect,
+    // Omaha hands take ~60 evaluations each, so fewer samples keep things quick.
+    iterations: omaha ? Math.ceil(opts.iterations / 3) : opts.iterations,
+    random,
+    omaha,
+  });
+}

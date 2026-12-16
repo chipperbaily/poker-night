@@ -479,3 +479,28 @@ input { font: inherit; }
 
 /* Games without a board: the middle of the table is free, so the splash goes there. */
 .street-splash.splash-center { top: 46%; }
+
+/* ---------- coach mode */
+.btn-on { background: #6b4fb3; border-color: #8a6bd6; }
+.coach { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; padding: 6px 10px; border-radius: 10px; background: rgba(138, 107, 214, 0.14); border: 1px solid rgba(138, 107, 214, 0.45); font-size: 0.9em; }
+.coach-label { font-weight: 800; color: #c9b6ff; }
+.coach-stat b { color: var(--text); font-size: 1.1em; }
+.coach-stat { color: var(--muted); }
+.coach-move { font-weight: 800; padding: 1px 8px; border-radius: 6px; background: #3a2f5c; }
+.coach-move.move-fold { color: #ff9b9b; }
+.coach-move.move-check, .coach-move.move-call { color: #9cc7ff; }
+.coach-move.move-bet, .coach-move.move-raise { color: #8fe3ad; }
+.coach-reason { color: var(--text); opacity: 0.9; flex-basis: 100%; text-align: center; font-size: 0.95em; }
+.coach-draw .coach-reason { flex-basis: auto; }
+.btn.coach-pick { box-shadow: 0 0 0 2px #c9b6ff, 0 0 12px rgba(201, 182, 255, 0.7); }
+@media (max-width: 900px) {
+  .coach { font-size: 0.82em; padding: 4px 8px; }
+}
+@media (max-width: 900px) {
+  .hide-phone { display: none; }
+}
+@media (max-width: 520px) {
+  .topbar-stat .muted { display: none; }
+  .topbar-btns { gap: 4px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+  .topbar .btn-small { padding-left: 8px; padding-right: 8px; }
+}

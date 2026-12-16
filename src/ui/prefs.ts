@@ -17,3 +17,8 @@ const PEEK_KEY = 'holdem.peekFolds';
 /** Show what the winner had when everyone else folded (normally it stays hidden). */
 export const getPeekAlways = () => localStorage.getItem(PEEK_KEY) === '1';
 export const setPeekAlways = (on: boolean) => localStorage.setItem(PEEK_KEY, on ? '1' : '0');
+
+const COACH_KEY = 'holdem.coach';
+/** Coach mode: show win chance, pot odds and a suggested play on your turn. */
+export const getCoachOn = () => localStorage.getItem(COACH_KEY) === '1';
+export const setCoachOn = (on: boolean) => localStorage.setItem(COACH_KEY, on ? '1' : '0');

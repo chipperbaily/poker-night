@@ -7,10 +7,10 @@
  * It only ever sees the public view of the game.
  */
 import { cardToInt, GameState, getVariant, PlayerAction } from '../engine';
-import { estimateEquity } from './equity';
+import { liveOpponents, preflopActions, seatEquity } from './handStrength';
 import { tendencies } from './opponentModel';
 import { getPersonality } from './personalities';
-import { estimateGameEquity, startPercentile } from './games';
+import { startPercentile } from './games';
 import { BotContext, BotStrategy, Difficulty } from './types';
 
 interface Skill {
@@ -33,30 +33,6 @@ export const SKILLS: Record<Difficulty, Skill> = {
 
 const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
 
-/** Seats that voluntarily put money in preflop this hand, and those that raised. */
-function preflopActions(view: GameState) {
-  const vpip = new Set<number>();
-  const raised = new Set<number>();
-  for (const e of view.hand!.events) {
-    if (e.kind !== 'action' || e.street !== 'preflop') continue;
-    if (e.action === 'call' || e.action === 'raise' || e.action === 'bet') vpip.add(e.seat);
-    if (e.action === 'raise' || e.action === 'bet') raised.add(e.seat);
-  }
-  return { vpip, raised };
-}
-
-/** Seats that bet/raised or called after the flop this hand. */
-function postflopActions(view: GameState) {
-  const aggressors = new Set<number>();
-  const callers = new Set<number>();
-  for (const e of view.hand!.events) {
-    if (e.kind !== 'action' || e.street === 'preflop') continue;
-    if (e.action === 'bet' || e.action === 'raise') aggressors.add(e.seat);
-    if (e.action === 'call') callers.add(e.seat);
-  }
-  return { aggressors, callers };
-}
-
 /** The last player to bet or raise this street, if any. */
 function lastAggressor(view: GameState): number | null {
   const h = view.hand!;
@@ -66,13 +42,6 @@ function lastAggressor(view: GameState): number | null {
     if (e.kind === 'action' && (e.action === 'bet' || e.action === 'raise')) return e.seat;
   }
   return null;
-}
-
-/** Five Card Draw: how strong an opponent's hand probably is, judged by how many cards they took. */
-function drawFloor(view: GameState, seat: number): number {
-  const d = [...view.hand!.events].reverse().find((e) => e.kind === 'draw' && e.seat === seat);
-  if (!d || d.kind !== 'draw') return 0.3;
-  return d.count === 0 ? 0.9 : d.count === 1 ? 0.6 : d.count === 2 ? 0.8 : 0.5;
 }
 
 export const heuristicBot: BotStrategy = {
@@ -88,15 +57,10 @@ export const heuristicBot: BotStrategy = {
     const pot = legal.potTotal;
     const toCall = legal.callAmount;
     const potOdds = toCall > 0 ? toCall / (pot + toCall) : 0;
-    const opponents = view.seats
-      .map((s, i) => ({ s, i }))
-      .filter(({ s, i }) => i !== seat && (s.status === 'active' || s.status === 'allin'));
+    const opponents = liveOpponents(view, seat);
     const hole = me.holeCards.map(cardToInt);
     const variantId = view.config.variantId;
     const variant = getVariant(variantId);
-    const omaha = variantId === 'omaha';
-    // Hold'em and Omaha use the specialised simulator (with hand reading); other games the general one.
-    const generic = variantId !== 'holdem' && variantId !== 'omaha';
     const { vpip, raised } = preflopActions(view);
 
     const check = (): PlayerAction => (legal.canCheck ? { type: 'check' } : { type: 'fold' });
@@ -156,46 +120,7 @@ export const heuristicBot: BotStrategy = {
     }
 
     // ---------------- Postflop: simulate the hand
-    const floors = opponents.map(({ s, i }) => {
-      if (!vpip.has(i)) return 0; // only in via blinds: any two cards
-      let looseness = 0.35;
-      if (skill.usesModel) looseness = tendencies(model, s.id).looseness;
-      const base = clamp(1 - looseness - 0.1, 0, 0.8);
-      return raised.has(i) ? clamp(base + 0.15, 0, 0.9) : base * 0.8;
-    });
-    // Hand reading: players who bet or called after the flop usually hold something.
-    const postflopRole = postflopActions(view);
-    const connect = opponents.map(({ s, i }) => {
-      if (skill.readsBets === 0) return 0;
-      const bluffy = skill.usesModel ? tendencies(model, s.id).bluffiness : 0.2;
-      if (postflopRole.aggressors.has(i)) return skill.readsBets * clamp(1 - bluffy, 0.4, 0.95);
-      if (postflopRole.callers.has(i)) return skill.readsBets * 0.6;
-      return 0;
-    });
-    let equity = generic
-      ? estimateGameEquity({
-          variantId,
-          mine: hole,
-          board: h.board.map(cardToInt),
-          opponents: opponents.map(({ s, i }, k) => ({
-            known: s.holeCards.map(cardToInt), // Stud: their face-up cards (nothing hidden is ever visible)
-            hidden: variantId === 'stud' ? me.holeCards.length - s.holeCards.length : variant.holeCards,
-            floor: variantId === 'draw' ? drawFloor(view, i) : floors[k] * (variantId === 'stud' ? 0.6 : 1),
-          })),
-          dead: view.seats.flatMap((s, i) => (i !== seat && s.status === 'folded' ? s.holeCards.map(cardToInt) : [])),
-          iterations: Math.ceil(skill.iterations / 4),
-          random,
-        })
-      : estimateEquity({
-      hole,
-      board: h.board.map(cardToInt),
-      opponentFloors: floors,
-      opponentConnect: connect,
-      // Omaha hands take ~60 evaluations each, so fewer samples keep bots quick.
-      iterations: omaha ? Math.ceil(skill.iterations / 3) : skill.iterations,
-      random,
-      omaha,
-    });
+    let equity = seatEquity(view, seat, model, skill, random);
     equity = clamp(equity + (random() - 0.5) * skill.noise, 0, 1);
 
     // What the bot has learned about the players it is up against.

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { canStartHand, getVariant } from '../../engine';
+import { canStartHand, cardToInt, getLegalActions, getPlayerView, getVariant } from '../../engine';
+import { CoachAdvice, chooseDiscards, getCoachAdvice } from '../../bots';
 import { RulesDialog } from '../components/RulesDialog';
 import { DrawBar } from '../components/DrawBar';
-import { getPeekAlways, setPeekAlways } from '../prefs';
+import { getCoachOn, getPeekAlways, setCoachOn, setPeekAlways } from '../prefs';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { ChatConfig, ChatMode, ChatService, checkLocalChat, LocalChatStatus } from '../../chat/chat';
@@ -46,6 +47,30 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     hand?.phase === 'complete' && hand.result && hand.result.hands.length === 0 ? hand.result.pots[0]?.winners[0] ?? null : null;
   const peekSeat = uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && (peekHand === hand?.number || getPeekAlways()) ? uncontestedWinner : null;
   const canDeal = handOver && session.status === 'playing' && canStartHand(session.game);
+
+  // Coach mode: work out advice from the player's own view once it's their turn.
+  const [coachOn, setCoachOnState] = useState(getCoachOn);
+  const toggleCoach = (on: boolean) => {
+    setCoachOn(on);
+    setCoachOnState(on);
+  };
+  const [advice, setAdvice] = useState<CoachAdvice | null>(null);
+  useEffect(() => {
+    setAdvice(null);
+    const l = getLegalActions(session.game);
+    if (!coachOn || !l || l.seat !== HUMAN_SEAT) return;
+    // Let the buttons paint first; the simulation takes a moment.
+    const t = setTimeout(() => {
+      try {
+        setAdvice(getCoachAdvice(getPlayerView(session.game, HUMAN_SEAT), HUMAN_SEAT, l, session.model));
+      } catch (err) {
+        console.error('Coach failed', err);
+      }
+    }, 40);
+    return () => clearTimeout(t);
+  }, [coachOn, session.game, session.model]);
+  const drawSuggest =
+    coachOn && g.humanDrawTurn ? chooseDiscards(me.holeCards.map(cardToInt), () => 0.5).slice(0, g.humanDrawTurn.maxDiscard) : null;
 
   // Deal the first hand straight away for a brand-new game.
   useEffect(() => {
@@ -94,6 +119,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             Session {net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
           <button className="btn btn-small" onClick={() => setDialog('save')}>Save</button>
+          <button className={`btn btn-small ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
+            🎓{coachOn && <span className="hide-phone"> Coach on</span>}
+          </button>
           <button className="btn btn-small" onClick={() => setDialog('rules')} title="Hand rankings and rules">?</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
         </div>
@@ -113,9 +141,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             {session.status !== 'playing' ? (
               <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} />
             ) : g.humanDrawTurn ? (
-              <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} />
+              <DrawBar key={hand!.number} cards={me.holeCards} maxDiscard={g.humanDrawTurn.maxDiscard} onDraw={g.humanDraw} suggest={drawSuggest} />
             ) : humanTurn && legal ? (
-              <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} />
+              <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={g.humanAct} coach={advice} coachOn={coachOn} />
             ) : hand?.phase === 'complete' && hand.result ? (
               <ResultPanel
                 game={session.game}
