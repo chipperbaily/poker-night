@@ -1063,3 +1063,7 @@ html[data-anim="0"] .grace-timer { animation-duration: 2500ms !important; }
 .game-main { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 .side-panel { padding-bottom: env(safe-area-inset-bottom); }
 .modal-bg { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+/* iOS 26 home-screen app with the zero-safe-area bug: keep the top bar below the system's blurred strip */
+html.ios-top-fix .topbar { padding-top: 34px; }
+html.ios-top-fix .home { padding-top: 40px; }
+html.ios-top-fix .home-back { top: 40px; }

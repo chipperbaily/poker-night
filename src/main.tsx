@@ -12,6 +12,21 @@ applyBack();
 applyRealTable();
 applyStreetBanner();
 
+// iPhone / iPad home-screen app: iOS 26 draws a blurred bar over the top of the page and
+// often reports a zero safe area (WebKit bug 301994). When that happens, start the page lower.
+if ((navigator as Navigator & { standalone?: boolean }).standalone || matchMedia('(display-mode: standalone)').matches) {
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios) {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;top:0;height:env(safe-area-inset-top);visibility:hidden';
+    document.body.appendChild(probe);
+    const inset = probe.offsetHeight;
+    probe.remove();
+    document.documentElement.classList.add('ios-app');
+    if (inset < 10) document.documentElement.classList.add('ios-top-fix');
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
