@@ -44,6 +44,8 @@ export interface ChatLine {
   speaker: string;
   seat: number | null; // null = system/dealer
   text: string;
+  /** The hand it was said during or just after. */
+  hand?: number;
 }
 
 export type SessionStatus = 'playing' | 'busted' | 'won' | 'lost';
@@ -351,7 +353,7 @@ export function rebuyHuman(prev: GameSession): GameSession {
 }
 
 export function addChat(s: GameSession, seat: number | null, speaker: string, text: string): GameSession {
-  return { ...s, chat: [...s.chat, { at: Date.now(), seat, speaker, text }].slice(-MAX_CHAT) };
+  return { ...s, chat: [...s.chat, { at: Date.now(), seat, speaker, text, hand: s.game.hand?.number }].slice(-MAX_CHAT) };
 }
 
 /** Seats still at the table (bots that left are hidden). */

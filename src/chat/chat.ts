@@ -16,6 +16,10 @@ export interface TalkRequest {
   game?: string;
   /** Plain-English public description of what just happened. */
   situation: string;
+  /** The facts of the hand that just ended (see handFacts). Talk must agree with them. */
+  facts?: string;
+  /** A previous try got the facts wrong; why. */
+  fix?: string;
   /** Recent chat lines, oldest first, "Name: text". */
   recent: string[];
   /** Set when replying to the human. */
@@ -89,7 +93,10 @@ export function createChat(c: ChatConfig): ChatService {
 
 const SYSTEM = `You voice a character at a friendly home poker game.
 Reply with ONE short line of table talk (at most 12 words), in character, as plain text with no quotes or name prefix.
-Use only the game's own terms (no "flop" or "river" in games that don't have them), and only mention hands exactly as they are described in what just happened.
+Talk as yourself in the first person ("I"), and never say your own name.
+Be TRUE to the facts you are given: who won, whether it went to a showdown or everyone folded, and exactly which hand each player showed. If you're not sure of something, don't mention it.
+Use only the game's own terms (no "flop" or "river" in games that don't have them).
+Don't copy other players' catchphrases from the recent chat; they talk their own way.
 Often comment on another player's style or bluffing using the table reads (e.g. tease the maniac, respect the rock, call out a bluff that was shown).
 Keep it light and good-natured. Never reveal or guess specific hidden cards, and never give the human strategy advice unless they ask.`;
 
@@ -99,12 +106,30 @@ export function buildTalkPrompt(req: TalkRequest): string {
     `You are ${req.speaker} (${req.personality}${req.voice ? `; you talk like this: ${req.voice}` : ''}).`,
     req.game ? `Game: ${req.game}` : '',
     `What just happened: ${req.situation}`,
+    req.facts ? `FACTS of the hand that just ended (the only things you know about it):\n${req.facts}` : '',
+    req.fix ? `Your last line was wrong because ${req.fix}. Write a new line that fits the facts.` : '',
     req.tableReads?.length ? `Table reads:\n${req.tableReads.join('\n')}` : '',
     req.recent.length ? `Recent table chat:\n${req.recent.join('\n')}` : '',
     req.humanSaid ? `The human player just said to the table: "${req.humanSaid}". Respond to them.` : 'Say something about it.',
   ]
     .filter(Boolean)
     .join('\n\n');
+}
+
+/**
+ * Ask for a line and keep it only if it fits the facts: one retry with the
+ * reason it was wrong, then nothing (silence beats a wrong line).
+ */
+export async function sayTrue(chat: ChatService, req: TalkRequest, check: (line: string) => string | null): Promise<string | null> {
+  let fix: string | undefined;
+  for (let tries = 0; tries < 2; tries++) {
+    const line = await chat.say(fix ? { ...req, fix } : req);
+    if (!line) return null;
+    const problem = check(line);
+    if (!problem) return line;
+    fix = problem;
+  }
+  return null;
 }
 
 /** Trim a model reply down to one clean line of talk. */

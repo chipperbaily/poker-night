@@ -1,4 +1,4 @@
-import { bestHand } from '../evaluator';
+import { bestHandWild } from '../wild';
 import { PokerVariant } from './types';
 
 /** Seven Card Stud: no community cards; each player gets 3 face down and 4 face up over five betting rounds. */
@@ -25,5 +25,6 @@ export const sevenCardStud: PokerVariant = {
     { name: 'seventh', boardCards: 0, downCards: 1 },
   ],
   bigBetFromStreet: 2,
-  bestHand: (hole, board) => bestHand([...hole, ...board]),
+  wildOk: true,
+  bestHand: (hole, board, wild) => bestHandWild([...hole, ...board], wild),
 };

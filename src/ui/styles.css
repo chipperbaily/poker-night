@@ -433,8 +433,8 @@ input { font: inherit; }
 .splash-head { font-size: 2.1em; font-weight: 900; font-style: italic; letter-spacing: 3px; color: #fff; text-shadow: 0 0 18px rgba(242, 193, 78, 0.9), 0 4px 0 #000; white-space: nowrap; }
 .splash-sub { display: inline-block; margin-top: 4px; background: rgba(0, 0, 0, 0.65); padding: 3px 12px; border-radius: 12px; font-weight: 700; font-size: 0.95em; color: var(--gold); }
 @keyframes splash {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(2.2); letter-spacing: 20px; }
-  15% { opacity: 1; transform: translate(-50%, -50%) scale(1); letter-spacing: 3px; }
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(2.2); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
   75% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -60%) scale(0.95); }
 }
@@ -637,8 +637,8 @@ html.back-royal .card-back { background: repeating-linear-gradient(45deg, #6b4f1
 .street-splash { left: 50%; top: 32%; animation: splash-to-corner 2.8s ease-in-out forwards; }
 .street-splash.splash-center { top: 46%; }
 @keyframes splash-to-corner {
-  0% { opacity: 0; left: 50%; top: 32%; transform: translate(-50%, -50%) scale(2.2); letter-spacing: 20px; }
-  12% { opacity: 1; left: 50%; top: 32%; transform: translate(-50%, -50%) scale(1); letter-spacing: 3px; }
+  0% { opacity: 0; left: 50%; top: 32%; transform: translate(-50%, -50%) scale(2.2); }
+  12% { opacity: 1; left: 50%; top: 32%; transform: translate(-50%, -50%) scale(1); }
   55% { opacity: 1; left: 50%; top: 32%; transform: translate(-50%, -50%) scale(1); }
   100% { opacity: 1; left: 8px; top: 6px; transform: translate(0, 0) scale(0.75); }
 }
@@ -731,3 +731,8 @@ html.real-table .btn.coach-pick { box-shadow: none; }
 .leak-tip { color: var(--muted); font-size: 0.9em; margin-top: 3px; }
 .strategy-list { margin: 0; padding-left: 20px; }
 .strategy-list li { margin-bottom: 6px; }
+
+/* Chat: a divider for each hand so talk is easy to place. */
+.chat-hand { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; font-size: 0.72em; text-transform: uppercase; letter-spacing: 1px; color: var(--muted, #8a9); }
+.chat-hand::before, .chat-hand::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.splash-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 6; contain: strict; }

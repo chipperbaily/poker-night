@@ -138,6 +138,8 @@ export interface HandState {
   bringInPending?: boolean;
   /** Follow the Queen: the rank made wild by the card dealt face up after the latest face-up queen. */
   followRank?: number | null;
+  /** Follow the Queen: a queen was the latest face-up card, so the next one sets the wild rank. */
+  followPending?: boolean;
   board: Card[];
   deck: Card[];
   currentBet: number;

@@ -8,7 +8,8 @@ import { getDrawTurn, getLegalActions, getVariant, PlayerAction } from '../engin
 import { BotMeta, getBotAction, getBotDraw, getCharacter, getPersonality, tendencies } from '../bots';
 import { HandCategory } from '../engine';
 import { Achievement, act, addChat, rivalryLabel, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, queueNextGame, rebuyHuman, recordHand, recordTournament } from '../session';
-import { ChatService } from '../chat/chat';
+import { ChatService, sayTrue } from '../chat/chat';
+import { handFacts, lineProblem } from '../chat/handFacts';
 import { SaveStore, SlotId } from '../storage/saves';
 
 export function useGame(
@@ -178,16 +179,18 @@ export function useGame(
       const named = bots.find(({ p }) => text.toLowerCase().includes(p.name.toLowerCase()));
       const pick = named ?? bots[Math.floor(Math.random() * bots.length)];
       const pers = getPersonality((pick.p.meta as BotMeta).personalityId);
-      const line = await chat.say({
+      const facts = cur.game.hand?.result ? handFacts(cur.game, pick.i) : null;
+      const line = await sayTrue(chat, {
         speaker: pick.p.name,
         personality: `${pers.name}: ${pers.style}`,
         voice: pers.voice,
         tableReads: tableReads(cur, pick.i, profileRef.current),
         game: gameTerms(cur.game.config.variantId),
         situation: publicSituation(cur),
+        facts: facts?.text,
         recent: cur.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
         humanSaid: text,
-      });
+      }, (l) => (facts ? lineProblem(l, facts) : null));
       if (line) setSession((s) => addChat(s, pick.i, pick.p.name, line));
     },
     [chat],
@@ -285,15 +288,18 @@ async function maybeTalkAfterHand(
   if (n === 0) return;
   const seat = s.game.seats[i];
   const pers = getPersonality((seat.meta as BotMeta).personalityId);
-  const shown = r.hands.map((h) => `${s.game.seats[h.seat].name} showed ${h.hand.description}`).join('; ');
-  const line = await chat.say({
+  const facts = handFacts(s.game, i);
+  if (!facts) return;
+  const line = await sayTrue(chat, {
     speaker: seat.name,
     personality: `${pers.name}: ${pers.style}`,
     voice: pers.voice,
     tableReads: tableReads(s, i, profile),
     game: gameTerms(s.game.config.variantId),
-    situation: `Hand #${s.game.hand!.number} just ended. ${r.summary.join('; ')}${shown ? `. ${shown}` : ''}${bluffNote(s)}. You ${n > 0 ? 'won' : 'lost'} $${Math.abs(n)} this hand.`,
-    recent: s.chat.slice(-6).map((c) => `${c.speaker}: ${c.text}`),
-  });
+    situation: `Hand #${s.game.hand!.number} just ended${bluffNote(s)}.`,
+    facts: facts.text,
+    // Earlier lines are about earlier hands: leave them out so nothing gets mixed up.
+    recent: [],
+  }, (l) => lineProblem(l, facts));
   if (line) post(i, seat.name, line);
 }

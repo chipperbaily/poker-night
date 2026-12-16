@@ -1,4 +1,4 @@
-import { bestHand } from '../evaluator';
+import { bestHandWild } from '../wild';
 import { PokerVariant } from './types';
 
 export const texasHoldem: PokerVariant = {
@@ -19,5 +19,6 @@ export const texasHoldem: PokerVariant = {
     { name: 'turn', boardCards: 1 },
     { name: 'river', boardCards: 1 },
   ],
-  bestHand: (hole, board) => bestHand([...hole, ...board]),
+  wildOk: true,
+  bestHand: (hole, board, wild) => bestHandWild([...hole, ...board], wild),
 };

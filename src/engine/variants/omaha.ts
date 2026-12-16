@@ -1,18 +1,19 @@
 import { Card } from '../cards';
 import { combinations, EvaluatedHand, evaluate5 } from '../evaluator';
 import { PokerVariant } from './types';
+import { evaluate5Wild, WildRule } from '../wild';
 
 /**
  * Omaha: four hole cards, same streets and board as Hold'em, but a hand must
  * use EXACTLY two hole cards and three board cards. Usually played pot-limit.
  */
-export function omahaBestHand(hole: Card[], board: Card[]): EvaluatedHand {
+export function omahaBestHand(hole: Card[], board: Card[], wild?: WildRule | null): EvaluatedHand {
   let best: EvaluatedHand | null = null;
   const boardSets = board.length >= 3 ? combinations(board, 3) : [board];
   for (const h of combinations(hole, 2)) {
     for (const b of boardSets) {
       if (h.length + b.length !== 5) continue;
-      const e = evaluate5([...h, ...b]);
+      const e = wild ? evaluate5Wild([...h, ...b], wild) : evaluate5([...h, ...b]);
       if (!best || e.score > best.score) best = e;
     }
   }
@@ -32,6 +33,7 @@ export const omaha: PokerVariant = {
   ],
   holeCards: 4,
   usesExactlyTwoHoleCards: true,
+  wildOk: true,
   streets: [
     { name: 'preflop', boardCards: 0 },
     { name: 'flop', boardCards: 3 },

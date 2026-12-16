@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { GameSession, HUMAN_SEAT } from '../../session';
 import { describeEvent, money, youify } from '../describe';
 import { CardView } from './CardView';
@@ -129,9 +129,12 @@ function Chat({ session, enabled, onSend }: { session: GameSession; enabled: boo
           </div>
         )}
         {session.chat.map((c, i) => (
-          <div key={i} className={`chat-line ${c.seat === null ? 'chat-dealer' : c.seat === HUMAN_SEAT ? 'chat-me' : ''}`}>
-            <strong>{c.speaker}:</strong> {c.text}
-          </div>
+          <Fragment key={i}>
+            {c.hand && c.hand !== session.chat[i - 1]?.hand && <div className="chat-hand">Hand #{c.hand}</div>}
+            <div className={`chat-line ${c.seat === null ? 'chat-dealer' : c.seat === HUMAN_SEAT ? 'chat-me' : ''}`}>
+              <strong>{c.speaker}:</strong> {c.text}
+            </div>
+          </Fragment>
         ))}
       </div>
       <form

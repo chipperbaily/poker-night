@@ -152,7 +152,12 @@ export function Table({ session, thinking, peekSeat = null, rivals, revealAll = 
         <FlightLayer flights={fx.flights} onDone={fx.onFlightDone} />
 
       </div>
-      {hand && !result && hand.streetIndex > 0 && <StreetSplash key={`${hand.number}-${hand.street}`} session={session} center={!hasBoard} />}
+      {hand && !result && hand.streetIndex > 0 && (
+        // The banner lives in its own clipped layer, so while it grows in it can never push the page or table around.
+        <div className="splash-layer">
+          <StreetSplash key={`${hand.number}-${hand.street}`} session={session} center={!hasBoard} />
+        </div>
+      )}
       {corner && <div className="table-corner-br">{corner}</div>}
       <ChatCorners session={session} posOf={posOf} />
     </div>

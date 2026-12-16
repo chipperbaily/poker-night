@@ -1,6 +1,7 @@
 import { Card } from '../cards';
 import { EvaluatedHand } from '../evaluator';
 import { LowHand } from '../types';
+import type { WildRule } from '../wild';
 
 export interface StreetDef {
   /** e.g. "preflop", "flop", "turn", "river" */
@@ -31,7 +32,10 @@ export interface PokerVariant {
   /** Omaha-style rule: a hand uses exactly two hole cards and three board cards. */
   usesExactlyTwoHoleCards?: boolean;
   streets: StreetDef[];
-  bestHand(hole: Card[], board: Card[]): EvaluatedHand;
+  /** Best high hand; `wild` gives the wild cards in play (wild-card games). */
+  bestHand(hole: Card[], board: Card[], wild?: WildRule | null): EvaluatedHand;
+  /** Can wild cards be played in this game? */
+  wildOk?: boolean;
   /** Hi-Lo games: best qualifying low hand, or null. */
   lowHand?(hole: Card[], board: Card[]): LowHand | null;
   /** 'bring-in' (Stud): antes, and the lowest face-up card must open. Default: blinds. */

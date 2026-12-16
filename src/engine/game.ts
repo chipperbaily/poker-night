@@ -5,7 +5,8 @@
  * never mutated). State is plain JSON, so it can be saved and restored as-is.
  * The engine knows nothing about UI, bots, timing or storage.
  */
-import { Card, fullDeck, shuffle } from './cards';
+import { Card, fullDeck, JOKER, shuffle } from './cards';
+import { wildRuleFor } from './wild';
 import { CATEGORY_NAMES, explainComparison } from './evaluator';
 import { getBettingStructure } from './betting/structures';
 import { computePots } from './pots';
@@ -110,6 +111,26 @@ function deal(s: GameState, count: number): Card[] {
   return h.deck.splice(0, count);
 }
 
+/** The deck for a hand: the variant's, plus the joker in joker-wild games. */
+function deckFor(s: GameState, variant: PokerVariant): Card[] {
+  const deck = variant.deck?.() ?? fullDeck();
+  if (s.config.wild === 'joker' && variant.wildOk) deck.push({ ...JOKER });
+  return deck;
+}
+
+/** Follow the Queen: a face-up card was dealt. */
+function followQueen(s: GameState, c: Card) {
+  const h = s.hand!;
+  if (s.config.wild !== 'follow-queen') return;
+  if (c.rank === 12) {
+    h.followPending = true;
+    h.followRank = null;
+  } else if (h.followPending) {
+    h.followPending = false;
+    h.followRank = c.rank;
+  }
+}
+
 /** Stud: deal this street's face-down and face-up cards to everyone still in. */
 function dealStreetCards(s: GameState, street: StreetDef) {
   const down = street.downCards ?? 0;
@@ -131,7 +152,10 @@ function dealStreetCards(s: GameState, street: StreetDef) {
       const isUp = r >= down;
       p.holeCards.push(c);
       p.faceUp = [...(p.faceUp ?? []), isUp];
-      if (isUp) ups.get(x)!.push(c);
+      if (isUp) {
+        ups.get(x)!.push(c);
+        followQueen(s, c);
+      }
     }
   }
   for (const x of order) dealt.push({ seat: x, up: ups.get(x)!, down });
@@ -203,7 +227,8 @@ export function startHand(prev: GameState, opts: StartHandOptions = {}): GameSta
     street: variant.streets[0].name,
     phase: 'betting',
     board: [],
-    deck: opts.deck ? opts.deck.slice() : shuffle(variant.deck?.() ?? fullDeck(), rng),
+    deck: opts.deck ? opts.deck.slice() : shuffle(deckFor(s, variant), rng),
+    ...(s.config.wild === 'follow-queen' ? { followRank: null, followPending: false } : {}),
     discards: [],
     currentBet: 0,
     lastRaiseSize: s.config.bigBlind,
@@ -564,13 +589,14 @@ function finishUncontested(s: GameState) {
 function finishShowdown(s: GameState) {
   const h = s.hand!;
   const variant = getVariant(s.config.variantId);
+  const wild = wildRuleFor(s.config, h);
   const hands: ShowdownHand[] = [];
   s.seats.forEach((p, i) => {
     if (inHand(p))
       hands.push({
         seat: i,
         holeCards: p.holeCards,
-        hand: variant.bestHand(p.holeCards, h.board),
+        hand: variant.bestHand(p.holeCards, h.board, wild),
         ...(variant.lowHand ? { low: variant.lowHand(p.holeCards, h.board) } : {}),
       });
   });

@@ -1,4 +1,4 @@
-import { bestHand } from '../evaluator';
+import { bestHandWild } from '../wild';
 import { PokerVariant } from './types';
 
 /** Five Card Draw: five cards each, one betting round, swap cards once, another betting round. */
@@ -20,5 +20,6 @@ export const fiveCardDraw: PokerVariant = {
     { name: 'draw', boardCards: 0, draw: 5 },
   ],
   bigBetFromStreet: 1,
-  bestHand: (hole, board) => bestHand([...hole, ...board]),
+  wildOk: true,
+  bestHand: (hole, board, wild) => bestHandWild([...hole, ...board], wild),
 };
