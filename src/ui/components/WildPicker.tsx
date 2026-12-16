@@ -1,25 +1,39 @@
+import type { ReactNode } from 'react';
 import { getVariant, getWildOption, WILD_OPTIONS, WildId, wildAllowed } from '../../engine';
 
+/** One short line under each choice. */
+const WILD_BLURB: Record<WildId, string> = {
+  none: 'Regular poker, no wilds.',
+  deuces: 'All four 2s are wild.',
+  joker: 'A joker joins the deck: an ace, or fills a straight or flush.',
+  'one-eyed-jacks': 'J♠ and J♥ are wild.',
+  'follow-queen': 'Stud only. Queens wild, plus the card after a face-up queen.',
+};
+
 /** Choose the wild cards: deuces, the joker (bug), one-eyed jacks or Follow the Queen. */
-export function WildPicker({ value, variantId, onChange }: { value: WildId | undefined; variantId: string; onChange: (w: WildId) => void }) {
+export function WildPicker({ value, variantId, onChange, help }: { value: WildId | undefined; variantId: string; onChange: (w: WildId) => void; help?: ReactNode }) {
   const cur = value ?? 'none';
   const opt = getWildOption(cur);
   const fits = wildAllowed(cur, variantId);
   return (
     <div className="field">
-      <span>Wild cards</span>
-      <div className="choice">
+      <span className="field-head">
+        Wild cards
+        {help}
+      </span>
+      <div className="game-grid option-grid">
         {WILD_OPTIONS.map((w) => (
-          <button type="button" key={w.id} className={cur === w.id ? 'on' : ''} onClick={() => onChange(w.id)}>
-            {w.name}
+          <button type="button" key={w.id} className={`game-pick ${cur === w.id ? 'on' : ''}`} onClick={() => onChange(w.id)}>
+            <strong>{w.name}</strong>
+            <small className="game-blurb">{WILD_BLURB[w.id]}</small>
           </button>
         ))}
       </div>
-      <small className="muted">
-        {cur === 'none'
-          ? 'Wild cards can stand for any card, and five of a kind becomes the best hand.'
-          : `${opt.rules[0]}${fits ? '' : ` Not used in ${getVariant(variantId).name}: it only applies to ${opt.games.map((g) => getVariant(g).name).join(', ')}.`}`}
-      </small>
+      {!fits && (
+        <small className="muted">
+          Not used in {getVariant(variantId).name}: it only applies to {opt.games.map((g) => getVariant(g).name).join(', ')}.
+        </small>
+      )}
     </div>
   );
 }

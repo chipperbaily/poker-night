@@ -1110,7 +1110,7 @@ html.ios-app body { background: var(--panel); }
 .field-head { display: flex; align-items: baseline; gap: 10px; }
 .field-head .link-btn, .wild-help-btn { font-size: 0.85em; }
 .wild-help-btn { align-self: flex-start; margin-top: -6px; }
-.help-pop { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 0.88em; line-height: 1.4; margin-top: 6px; }
+.help-pop { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-size: 0.88em; line-height: 1.4; margin-top: 6px; scroll-margin-bottom: 90px; }
 .help-pop p { margin: 4px 0; }
 .switch-foot { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; position: sticky; bottom: 0; background: var(--panel); padding-top: 8px; }
 .switch-foot .btn-raise { min-width: 200px; }
@@ -1171,3 +1171,7 @@ html.ios-top-fix .update-pill { top: 52px; }
 .owner-tag { font-size: 0.6em; font-weight: 800; padding: 1px 4px; border-radius: 4px; background: var(--gold); color: #1a1200; margin-left: 4px; letter-spacing: 0.3px; white-space: nowrap; }
 .lobby-players .owner-tag { font-size: 0.72em; margin-left: 6px; }
 .owner-note { background: var(--panel-2); border: 1px solid var(--gold); border-radius: 8px; padding: 8px 12px; font-size: 0.9em; margin-bottom: 10px; }
+
+/* Switch games / new game: game changes and wild cards as small cards with a one-line blurb */
+.option-grid .game-pick strong { font-size: 0.95em; }
+.switch-foot { z-index: 2; }

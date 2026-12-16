@@ -5,9 +5,9 @@ import { bettingFor, GameSession, GameSettings, GameSwitch, handInProgress, mixG
 import { useEscape } from './useEscape';
 
 const SWITCH_MODES: { v: GameSwitch; label: string; what: string }[] = [
-  { v: 'fixed', label: 'Stay on one game', what: 'The game only changes when you pick a new one.' },
-  { v: 'rotate', label: 'Rotate each orbit', what: 'A new game once the button has gone all the way round the table.' },
-  { v: 'dealer', label: "Dealer's choice", what: 'Whoever deals calls the game. On your deal, you pick.' },
+  { v: 'fixed', label: 'Stay on one game', what: 'Same game every hand, until you pick another.' },
+  { v: 'rotate', label: 'Rotate each orbit', what: 'Moves to the next game each time the button goes round.' },
+  { v: 'dealer', label: "Dealer's choice", what: 'Whoever deals picks the game. On your deal, you pick.' },
 ];
 
 /** Between hands: what the next hand will be, and a quick way to change it. */
@@ -68,6 +68,9 @@ const WILD_LINGO: { term: string; text: string }[] = [
   { term: 'Five of a kind', text: 'Only possible with wild cards, like four kings plus a wild. It beats a straight flush.' },
   { term: 'Natural', text: 'A hand made without any wild cards. In a tie, it doesn\'t win extra here: equal hands split the pot.' },
 ];
+
+/** Bring a just-opened explanation into view (it can open below the fold, above the sticky buttons). */
+const showHelp = (el: HTMLDivElement | null) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 
 export function GameSwitchDialog({
   session,
@@ -133,19 +136,19 @@ export function GameSwitchDialog({
           <span className="field-head">
             Game changes
             <button type="button" className="link-btn" onClick={() => setHelp(help === 'modes' ? null : 'modes')}>
-              What do these mean?
+              {help === 'modes' ? 'Less' : 'More about these'}
             </button>
           </span>
-          <div className="choice">
+          <div className="game-grid option-grid">
             {SWITCH_MODES.map((m) => (
-              <button type="button" key={m.v} className={mode === m.v ? 'on' : ''} onClick={() => setMode(m.v)}>
-                {m.label}
+              <button type="button" key={m.v} className={`game-pick ${mode === m.v ? 'on' : ''}`} onClick={() => setMode(m.v)}>
+                <strong>{m.label}</strong>
+                <small className="game-blurb">{m.what}</small>
               </button>
             ))}
           </div>
-          <small className="muted">{SWITCH_MODES.find((m) => m.v === mode)!.what}</small>
           {help === 'modes' && (
-            <div className="help-pop">
+            <div className="help-pop" ref={showHelp}>
               {MODE_HELP.map((h) => (
                 <p key={h.label}>
                   <strong>{h.label}:</strong> {h.text}
@@ -167,12 +170,18 @@ export function GameSwitchDialog({
             </div>
           </div>
         )}
-        <WildPicker value={wild} variantId={next} onChange={setWild} />
-        <button type="button" className="link-btn wild-help-btn" onClick={() => setHelp(help === 'wild' ? null : 'wild')}>
-          What do the wild-card words mean?
-        </button>
+        <WildPicker
+          value={wild}
+          variantId={next}
+          onChange={setWild}
+          help={
+            <button type="button" className="link-btn" onClick={() => setHelp(help === 'wild' ? null : 'wild')}>
+              {help === 'wild' ? 'Less' : 'More about these'}
+            </button>
+          }
+        />
         {help === 'wild' && (
-          <div className="help-pop">
+          <div className="help-pop" ref={showHelp}>
             {WILD_LINGO.map((h) => (
               <p key={h.term}>
                 <strong>{h.term}:</strong> {h.text}
