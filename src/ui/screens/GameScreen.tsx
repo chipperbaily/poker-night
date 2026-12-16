@@ -120,7 +120,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     fresh.slice(-2).forEach((play, i) => setTimeout(play!, i * 90));
   }, [hand?.number, eventCount]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (humanTurn || g.humanDrawTurn) sounds.turn();
+    if (humanTurn || g.humanDrawTurn) (online ? sounds.yourTurn : sounds.turn)();
   }, [humanTurn, !!g.humanDrawTurn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (g.newAchievements.length) sounds.achievement();
@@ -129,8 +129,23 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   useEffect(() => applyAnimSpeed(session.settings.botDelayMs), [session.settings.botDelayMs]);
   // Phones: a short buzz on your turn and a happy one when you win a pot.
   useEffect(() => {
-    if (humanTurn) buzz(25);
-  }, [humanTurn]);
+    if (humanTurn || g.humanDrawTurn) buzz(online ? [90, 70, 90] : 25);
+  }, [humanTurn, !!g.humanDrawTurn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Online, in another tab or app: the page title says it's your turn.
+  const myTurnOnline = !!online && !!(humanTurn || g.humanDrawTurn);
+  useEffect(() => {
+    if (!myTurnOnline) return;
+    const before = document.title;
+    let on = false;
+    const t = setInterval(() => {
+      on = !on;
+      document.title = on && document.hidden ? '🔔 Your turn!' : before;
+    }, 1000);
+    return () => {
+      clearInterval(t);
+      document.title = before;
+    };
+  }, [myTurnOnline]);
   const iWon = !!hand && hand.phase === 'complete' && hand.events.some((e) => e.kind === 'award' && e.seats.includes(HUMAN_SEAT));
   useEffect(() => {
     if (iWon) buzz([40, 60, 40]);
@@ -249,6 +264,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   return (
     <WildContext.Provider value={wildRule}>
     <div className="game">
+      {myTurnOnline && <div className="turn-glow" aria-hidden />}
       <header className="topbar">
         {online ? (
           <button className="btn btn-small" onClick={() => setDialog('invite')} title="The room: invite friends, see who's here, or leave">☰<span className="hide-narrow"> Room</span></button>
@@ -258,9 +274,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
         <div className="topbar-info">{tableInfo}</div>
         <div className="topbar-btns">
           {online ? (
-            <button className={`btn btn-small room-chip ${online.status !== 'open' ? 'room-chip-lost' : ''}`} onClick={() => setDialog('invite')} title="Room code: tap to invite friends">
-              {online.status !== 'open' ? '⚠ Reconnecting' : online.rtt !== null && online.rtt > 1500 ? '⚠ Slow link' : <>👥 {online.room.code}</>}
-            </button>
+            <ConnPill online={online} onClick={() => setDialog('invite')} />
           ) : null}
           {online && (online.room.canPause || online.room.paused) && (
             <button className={`btn btn-small ${online.room.paused ? 'btn-on' : ''}`} onClick={() => online.onPause(!online.room.paused)} title={online.room.paused ? 'Resume the game' : "Pause the game (you're the only person here)"}>
@@ -332,6 +346,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               <>
                 {online ? (
                   <div className="turn-wrap">
+                    <div className="your-turn-banner">🔔 Your turn</div>
                     <TurnClock online={online} />
                     <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={act} coach={advice} coachOn={coachOn} seatButtons />
                   </div>
@@ -360,8 +375,12 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               <div className="waiting">
                 {online?.room.paused ? (
                   <>⏸ Paused. <button className="btn btn-small btn-raise" onClick={() => online.onPause(false)}>▶ Resume</button></>
+                ) : online && online.status !== 'open' ? (
+                  <span className="wait-online wait-lost">⚠ Connection lost. Reconnecting… your seat is safe.</span>
+                ) : online && g.thinking !== null ? (
+                  <WaitingOn online={online} seat={g.thinking} name={session.game.seats[g.thinking].name} isBot={!session.game.seats[g.thinking].isHuman} drawing={hand?.phase === 'draw'} />
                 ) : g.thinking !== null
-                  ? <>{`Waiting for ${session.game.seats[g.thinking].name}${hand?.phase === 'draw' ? ' to draw' : ''}…`}{online && <WaitClock online={online} />}</>
+                  ? <>{`Waiting for ${session.game.seats[g.thinking].name}${hand?.phase === 'draw' ? ' to draw' : ''}…`}</>
                   : hand?.phase === 'street-end'
                     ? hand.street === 'river' || session.game.seats.filter((p) => p.status === 'active' || p.status === 'allin').length < 2
                       ? 'Betting is over…'
@@ -769,15 +788,47 @@ function useSecondsLeft(online: OnlineProps): number | null {
   return Math.max(0, Math.ceil((ms - (now - online.receivedAt)) / 1000));
 }
 
-function WaitClock({ online }: { online: OnlineProps }) {
+/** The room pill: a coloured light that says at a glance whether you're connected. */
+function ConnPill({ online, onClick }: { online: OnlineProps; onClick: () => void }) {
+  const offline = online.status === 'closed' || (typeof navigator !== 'undefined' && navigator.onLine === false);
+  const state = offline ? 'lost' : online.status !== 'open' ? 'trying' : online.rtt !== null && online.rtt > 1500 ? 'slow' : 'ok';
+  const label = { ok: 'Connected', slow: 'Slow link', trying: 'Reconnecting…', lost: 'Offline' }[state];
+  return (
+    <button className={`btn btn-small room-chip conn-${state}`} onClick={onClick} title={`${label}${online.rtt !== null ? ` (${online.rtt} ms)` : ''}. Room ${online.room.code}: tap to invite friends`}>
+      <span className="conn-dot" />
+      {state === 'ok' ? online.room.code : label}
+    </button>
+  );
+}
+
+/** Who the table is waiting on, and how long they have. */
+function WaitingOn({ online, seat, name, isBot, drawing }: { online: OnlineProps; seat: number; name: string; isBot: boolean; drawing: boolean }) {
   const left = useSecondsLeft(online);
-  return left === null ? null : <span className="muted"> {left}s</span>;
+  const person = online.room.players.find((p) => p.seat === seat);
+  const away = !!person && !person.connected;
+  return (
+    <span className={`wait-online ${away ? 'wait-away' : ''}`}>
+      {isBot ? '🤖' : away ? '💤' : '⏳'} Waiting on <strong>{name}</strong>
+      {drawing ? ' to draw' : ''}
+      {isBot ? ' (bot)' : away ? ' (away: auto-check/fold' : ''}
+      {left !== null ? (away ? ` in ${left}s)` : ` · ${left}s`) : away ? ')' : ''}
+      {!isBot && !away && left === null && ' (no time limit)'}
+    </span>
+  );
 }
 
 /** Your time to act in an online room: a bar that runs down, with the seconds left. */
 function TurnClock({ online }: { online: OnlineProps }) {
   const left = useSecondsLeft(online);
   const total = online.room.turnSeconds || 1;
+  const hurried = useRef(false);
+  useEffect(() => {
+    if (left !== null && left <= 5 && left > 0 && !hurried.current) {
+      hurried.current = true;
+      sounds.hurry();
+      buzz([60, 50, 60]);
+    }
+  }, [left]);
   if (left === null) return null;
   return (
     <div className={`turn-clock ${left <= 5 ? 'turn-clock-low' : ''}`} role="timer" aria-label={`${left} seconds to act`}>

@@ -169,8 +169,14 @@ export class RoomConnection {
     this.open();
     document.addEventListener('visibilitychange', this.wake);
     window.addEventListener('online', this.wake);
+    window.addEventListener('offline', this.lost);
     window.addEventListener('focus', this.wake);
   }
+
+  /** The device says it lost its network: show it at once rather than waiting for the heartbeat. */
+  private lost = () => {
+    if (!this.stopped) this.setStatus('reconnecting');
+  };
 
   /**
    * Back from sleep, another app or another tab: phones often keep a dead connection looking
@@ -235,6 +241,8 @@ export class RoomConnection {
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
       this.lastHeard = Date.now();
+      // Hearing from the server again after a network blip: we're connected.
+      if (this.status !== 'open' && ws.readyState === WebSocket.OPEN) this.setStatus('open');
       try {
         const m = JSON.parse(e.data as string) as ServerMsg;
         if (m.t === 'pong') {
@@ -271,6 +279,7 @@ export class RoomConnection {
     if (this.beat) clearInterval(this.beat);
     document.removeEventListener('visibilitychange', this.wake);
     window.removeEventListener('online', this.wake);
+    window.removeEventListener('offline', this.lost);
     window.removeEventListener('focus', this.wake);
     this.ws?.close();
     this.setStatus('closed');

@@ -1056,7 +1056,7 @@ html[data-anim="0"] .grace-timer { animation-duration: 2500ms !important; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: #777; flex: none; }
 .dot-on { background: #4cd07d; }
 .room-chip { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.room-chip-lost { background: rgba(200, 120, 40, 0.35); }
+
 .turn-clock { position: relative; height: 16px; border-radius: 8px; background: rgba(255, 255, 255, 0.08); overflow: hidden; margin-bottom: 6px; font-size: 0.72rem; line-height: 16px; text-align: center; }
 .turn-clock-bar { position: absolute; inset: 0 auto 0 0; background: rgba(76, 208, 125, 0.45); transition: width 0.25s linear; }
 .turn-clock-low .turn-clock-bar { background: rgba(230, 90, 70, 0.6); }
@@ -1128,3 +1128,27 @@ html.ios-app body { background: var(--panel); }
 .seat-person.seat-active .seat-plate { box-shadow: 0 0 0 2px var(--gold), 0 0 14px rgba(242, 193, 78, 0.6); }
 .lobby-name { display: flex; gap: 8px; }
 .lobby-name input { flex: 1; }
+
+/* ---------- Online: connection light, your turn, who we're waiting on */
+.room-chip { display: inline-flex !important; align-items: center; gap: 6px; border-width: 2px !important; }
+.conn-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.conn-ok { border-color: #3fbf6a !important; }
+.conn-ok .conn-dot { background: #3fbf6a; box-shadow: 0 0 6px #3fbf6a; }
+.conn-slow { border-color: #e0a030 !important; }
+.conn-slow .conn-dot { background: #e0a030; }
+.conn-trying { border-color: #e0a030 !important; background: rgba(224, 160, 48, 0.22) !important; }
+.conn-trying .conn-dot { background: #e0a030; animation: conn-blink 0.8s infinite; }
+.conn-lost { border-color: #e04848 !important; background: rgba(224, 72, 72, 0.25) !important; }
+.conn-lost .conn-dot { background: #e04848; animation: conn-blink 0.8s infinite; }
+@keyframes conn-blink { 50% { opacity: 0.2; } }
+
+.turn-glow { position: fixed; inset: 0; pointer-events: none; z-index: 50; box-shadow: inset 0 0 0 4px var(--gold), inset 0 0 40px rgba(242, 193, 78, 0.55); animation: turn-glow 1.1s ease-in-out infinite; }
+@keyframes turn-glow { 50% { box-shadow: inset 0 0 0 2px var(--gold), inset 0 0 14px rgba(242, 193, 78, 0.25); } }
+html[data-anim='none'] .turn-glow { animation: none; }
+.your-turn-banner { text-align: center; font-weight: 900; font-size: 1.15em; letter-spacing: 1px; text-transform: uppercase; color: #1a1200; background: var(--gold); border-radius: 8px; padding: 3px 10px; margin-bottom: 4px; animation: turn-pop 1.1s ease-in-out infinite; }
+@keyframes turn-pop { 50% { filter: brightness(1.25); } }
+@media (max-height: 500px) and (orientation: landscape) { .your-turn-banner { font-size: 0.9em; padding: 1px 8px; margin-bottom: 2px; } }
+
+.wait-online { display: inline-block; color: var(--text); font-size: 1.08em; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; }
+.wait-away { border-color: #e0a030; }
+.wait-lost { border-color: #e04848; background: rgba(224, 72, 72, 0.18); }

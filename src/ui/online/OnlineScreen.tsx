@@ -287,7 +287,8 @@ function useOnlineController(room: RoomInfo, session: GameSession, send: (m: Par
       humanTurn: legal?.seat === 0,
       humanDrawTurn: drawTurn?.seat === 0 ? drawTurn : null,
       humanDraw,
-      thinking: room.turn && room.turn.seat !== 0 ? room.turn.seat : null,
+      // Whoever the table is waiting on: a person on the clock, or a bot about to move.
+      thinking: room.turn ? (room.turn.seat !== 0 ? room.turn.seat : null) : room.paused ? null : (drawTurn?.seat ?? legal?.seat ?? 0) || null,
       humanAct,
       deal,
       rebuy,

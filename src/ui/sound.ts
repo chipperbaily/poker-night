@@ -11,8 +11,11 @@ let ctx: AudioContext | null = null;
 export const getSoundOn = () => localStorage.getItem(KEY) === '1';
 export const setSoundOn = (on: boolean) => localStorage.setItem(KEY, on ? '1' : '0');
 
+/** Loud alerts (your turn online) play unless sound was switched off on purpose. */
+let forcing = false;
+
 function audio(): AudioContext | null {
-  if (!getSoundOn()) return null;
+  if (!getSoundOn() && !(forcing && localStorage.getItem(KEY) !== '0')) return null;
   try {
     ctx ??= new AudioContext();
     if (ctx.state === 'suspended') void ctx.resume();
@@ -73,6 +76,25 @@ export const sounds = {
   turn: () => {
     tone(880, 0, 0.18, 'sine', 0.08);
     tone(1320, 0.09, 0.25, 'sine', 0.06);
+  },
+  /** Online: it's your turn. Louder, and plays even if table sounds were never switched on. */
+  yourTurn: () => {
+    forcing = true;
+    try {
+      [880, 1175, 1568].forEach((f, i) => tone(f, i * 0.11, 0.28, 'triangle', 0.16));
+    } finally {
+      forcing = false;
+    }
+  },
+  /** Online: your clock is nearly out. */
+  hurry: () => {
+    forcing = true;
+    try {
+      tone(1760, 0, 0.09, 'square', 0.07);
+      tone(1760, 0.16, 0.09, 'square', 0.07);
+    } finally {
+      forcing = false;
+    }
   },
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.3, 'triangle', 0.09)),
   lose: () => [392, 330].forEach((f, i) => tone(f, i * 0.14, 0.3, 'sine', 0.07)),
