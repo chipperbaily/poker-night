@@ -202,6 +202,15 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       ? blindLevelFor(Math.max(1, session.game.handsPlayed), session.settings.handsPerLevel, session.settings.smallBlind, session.settings.bigBlind)
       : null;
 
+  const insightEl = (
+              <HandInsight
+              hole={tableReplay ? tableReplay.steps[tableReplay.k].state.seats[HUMAN_SEAT].holeCards : me.holeCards}
+              board={tableReplay ? tableReplay.steps[tableReplay.k].state.hand?.board ?? [] : hand?.board ?? []}
+              variantId={tableReplay ? tableReplay.steps[tableReplay.k].state.config.variantId : session.game.config.variantId}
+              idle={tableReplay ? undefined : insightIdle}
+              drawPhase={!tableReplay && session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
+            />
+  );
   const tableInfo = (
         <>
           {hand ? `Hand #${hand.number}` : 'New table'} ·{' '}
@@ -244,7 +253,6 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           <button className={`btn btn-small coach-toggle ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
             🎓{coachOn && <span className="hide-phone"> Coach on</span>}
           </button>
-          <button className="btn btn-small" onClick={() => setDialog('games')} title="Switch games">🔀</button>
           <button className="btn btn-small" onClick={() => setDialog('rules')} title="How to play this game, hand rankings and rules">?</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
           <button className="btn btn-small hide-phone" onClick={() => setSideHidden(!sideHidden)} title={sideHidden ? 'Show the side panel (hand log, history, chat)' : 'Hide the side panel for a bigger table'}>
@@ -264,15 +272,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             rivals={profile.rivals}
             tellNotes={profile.tellNotes}
             corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : null}
-            cornerLeft={
-              <HandInsight
-              hole={tableReplay ? tableReplay.steps[tableReplay.k].state.seats[HUMAN_SEAT].holeCards : me.holeCards}
-              board={tableReplay ? tableReplay.steps[tableReplay.k].state.hand?.board ?? [] : hand?.board ?? []}
-              variantId={tableReplay ? tableReplay.steps[tableReplay.k].state.config.variantId : session.game.config.variantId}
-              idle={tableReplay ? undefined : insightIdle}
-              drawPhase={!tableReplay && session.game.config.variantId === 'draw' && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
-            />
-            }
+            cornerLeft={insightEl}
             seatActions={!tableReplay && humanTurn && legal && !pending ? seatActionButtons({ legal, stack: me.stack, onAct: act, coach: advice, coachOn }) : null}
           />
           <div className="dock">
@@ -303,6 +303,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             ) : humanTurn && legal ? (
               <>
                 <ActionBar legal={legal} stack={me.stack} betThisStreet={me.betThisStreet} bigBlind={session.game.config.bigBlind} onAct={act} coach={advice} coachOn={coachOn} seatButtons />
+                <div className="insight-under-bet">{insightEl}</div>
                 {coachOn && <div className="coach-under-bet">{<CoachBox advice={advice} />}</div>}
               </>
             ) : hand?.phase === 'complete' && hand.result ? (
@@ -333,6 +334,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               </div>
             )}
           </div>
+          {!(humanTurn && legal && !pending) && <div className="insight-under-bet">{insightEl}</div>}
           </div>
         </div>
         <SidePanel session={session} chatEnabled={chat.enabled} onSendChat={g.sendChat} onReplay={openReplay} />
@@ -404,6 +406,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           profile={profile}
           realTable={realTable}
           onRealTable={toggleReal}
+          onGames={() => setDialog('games')}
         />
       )}
 
@@ -462,7 +465,9 @@ function SettingsDialog({
   profile,
   realTable,
   onRealTable,
+  onGames,
 }: {
+  onGames: () => void;
   realTable: boolean;
   onRealTable: (on: boolean) => void;
   session: GameSession;
@@ -492,6 +497,12 @@ function SettingsDialog({
   };
   return (
     <Modal title="Settings" onClose={onClose}>
+      <div className="field">
+        <span>Game</span>
+        <button type="button" className="btn btn-call settings-games" onClick={onGames}>
+          🔀 Switch games / dealer's choice…
+        </button>
+      </div>
       <div className="field">
         <span>Bot speed</span>
         <div className="choice">

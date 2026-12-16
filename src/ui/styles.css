@@ -1017,3 +1017,27 @@ html[data-anim="0"] .grace-timer { animation-duration: 2500ms !important; }
   .seat-human .seat-cards .card { --card-w: 34px; }
   .pot { top: 58% !important; }
 }
+
+/* ---------- Phones: Your hand sits under the bet panel (above the coach) */
+.insight-under-bet { display: none; }
+@media (max-width: 900px), (orientation: landscape) and (max-height: 500px) {
+  .table-corner-bl { display: none !important; }
+  .insight-under-bet { display: block; width: 100%; max-width: 700px; }
+  .insight-under-bet .insight { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 2px 8px; padding: 5px 10px; font-size: 0.78em; text-align: left; max-width: none; }
+  .insight-under-bet .insight-label { display: none; }
+}
+@media (max-width: 900px) {
+  /* Bet: narrower, not a wall of green. Fold / Check: a bit bigger, and Fold stands out from the felt. */
+  .action-buttons-raise .btn-raise { flex: 0 1 auto; width: 62%; max-width: 260px; }
+  .seat-btn { min-width: 86px; padding: 11px 10px; font-size: 1em; }
+}
+.seat-btn.btn-fold { background: #b23a3a; border: 2px solid #ffd6d6; color: #fff; }
+.seat-btn.btn-fold:hover { background: #c94545; }
+.settings-games { width: 100%; }
+@media (max-width: 520px) {
+  .raise-controls .chip-btn { padding: 4px 6px; font-size: 0.76em; }
+  .raise-controls .raise-input { width: 54px; }
+  .raise-controls input[type='range'] { min-width: 60px; }
+}
+@media (max-width: 520px) and (max-height: 760px) { .felt { max-height: 47vh; } }
+@media (max-width: 520px) and (max-height: 700px) { .felt { max-height: 44vh; } }
