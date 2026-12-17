@@ -14,12 +14,15 @@ interface Props {
   onStats: () => void;
   onPractice: () => void;
   onOnline: () => void;
+  onFriends: () => void;
+  /** Friends online right now (0 if you haven't set up Friends). */
+  friendsOnline: number;
   onTable: (t: TablePreset) => void;
   onLoad: (slot: SlotId) => void;
   onDelete: (slot: SlotId) => void;
 }
 
-export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, onPractice, onOnline, onTable, onLoad, onDelete }: Props) {
+export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, onPractice, onOnline, onFriends, friendsOnline, onTable, onLoad, onDelete }: Props) {
   const auto = saves.find((s) => s.slot === 'auto');
   const slots = saves.filter((s) => s.slot !== 'auto');
   const [rules, setRules] = useState(false);
@@ -59,6 +62,10 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
         <button className="btn btn-call btn-big" onClick={onOnline}>
           👥 Play with friends
           <span className="btn-sub">Make a room, share the 5-digit code; bots fill empty seats</span>
+        </button>
+        <button className="btn btn-call btn-big" onClick={onFriends}>
+          👫 Friends & leaderboard
+          <span className="btn-sub">{friendsOnline ? `${friendsOnline} friend${friendsOnline === 1 ? '' : 's'} online now · ` : ''}Friend codes, invites, this week's winners</span>
         </button>
         <button className="btn btn-call btn-big" onClick={onPractice}>
           🎯 Practice & daily challenge

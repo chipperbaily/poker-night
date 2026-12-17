@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { BLACKJACK } from '../../online/social';
+import { reportResult } from '../social/socialClient';
 import {
   basicStrategy,
   BJ_MIN_BET,
@@ -96,6 +98,7 @@ export function BlackjackScreen({ onBack }: { onBack: () => void }) {
     if (!settled || recorded) return;
     setRecorded(true);
     const net = roundNet(game);
+    reportResult(BLACKJACK, net);
     const outs = game.hands.map((h) => h.outcome!);
     setBet((b) => Math.min(b, game.bank));
     if (net > 0) sounds.win();

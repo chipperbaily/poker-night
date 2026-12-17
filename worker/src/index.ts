@@ -7,13 +7,20 @@
  *   POST /rooms               create a room  -> { code }
  *   GET  /rooms/:code         is it there?    -> RoomSummary
  *   GET  /rooms/:code/ws      WebSocket for one player (first message: hello)
+ *   POST /social/:action      friends, invites and leaderboards (src/online/social.ts),
+ *                             all kept by one SocialHubObject
  */
 import { DurableObject } from 'cloudflare:workers';
 import { CODE_RE, CreateRoomRequest, parseClientMsg, ServerMsg } from '../../src/online/protocol';
 import { createRoomData, Room, RoomData } from '../../src/online/room';
+import { SocialError, SocialHub } from '../../src/online/socialHub';
+import { verifyFirebaseToken } from './firebase';
 
 interface Env {
   ROOMS: DurableObjectNamespace<PokerRoom>;
+  SOCIAL: DurableObjectNamespace<SocialHubObject>;
+  /** The Firebase project used for Google/email sign-in (empty until it's set up). */
+  FIREBASE_PROJECT_ID?: string;
 }
 
 /** Rooms nobody has used for this long are deleted. */
@@ -59,6 +66,20 @@ export default {
         if (res === 'ok') return json({ code });
       }
       return json({ error: 'No free room codes right now. Try again.' }, 503);
+    }
+
+    const social = url.pathname.match(/^\/social\/([a-z-]{2,20})$/);
+    if (social && req.method === 'POST') {
+      const text = await req.text();
+      if (text.length > 10000) return json({ error: 'Too big' }, 413);
+      let body: Record<string, unknown>;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        return json({ error: 'Bad request' }, 400);
+      }
+      const res = await env.SOCIAL.get(env.SOCIAL.idFromName('hub')).call({ ...body, action: social[1] });
+      return new Response(res.body, { status: res.status, headers: { 'Content-Type': 'application/json', ...CORS } });
     }
 
     const m = url.pathname.match(/^\/rooms\/(\d{5})(\/ws)?$/);
@@ -230,6 +251,32 @@ export class PokerRoom extends DurableObject<Env> {
       await this.ctx.storage.deleteAll();
     } else {
       await this.ctx.storage.setAlarm(room.data.lastActive + IDLE_MS);
+    }
+  }
+}
+
+/** One object holds every account, friendship, invite and weekly score (SQLite inside the object). */
+export class SocialHubObject extends DurableObject<Env> {
+  private hub: SocialHub;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.hub = new SocialHub({
+      sql: ctx.storage.sql as unknown as ConstructorParameters<typeof SocialHub>[0]['sql'],
+      now: () => Date.now(),
+      random: secureRandom,
+      verifyIdToken: (t) => verifyFirebaseToken(t, env.FIREBASE_PROJECT_ID ?? ''),
+    });
+  }
+
+  /** Returns the reply as JSON text. */
+  async call(body: Record<string, unknown>): Promise<{ status: number; body: string }> {
+    try {
+      return { status: 200, body: JSON.stringify(await this.hub.handle(body)) };
+    } catch (e) {
+      if (e instanceof SocialError) return { status: e.status, body: JSON.stringify({ error: e.message }) };
+      console.error('social', e);
+      return { status: 500, body: JSON.stringify({ error: 'Something went wrong on the server.' }) };
     }
   }
 }

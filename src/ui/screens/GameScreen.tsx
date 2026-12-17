@@ -33,6 +33,7 @@ import { SidePanel } from '../components/SidePanel';
 import type { RoomInfo } from '../../online/protocol';
 import { EmoteButton, Standings, useEmotes } from '../online/extras';
 import { useEscape } from '../components/useEscape';
+import { reportHandOnce } from '../social/socialClient';
 
 interface Props {
   initial: GameSession;
@@ -119,6 +120,14 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     const t = setTimeout(g.clearAchievements, 6000);
     return () => clearTimeout(t);
   }, [g.newAchievements]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each finished hand counts toward the weekly friends leaderboard (if you've set up Friends).
+  const doneHand = session.game.hand?.phase === 'complete' ? session.game.hand : null;
+  useEffect(() => {
+    const r = doneHand?.result;
+    if (!doneHand || !r || doneHand.startStacks[HUMAN_SEAT] === 0) return;
+    const where = online ? `room-${online.room.code}-${online.room.gamesPlayed}` : session.id;
+    reportHandOnce(`${where}#${doneHand.number}`, session.game.config.variantId, r.netChange[HUMAN_SEAT], session.game.config.bigBlind);
+  }, [doneHand?.number, !!doneHand?.result]); // eslint-disable-line react-hooks/exhaustive-deps
   const replayRecord = replay === null ? null : session.history.find((r) => r.number === replay) ?? null;
   const replayed = tableReplay ? session.history.find((r) => r.number === tableReplay.number) ?? null : null;
   /** Replay on the table when the hand can be rebuilt and no hand is being played; otherwise in a window. */

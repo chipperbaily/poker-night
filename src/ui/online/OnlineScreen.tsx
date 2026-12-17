@@ -5,7 +5,7 @@ import { useEscape } from '../components/useEscape';
  * on the normal game screen with the room server running the table.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getDrawTurn, getLegalActions, PlayerAction } from '../../engine';
+import { getDrawTurn, getLegalActions, getVariant, PlayerAction } from '../../engine';
 import { GameSession, GameSettings, PlayerProfile } from '../../session';
 import { describeSettings } from '../../online/room';
 import { CODE_RE, MAX_SEATS, RoomInfo, ServerMsg, TURN_CHOICES } from '../../online/protocol';
@@ -15,11 +15,15 @@ import { QrCode } from '../components/ShareDialog';
 import { NewGameScreen } from '../screens/NewGameScreen';
 import { GameScreen, GameController, OnlineProps } from '../screens/GameScreen';
 import { Standings } from './extras';
+import { InviteFriendsList } from '../social/InviteToast';
+import { setPresence } from '../social/socialClient';
 import { ConnStatus, createRoom, findRoom, forgetRoom, getOnlineName, hasTokenFor, roomLink, roomServer, RoomConnection, setOnlineName, setUrlRoom } from './connection';
 
 interface Props {
   /** A room code from a shared link. */
   code: string | null;
+  /** Go straight to the seat (a friend's Join button or an invite), skipping the Join screen. */
+  join?: boolean;
   initialSettings: Partial<GameSettings>;
   onExit: () => void;
   store: SaveStore;
@@ -33,7 +37,7 @@ interface Props {
 export function OnlineScreen(props: Props) {
   // A friend's link shows "Join room 12345" with your name ready to change and one Join button.
   // Coming back to a room you're already in (a reload) goes straight to your seat.
-  const [step, setStep] = useState<'menu' | 'setup' | 'room'>(() => (props.code && hasTokenFor(props.code) ? 'room' : 'menu'));
+  const [step, setStep] = useState<'menu' | 'setup' | 'room'>(() => (props.code && (props.join || hasTokenFor(props.code)) ? 'room' : 'menu'));
   const [name, setName] = useState(getOnlineName);
   /** The name to use: what's typed, or the saved one if the box was cleared. */
   const useName = () => {
@@ -209,6 +213,13 @@ function OnlineRoom({ code, name, onLeave, ...props }: Props & { code: string; n
     return () => c.stop();
   }, [code, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Friends see which room you're in (and can join you) while you're here.
+  const gameName = room ? getVariant(room.settings.variantId).name : null;
+  useEffect(() => {
+    if (room) setPresence(code, gameName);
+  }, [code, gameName, !!room]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => setPresence(null, null), []);
+
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(null), 3500);
@@ -255,7 +266,7 @@ function OnlineTable({
   room, view, status, rtt, receivedAt, send, onLeave, notice, ...props
 }: Omit<Props, 'code' | 'initialSettings' | 'onExit'> & { room: RoomInfo; view: GameSession; status: ConnStatus; rtt: number | null; receivedAt: number; send: (m: Parameters<RoomConnection['send']>[0]) => void; onLeave: () => void; notice: string | null }) {
   const controller = useOnlineController(room, view, send);
-  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} myName={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />, onPause: (on) => send({ t: 'pause', on }), onEmote: (emote) => send({ t: 'emote', emote }), onRematch: (lobby) => send({ t: 'rematch', lobby }) };
+  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} game={getVariant(room.settings.variantId).name} myName={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />, onPause: (on) => send({ t: 'pause', on }), onEmote: (emote) => send({ t: 'emote', emote }), onRematch: (lobby) => send({ t: 'rematch', lobby }) };
   return (
     <GameScreen
       initial={view}
@@ -309,7 +320,7 @@ function useOnlineController(room: RoomInfo, session: GameSession, send: (m: Par
 }
 
 /** The room code, a QR code and the link, for bringing friends in. */
-export function InviteBox({ code, myName, onRename }: { code: string; myName?: string; onRename?: (name: string) => void }) {
+export function InviteBox({ code, game, myName, onRename }: { code: string; game: string | null; myName?: string; onRename?: (name: string) => void }) {
   const link = roomLink(code);
   const [copied, setCopied] = useState(false);
   const canShare = typeof navigator.share === 'function';
@@ -343,6 +354,7 @@ export function InviteBox({ code, myName, onRename }: { code: string; myName?: s
         </button>
       </div>
       <small className="muted">Friends scan the code or open the link, or tap 👥 Play with friends and type {code}.</small>
+      <InviteFriendsList room={code} game={game} />
       {onRename && myName !== undefined && <NameEdit name={myName} onRename={onRename} />}
     </div>
   );
@@ -418,7 +430,7 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
       {room.started ? (
         <p>The game is on. You'll be dealt in at the start of the next hand.</p>
       ) : (
-        <InviteBox code={room.code} />
+        <InviteBox code={room.code} game={getVariant(room.settings.variantId).name} />
       )}
       <NameEdit name={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />
       <div className="field">

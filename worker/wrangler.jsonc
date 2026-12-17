@@ -7,8 +7,16 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "PokerRoom" }]
+    "bindings": [
+      { "name": "ROOMS", "class_name": "PokerRoom" },
+      { "name": "SOCIAL", "class_name": "SocialHubObject" }
+    ]
   },
   // The free plan needs SQLite-backed Durable Objects.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PokerRoom"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PokerRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["SocialHubObject"] }
+  ],
+  // Google/email sign-in for friends: the Firebase project id (see README.md). Empty = sign-in off.
+  "vars": { "FIREBASE_PROJECT_ID": "poker-night-3f381" }
 }
