@@ -1391,3 +1391,5 @@ table.lb-table td.neg { color: var(--red); font-weight: 700; }
 .room-mode-tag { font-size: 0.8em; padding: 1px 6px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.25); white-space: nowrap; }
 .room-mode-tag.ranked { border-color: var(--gold); color: var(--gold); }
 @media (max-width: 440px) { .home-small-btns { gap: 6px; flex-wrap: nowrap; } .home-small-btns .btn { padding: 6px 8px; font-size: 0.85em; white-space: nowrap; } }
+.play-tag { font-size: 0.75em; font-weight: 600; padding: 1px 8px; margin-left: 6px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.45); vertical-align: middle; white-space: nowrap; }
+.play-tag.ranked { border-color: var(--gold); color: var(--gold); background: rgba(0, 0, 0, 0.25); }

@@ -48,7 +48,7 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
       <div className="home-actions">
         {auto && (
           <button className="btn btn-raise btn-big" onClick={() => onLoad('auto')}>
-            Continue
+            Continue <span className={`play-tag ${auto.play}`}>{auto.play === 'ranked' ? '🏆 Ranked' : '🎲 Casual'}</span>
             <span className="btn-sub">
               {money(auto.chips)} · {auto.handsPlayed} hands · {auto.stakes}
             </span>
@@ -123,7 +123,7 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
           {slots.map((s) => (
             <div key={s.slot} className="save-row">
               <div>
-                <strong>Slot {s.slot}</strong> · {s.playerName} · {money(s.chips)} · {s.handsPlayed} hands · {s.opponents} opponents · {s.mode}
+                <strong>Slot {s.slot}</strong> · {s.playerName} · {money(s.chips)} · {s.handsPlayed} hands · {s.opponents} opponents · {s.play === 'ranked' ? '🏆 Ranked' : '🎲 Casual'} {s.mode}
                 <div className="muted small">{s.stakes} · saved {new Date(s.savedAt).toLocaleString()}</div>
               </div>
               <div className="save-row-btns">

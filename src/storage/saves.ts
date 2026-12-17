@@ -16,6 +16,8 @@ export interface SaveSummary {
   opponents: number;
   mode: string;
   stakes: string;
+  /** Casual or Ranked (read from the saved game, so older saves show it too). */
+  play: 'casual' | 'ranked';
 }
 
 interface SaveEnvelope {
@@ -42,7 +44,8 @@ function summarize(slot: SlotId, s: GameSession): SaveSummary {
     handsPlayed: s.game.handsPlayed,
     opponents: s.game.seats.filter((p, i) => i !== HUMAN_SEAT && p.stack > 0).length,
     mode: s.settings.mode,
-    stakes: `${s.settings.play === 'ranked' ? '🏆 Ranked · ' : ''}$${s.game.config.smallBlind}/$${s.game.config.bigBlind} ${s.settings.bettingId}`,
+    play: s.settings.play === 'ranked' ? 'ranked' : 'casual',
+    stakes: `$${s.game.config.smallBlind}/$${s.game.config.bigBlind} ${s.settings.bettingId}`,
   };
 }
 
@@ -78,7 +81,10 @@ export class LocalSaveStore implements SaveStore {
   }
 
   list(): SaveSummary[] {
-    return SLOT_IDS.map((s) => this.read(s)?.summary).filter((x): x is SaveSummary => !!x);
+    return SLOT_IDS.flatMap((s) => {
+      const env = this.read(s);
+      return env ? [{ ...env.summary, play: env.session.settings.play === 'ranked' ? ('ranked' as const) : ('casual' as const) }] : [];
+    });
   }
 
   load(slot: SlotId): GameSession | null {
