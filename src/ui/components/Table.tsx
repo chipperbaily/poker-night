@@ -65,6 +65,16 @@ export function Table({ session, thinking, peekSeat = null, rivals, myRating, re
   const peek = result && peekSeat !== null && !shown.has(peekSeat) ? peekSeat : null;
   const peekLabel = peek !== null ? peekDescription(session, peek) : null;
   const winners = new Set(result?.pots.flatMap((p) => p.winners) ?? []);
+  // Hi-Lo: seats that won only a low half show their low hand, not their (losing) high hand.
+  const lowOnly = new Set(
+    result?.pots.flatMap((p) => (p.lowWinners ?? []).filter((w) => !result.pots.some((q) => q.winners.includes(w) && shown.get(w)?.hand.description === q.winningHand))) ?? [],
+  );
+  const showdownLabel = (i: number): string | undefined => {
+    const h = shown.get(i);
+    if (!h) return undefined;
+    if (lowOnly.has(i) && h.low) return h.low.description;
+    return narrow ? (variant.lowball ? h.hand.description.split(' (')[0] : CATEGORY_NAMES[h.hand.category]) : h.hand.description;
+  };
   // Cards that make the main pot's winning hand, highlighted at showdown.
   const mainWinner = result?.pots[0]?.winners[0];
   const winningCards: Card[] = mainWinner !== undefined ? shown.get(mainWinner)?.hand.cards ?? [] : [];
@@ -160,6 +170,21 @@ export function Table({ session, thinking, peekSeat = null, rivals, myRating, re
         .filter((a) => Number.isFinite(a.effect?.getComputedTiming().iterations ?? 1));
       const moving = anims.map((a) => (a.effect as KeyframeEffect | null)?.target).filter((t): t is Element => !!t);
       const still = (e: Element) => !moving.some((t) => t.contains(e) || e.contains(t));
+      // A seat showing its cards at the very edge of a phone can poke off screen: slide it in.
+      // Done before measuring, so a hand at the edge is moved rather than shrinking the whole table.
+      const slideIn = () =>
+        felt.querySelectorAll<HTMLElement>('.seat').forEach((seat) => {
+          seat.style.translate = '';
+          const cs = [...seat.querySelectorAll('.card')].filter(still).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 2);
+          if (!cs.length) return;
+          const over = Math.max(...cs.map((r) => r.right)) - (window.innerWidth - 2);
+          const under = 2 - Math.min(...cs.map((r) => r.left));
+          if (over > 0) seat.style.translate = `${-Math.ceil(over)}px 0`;
+          else if (under > 0) seat.style.translate = `${Math.ceil(under)}px 0`;
+        });
+      // Cards also may not run under the hand line at the top of a phone's table.
+      const info = document.querySelector('.table-info');
+      const infoRect = info && info.getBoundingClientRect().width > 2 ? info.getBoundingClientRect() : null;
       const hits = () => {
         const rect = (e: Element) => e.getBoundingClientRect();
         const live = (e: Element) => { const r = rect(e); return r.width > 2 && r.height > 2 && still(e); };
@@ -169,7 +194,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, myRating, re
         const touch = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
         for (let i = 0; i < cards.length; i++) {
           const ra = rect(cards[i]);
-          if (ra.left < 0 || ra.right > window.innerWidth) return true;
+          if (infoRect && touch(ra, infoRect)) return true;
           for (let j = i + 1; j < cards.length; j++) if (group(cards[i]) !== group(cards[j]) && touch(ra, rect(cards[j]))) return true;
           for (const o of others) if (!o.contains(cards[i]) && touch(ra, rect(o))) return true;
         }
@@ -177,23 +202,16 @@ export function Table({ session, thinking, peekSeat = null, rivals, myRating, re
         for (let i = 0; i < plates.length; i++) for (let j = i + 1; j < plates.length; j++) if (touch(plates[i], plates[j])) return true;
         return false;
       };
+      // Phones already draw seats small, so they never go below 80% (smaller can't be read).
+      const floor = narrow ? 0.8 : 0.6;
       let v = fit.current.v;
-      while (v > 0.6 && hits()) set((v = Math.round((v - 0.05) * 100) / 100));
+      slideIn();
+      while (v > floor && hits()) { set((v = Math.round((v - 0.05) * 100) / 100)); slideIn(); }
       // Still touching: your own seat gives a little too (never below 80%).
       let m = fit.current.m;
-      while (m > 0.8 && hits()) setMe((m = Math.round((m - 0.05) * 100) / 100));
+      while (m > 0.8 && hits()) { setMe((m = Math.round((m - 0.05) * 100) / 100)); slideIn(); }
       fit.current.v = v;
       fit.current.m = m;
-      // A seat showing its cards at the very edge of a phone can still poke off screen: slide it in.
-      felt.querySelectorAll<HTMLElement>('.seat').forEach((seat) => {
-        seat.style.translate = '';
-        const cs = [...seat.querySelectorAll('.card')].filter(still).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 2);
-        if (!cs.length) return;
-        const over = Math.max(...cs.map((r) => r.right)) - (window.innerWidth - 2);
-        const under = 2 - Math.min(...cs.map((r) => r.left));
-        if (over > 0) seat.style.translate = `${-Math.ceil(over)}px 0`;
-        else if (under > 0) seat.style.translate = `${Math.ceil(under)}px 0`;
-      });
       // Check again once everything has landed.
       if (anims.length) Promise.allSettled(anims.map((a) => a.finished)).then(() => { if (fit.current.key === key) run(); });
     };
@@ -243,7 +261,7 @@ export function Table({ session, thinking, peekSeat = null, rivals, myRating, re
     >
       <div className="felt" ref={feltRef}>
         <div className="table-center" style={stackBoard ? { top: '37%' } : undefined}>
-          <div className="street-label">{hand ? (hand.phase === 'complete' ? 'Hand over' : streetLabel(hand.street)) : 'Ready'}</div>
+          <div className="street-label">{hand ? (hand.phase === 'complete' ? 'Hand over' : hand.phase === 'draw' ? (hand.drawMode === 'pass' ? 'Passing cards' : hand.drawMode === 'discard' ? 'Throwing away' : 'The draw') : streetLabel(hand.street)) : 'Ready'}</div>
           {hasBoard && (() => {
             const slot = (i: number) =>
               hand?.board[i] ? (
@@ -284,10 +302,10 @@ export function Table({ session, thinking, peekSeat = null, rivals, myRating, re
                 thinking={thinking === i}
                 showCards={revealAll || i === HUMAN_SEAT || shown.has(i) || i === peek}
                 winner={winners.has(i)}
-                handLabel={shown.get(i) ? (narrow ? (variant.lowball ? shown.get(i)!.hand.description.split(' (')[0] : CATEGORY_NAMES[shown.get(i)!.hand.category]) : shown.get(i)!.hand.description) : i === peek ? peekLabel ?? undefined : undefined}
+                handLabel={shown.get(i) ? showdownLabel(i) : i === peek ? peekLabel ?? undefined : undefined}
                 manyCards={variant.holeCards > 2 || variant.forcedBets === 'bring-in'}
                 open={showdown && shown.has(i)}
-                best={showdown ? shown.get(i)?.hand.cards : undefined}
+                best={showdown ? (lowOnly.has(i) ? shown.get(i)?.low?.cards : undefined) ?? shown.get(i)?.hand.cards : undefined}
                 rivals={rivals}
                 rating={(game.seats[i].meta as { rating?: number } | undefined)?.rating ?? (i === HUMAN_SEAT && !game.seats.some((p) => p.meta?.online) ? myRating : undefined)}
                 tellNotes={tellNotes}
@@ -375,6 +393,17 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
   const out = seat.status === 'out';
   const toAct = hand?.toAct === index;
   const net = hand?.phase === 'complete' ? hand.result?.netChange[index] ?? 0 : 0;
+  // What this seat took from the pot(s), from the award lines (a split pot counts their share).
+  const collected = hand?.phase === 'complete'
+    ? hand.events.reduce((sum, e) => {
+        if (e.kind !== 'award' || !e.seats.includes(index)) return sum;
+        if (e.low && e.high) {
+          const hiAmt = e.amount - e.low.amount;
+          return sum + (e.high.includes(index) ? Math.floor(hiAmt / e.high.length) : 0) + (e.low.seats.includes(index) ? Math.floor(e.low.amount / e.low.seats.length) : 0);
+        }
+        return sum + Math.floor(e.amount / e.seats.length);
+      }, 0)
+    : 0;
   // Online tables mix people and bots: say plainly which is which.
   const onlineTable = session.game.seats.some((p) => p.meta?.online);
   const person = onlineTable && seat.isHuman;
@@ -392,12 +421,6 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
 
   return (
     <div className={cls} style={style} data-seat={index}>
-      {winner && hand?.phase === 'complete' && (
-        // Flashes over the winner's head, then fades: it never stays over anything.
-        <div key={`wins-${hand.number}`} className="wins-flash" aria-hidden>
-          WINS{net > 0 ? ` ${money(net)}` : ''}
-        </div>
-      )}
       <div className={`seat-cards ${manyCards ? 'seat-cards-many' : ''} ${open ? 'seat-cards-open' : ''}`}>
         {!out && !folded && seat.holeCards.length > 0
           ? (() => {
@@ -432,6 +455,13 @@ function SeatView({ seat, index, style, session, thinking, showCards, winner, ha
           : null}
       </div>
       <div className="seat-plate">
+        {winner && hand?.phase === 'complete' && (
+          // Flashes over the winner's name plate (never over cards), then fades. It shows what they
+          // took from the pot; the badge underneath shows their profit.
+          <div key={`wins-${hand.number}`} className="wins-flash" aria-hidden>
+            WINS{collected > 0 ? ` ${money(collected)}` : ''}
+          </div>
+        )}
         {dealer && <span className="dealer-btn" title="Dealer button">D</span>}
         {emote && <span key={emote} className={`emote-bubble emote-${emoteSide} ${[...emote].length <= 2 ? 'emote-big' : ''}`}>{emote}</span>}
         <div className="seat-avatar" title={look.title}>

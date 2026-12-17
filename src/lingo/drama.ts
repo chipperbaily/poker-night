@@ -98,6 +98,9 @@ export function describeShowdown(game: GameState): Drama | null {
     h.board.length >= n && n >= 3 && variant.bestHand(loser.holeCards, boardAt(n), wild).score > variant.bestHand(winner.holeCards, boardAt(n), wild).score;
   const lastCard = h.board[h.board.length - 1];
 
+  // Same hand name (two "Flush, Ace high"s): say which card decided it.
+  const tieAt = W.description === L.description ? W.tiebreak.findIndex((x, k) => x !== L.tiebreak[k]) : -1;
+  const decider = tieAt >= 0 ? `. ${wName}'s ${rankName(W.tiebreak[tieAt])} beats ${rankName(L.tiebreak[tieAt])}` : '';
   const catGap = W.category - L.category;
   let margin: Margin;
   let closeness: number;
@@ -109,21 +112,21 @@ export function describeShowdown(game: GameState): Drama | null {
   if (h.board.length === 5 && aheadOn(4)) {
     return {
       headline: 'RIVER SUCK-OUT!',
-      subline: `${lName} was ahead until the ${cardText(lastCard)} on the river gave ${wName} ${W.description}`,
+      subline: `${lName} was ahead until the ${cardText(lastCard)} on the river gave ${wName} ${W.description}${decider}`,
       margin, closeness, tag: 'suckout',
     };
   }
   if (h.board.length === 5 && aheadOn(3)) {
     return {
       headline: 'CAME FROM BEHIND!',
-      subline: `${lName} led on the flop, but ${wName} caught up with ${W.description}`,
+      subline: `${lName} led on the flop, but ${wName} caught up with ${W.description}${decider}`,
       margin, closeness, tag: 'suckout',
     };
   }
   if (L.category >= HandCategory.Straight) {
     return {
       headline: 'COOLER!',
-      subline: `${lName}'s ${L.description} ran into ${wName}'s ${W.description}`,
+      subline: `${lName}'s ${L.description} ran into ${wName}'s ${W.description}${decider}`,
       margin, closeness, tag: 'cooler',
     };
   }

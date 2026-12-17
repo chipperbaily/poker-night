@@ -53,6 +53,12 @@ export function describeEvent(e: GameEvent, seats: Seat[]): string | null {
     case 'showdown':
       return 'Showdown!';
     case 'award':
+      if (e.low && e.high) {
+        const same = e.high.length === 1 && e.low.seats.length === 1 && e.high[0] === e.low.seats[0];
+        if (same) return `${name(e.high[0])} scoops ${money(e.amount)}: high with ${e.description}, low with ${e.low.description}`;
+        const hiAmt = e.amount - e.low.amount;
+        return `${e.high.map(name).join(' & ')} ${e.high.length > 1 ? 'split' : 'wins'} high (${money(hiAmt)}) with ${e.description}; ${e.low.seats.map(name).join(' & ')} ${e.low.seats.length > 1 ? 'split' : 'wins'} low (${money(e.low.amount)}) with ${e.low.description}`;
+      }
       return `${e.seats.map(name).join(' & ')} ${e.seats.length > 1 ? 'split' : 'wins'} ${money(e.amount)}${e.description === 'everyone else folded' ? '' : ` with ${e.description}`}`;
   }
 }
@@ -79,6 +85,8 @@ export function actionBadge(events: GameEvent[], seat: number): { text: string; 
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.kind === 'street') return null;
+    // Their last bet came back to them unanswered: no bet is left standing in front of them.
+    if (e.kind === 'uncalled' && e.seat === seat) return null;
     if (e.kind === 'action' && e.seat === seat) {
       if (e.allIn) return { text: `All-in ${money(e.toTotal)}`, kind: 'allin', at: i };
       switch (e.action) {

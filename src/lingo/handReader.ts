@@ -310,7 +310,8 @@ function readHoldem(hole: Card[], board: Card[]): HandReading {
   switch (best.category) {
     case HandCategory.HighCard: {
       const overs = holeRanks.filter((r) => r > boardRanks[0]).length;
-      made = `${rankName(holeRanks[0])} high${overs === 2 ? ', two overcards' : overs === 1 ? ', one overcard' : ''}`;
+      // Overcards only matter while cards are still to come.
+      made = `${rankName(holeRanks[0])} high${board.length >= 5 ? '' : overs === 2 ? ', two overcards' : overs === 1 ? ', one overcard' : ''}`;
       tier = 'weak';
       break;
     }
@@ -434,7 +435,9 @@ export function whatChangedForYou(hole: Card[], board: Card[], newCount: number,
     return draws.length ? `For you: ${lower(draws.join(' and '))}` : null;
   }
   const before = readHand(hole, prev, variantId, false, wild);
-  if (cat(board) > cat(prev)) return `You improve: ${after.made.replace(/!$/, '')}`;
+  // A pair on the board helps everyone equally: that's not your hand improving.
+  const pairsYou = board.slice(prev.length).some((c) => hole.some((x) => x.rank === c.rank));
+  if (cat(board) > cat(prev) && (pairsYou || !/on the board/i.test(after.made))) return `You improve: ${after.made.replace(/!$/, '')}`;
   const had = new Set(before.draws.filter(isDraw).map(drawName));
   const fresh = after.draws.filter(isDraw).map(drawName).filter((d) => !had.has(d));
   return fresh.length ? `You pick up a ${lower(fresh.join(' and a '))}` : null;

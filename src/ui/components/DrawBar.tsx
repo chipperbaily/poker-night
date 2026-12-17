@@ -74,7 +74,7 @@ export function DrawBar({
       {coach('coach-draw-inline')}
       <div className="draw-cards">
         {cards.map((c, k) => (
-          <CardView key={`${c.rank}${c.suit}`} card={c} size={cards.length > 5 ? 'md' : 'lg'} selected={picked.includes(k)} onClick={() => toggle(k)} />
+          <CardView key={`${c.rank}${c.suit}`} card={c} size="md" selected={picked.includes(k)} onClick={() => toggle(k)} />
         ))}
       </div>
       <div className="action-buttons">

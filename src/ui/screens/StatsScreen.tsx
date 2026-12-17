@@ -116,7 +116,7 @@ export function StatsScreen({ profile: p, onBack, chat, onReset }: { profile: Pl
           <div><span>{pct(p.showdownsWon, p.showdowns)}%</span>showdowns won</div>
           <div><span className={p.netChips >= 0 ? 'pos' : 'neg'}>{p.netChips >= 0 ? '+' : '−'}{money(Math.abs(p.netChips))}</span>lifetime</div>
           <div><span>{money(p.biggestPotWon)}</span>biggest pot</div>
-          <div><span className={bestSession(p) >= 0 ? 'pos' : 'neg'}>{bestSession(p) >= 0 ? '+' : '−'}{money(Math.abs(bestSession(p)))}</span>best game</div>
+          <div title="Your best result in one game so far"><span className={bestSession(p) > 0 ? 'pos' : ''}>{bestSession(p) > 0 ? `+${money(bestSession(p))}` : '–'}</span>best game</div>
           <div><span>{p.bestStreak}</span>best win streak</div>
           <div><span>{p.busts}</span>busts</div>
           <div><span>{p.tournamentsWon}/{p.tournamentsPlayed}</span>tournaments won</div>

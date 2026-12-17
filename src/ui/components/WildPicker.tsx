@@ -11,7 +11,9 @@ const WILD_BLURB: Record<WildId, string> = {
 };
 
 /** Choose the wild cards: deuces, the joker (bug), one-eyed jacks or Follow the Queen. */
-export function WildPicker({ value, variantId, onChange, help }: { value: WildId | undefined; variantId: string; onChange: (w: WildId) => void; help?: ReactNode }) {
+export function WildPicker({ value, variantId, games, onChange, help }: { value: WildId | undefined; variantId: string; games?: string[]; onChange: (w: WildId) => void; help?: ReactNode }) {
+  const played = games ?? [variantId];
+  const usable = (id: WildId) => played.some((g) => wildAllowed(id, g));
   const cur = value ?? 'none';
   const opt = getWildOption(cur);
   const fits = wildAllowed(cur, variantId);
@@ -29,9 +31,16 @@ export function WildPicker({ value, variantId, onChange, help }: { value: WildId
       </span>
       <div className="game-grid option-grid">
         {WILD_OPTIONS.map((w) => (
-          <button type="button" key={w.id} className={`game-pick ${cur === w.id ? 'on' : ''}`} onClick={() => onChange(w.id)}>
+          <button
+            type="button"
+            key={w.id}
+            className={`game-pick ${cur === w.id ? 'on' : ''}`}
+            disabled={!usable(w.id)}
+            title={usable(w.id) ? undefined : `Only for ${w.games.map((g) => getVariant(g).name).join(', ')}`}
+            onClick={() => onChange(w.id)}
+          >
             <strong>{w.name}</strong>
-            <small className="game-blurb">{WILD_BLURB[w.id]}</small>
+            <small className="game-blurb">{usable(w.id) ? WILD_BLURB[w.id] : `Only for ${w.games.map((g) => getVariant(g).name).join(', ')}.`}</small>
           </button>
         ))}
       </div>

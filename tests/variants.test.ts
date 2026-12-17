@@ -22,6 +22,7 @@ import {
   startHand,
   totalChips,
 } from '../src/engine';
+import { describeEvent } from '../src/ui/describe';
 import { BotMeta, emptyModel, getBotAction, getBotDraw, scorerFor } from '../src/bots';
 
 const cards = (s: string) => s.split(' ').map(parseCard);
@@ -110,6 +111,10 @@ describe('Omaha Hi-Lo', () => {
     expect(pot.winners.sort()).toEqual([0, 1]);
     expect(s.hand!.result!.netChange[0]).toBe(0);
     expect(totalChips(s)).toBe(2000);
+    // The hand log names each half's own winner and hand.
+    const award = s.hand!.events.find((e) => e.kind === 'award');
+    const line = award ? describeEvent(award, s.seats) : '';
+    expect(line).toMatch(/wins high \(\$\d+\) with .*; .* wins low \(\$\d+\) with .*low/);
   });
 });
 

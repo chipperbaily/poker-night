@@ -158,7 +158,7 @@ export function NewGameScreen({ initial, onStart, onBack, online, busy }: Props)
         </label>
       )}
       <div className="setup-btns">
-        <button type="button" className="btn btn-fold" onClick={onBack}>Back</button>
+        <button type="button" className="btn" onClick={onBack}>Back</button>
         <button type="submit" className="btn btn-raise btn-big" disabled={busy}>{online ? (busy ? 'Creating…' : 'Create room') : 'Deal me in'}</button>
       </div>
     </form>

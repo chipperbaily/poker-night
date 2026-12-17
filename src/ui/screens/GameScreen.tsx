@@ -85,6 +85,13 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const handInProgressNow = !!session.game.hand && session.game.hand.phase !== 'complete';
   const [dialog, setDialog] = useState<null | 'save' | 'settings' | 'rules' | 'game-rules' | 'games' | 'share' | 'invite'>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // Switch games and Save opened from Settings go back to Settings on Escape, ✕ or Cancel.
+  const fromSettings = useRef(false);
+  const backOut = () => {
+    const back = fromSettings.current;
+    fromSettings.current = false;
+    setDialog(back ? 'settings' : null);
+  };
   // Hide the right-hand column (log, history, chat) to give the table more room.
   const [sideHidden, setSideHiddenState] = useState(() => localStorage.getItem('holdem.sideHidden') === '1');
   const setSideHidden = (v: boolean) => {
@@ -100,6 +107,9 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     const r = rankOf(profile.rating);
     if (r.title === lastRank.current) return;
     const up = TITLE_ORDER.indexOf(r.title) > TITLE_ORDER.indexOf(lastRank.current);
+    // Dropping a rank is only announced once you're 10 points under the line, so a point or two
+    // either side of it doesn't flash "Down to..." and "Promoted to..." hand after hand.
+    if (!up && rankOf(profile.rating + 10).title === lastRank.current) return;
     lastRank.current = r.title;
     if (!online) flash(up ? `${r.icon} Promoted to ${r.title}!` : `${r.icon} Down to ${r.title}. Win it back!`);
   }, [profile.rating]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -281,7 +291,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             ? `Ante ${money(session.game.config.ante)} · Bring-in ${money(session.game.config.smallBlind)}`
             : `Blinds ${money(session.game.config.smallBlind)}/${money(session.game.config.bigBlind)}`}
           {level && ` · Level ${level.level}`} · {session.game.config.bettingId.replace('-', ' ')}{session.game.config.variantId !== 'holdem' && ` ${getVariant(session.game.config.variantId).name}`}
-          {wildRule && <span className="wild-tag"> · {session.game.config.wild === 'follow-queen' ? 'Follow the Queen: ' : ''}{describeWild(wildRule)}</span>}
+          {wildRule && <span className="wild-tag"> · {session.game.config.wild === 'follow-queen' ? `Follow the Queen: ${describeWild(wildRule).toLowerCase()}` : describeWild(wildRule)}</span>}
           {session.nextGame && <span className="next-game-tag"> · next: {getVariant(session.nextGame).name}</span>}
         </>
   );
@@ -414,7 +424,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 autoDeal={session.settings.autoDeal}
                 ratingDelta={g.ratingDelta}
                 decisions={session.history.find((r) => r.number === hand.number)?.decisions}
-                onGames={!online || isHost ? () => setDialog('games') : undefined}
+                onGames={!online || isHost ? () => { fromSettings.current = false; setDialog('games'); } : undefined}
                 yourDeal={(!online || isHost) && (session.settings.gameSwitch ?? 'fixed') === 'dealer' && nextDealerSeat(session.game) === HUMAN_SEAT}
                 onAskAi={chat.enabled && !realTable && session.history.some((r) => r.number === hand.number) ? () => setAiHand(hand.number) : undefined}
                 onReview={session.history.some((r) => r.number === hand.number) ? () => openReplay(hand.number) : undefined}
@@ -446,16 +456,13 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       </main>
 
       {g.newAchievements.length > 0 && (
-        <div className="ach-toast" onClick={g.clearAchievements}>
-          {g.newAchievements.map((a) => (
-            <div key={a.id} className="ach-toast-row">
-              <span className="ach-icon">{a.icon}</span>
-              <div>
-                <div className="ach-toast-title">Achievement unlocked: {a.name}</div>
-                <div className="small">{a.description}</div>
-              </div>
-            </div>
-          ))}
+        // One line over the top bar, so it never covers cards. Full descriptions are in Stats.
+        <div className="ach-toast" onClick={g.clearAchievements} title={g.newAchievements.map((a) => `${a.name}: ${a.description}`).join('\n')}>
+          <span className="ach-icon">{g.newAchievements[0].icon}</span>
+          <span className="ach-toast-title">
+            Achievement: {g.newAchievements[0].name}
+            {g.newAchievements.length > 1 && <span className="muted"> +{g.newAchievements.length - 1} more</span>}
+          </span>
         </div>
       )}
       {aiHand !== null && (
@@ -498,10 +505,10 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       )}
       {online?.notice && <div className="toast">{online.notice}</div>}
       {dialog === 'games' && (
-        <GameSwitchDialog session={session} onPick={g.pickNextGame} onChange={g.updateSettings} onClose={() => setDialog(null)} onRules={() => setDialog('game-rules')} />
+        <GameSwitchDialog session={session} onPick={g.pickNextGame} onChange={g.updateSettings} onClose={() => { fromSettings.current = false; setDialog(null); }} onCancel={backOut} onRules={() => setDialog('game-rules')} />
       )}
       {dialog === 'save' && (
-        <Modal title="Save game" onClose={() => setDialog(null)}>
+        <Modal title="Save game" onClose={backOut}>
           <p className="muted">Your game also autosaves after every hand. Pick a slot to keep a copy.</p>
           {SLOT_IDS.filter((s) => s !== 'auto').map((slot) => {
             const existing = store.list().find((x) => x.slot === slot);
@@ -511,6 +518,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 className="btn btn-call save-slot"
                 onClick={() => {
                   g.saveTo(slot as SlotId);
+                  fromSettings.current = false;
                   setDialog(null);
                   flash(`Saved to slot ${slot}`);
                 }}
@@ -535,8 +543,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           profile={profile}
           realTable={realTable}
           onRealTable={toggleReal}
-          onGames={() => setDialog('games')}
-          onSave={() => setDialog('save')}
+          onGames={() => { fromSettings.current = true; setDialog('games'); }}
+          onSave={() => { fromSettings.current = true; setDialog('save'); }}
           online={online ? { isHost, owner: online.room.players.find((p) => p.isHost)?.name ?? 'the room owner' } : undefined}
         />
       )}
@@ -583,7 +591,7 @@ function EndPanel({ session, onRebuy, onNewGame, onExit, online }: { session: Ga
         ) : (
           <>
             <button className="btn btn-call" onClick={onNewGame}>New game</button>
-            <button className="btn btn-fold" onClick={onExit}>Menu</button>
+            <button className="btn" onClick={onExit}>Menu</button>
           </>
         )}
       </div>

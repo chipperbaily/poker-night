@@ -76,7 +76,8 @@ export interface PlayerProfile {
   tellNotes: Record<string, Record<string, { strong: number; weak: number }>>;
 }
 
-export const START_RATING = 1000;
+/** A little above the Regular line, so a new player's first lost hand doesn't drop them a rank. */
+export const START_RATING = 1010;
 export const BUST_PENALTY = 20;
 
 export function emptyProfile(): PlayerProfile {

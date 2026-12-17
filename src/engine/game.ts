@@ -842,7 +842,8 @@ function finishHiLoShowdown(s: GameState, hands: ShowdownHand[]) {
       explanation.push('Nobody made a low (five different cards, 8 or lower), so the high hand takes the whole pot.');
       results.push({ amount: pot.amount, eligible: pot.eligible, winners: hi, winningHand: hiHand.description, lowWinners: [], explanation });
     }
-    log(s, { kind: 'award', seats: [...new Set([...hi, ...lo])], amount: pot.amount, potIndex, description: hiHand.description });
+    const loAward = lo.length ? { seats: lo, amount: Math.floor(pot.amount / 2), description: byseat.get(lo[0])!.low!.description } : undefined;
+    log(s, { kind: 'award', seats: [...new Set([...hi, ...lo])], amount: pot.amount, potIndex, description: hiHand.description, ...(loAward ? { high: hi, low: loAward } : {}) });
   });
   void h;
   completeHand(s, { reason: 'showdown', pots: results, hands, netChange: [], summary });

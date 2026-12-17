@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { WildPicker } from './WildPicker';
 import { LowRankingTable, RANKING_FOR } from './LowRanking';
-import { getVariant, groupVariants, listVariants, PokerVariant, WildId } from '../../engine';
+import { getVariant, groupVariants, listVariants, PokerVariant, WildId, wildAllowed } from '../../engine';
 import { FunFold } from './FunFold';
 import { bettingFor, GameSession, GameSettings, GameSwitch, handInProgress, mixGames, nextDealerSeat } from '../../session';
 import { useEscape } from './useEscape';
@@ -92,14 +92,18 @@ export function GameSwitchDialog({
   onPick,
   onChange,
   onClose,
+  onCancel,
   onRules,
 }: {
   session: GameSession;
   onPick: (id: string | null) => void;
   onChange: (p: Partial<GameSettings>) => void;
   onClose: () => void;
+  /** Escape, ✕, Cancel or a tap outside: back where you came from (Settings, when opened there). */
+  onCancel?: () => void;
   onRules: () => void;
 }) {
+  const cancel = onCancel ?? onClose;
   const { settings } = session;
   const cur = session.game.config.variantId;
   // Everything here is a draft: nothing changes until "Start with next hand". Cancel or ✕ leaves the table as it was.
@@ -117,13 +121,13 @@ export function GameSwitchDialog({
     if (next !== (session.nextGame ?? cur)) onPick(next === cur && !handInProgress(session) ? null : next);
     onClose();
   };
-  useEscape(onClose);
+  useEscape(cancel);
   return (
-    <div className="modal-bg" onClick={onClose}>
+    <div className="modal-bg" onClick={cancel}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>Switch games</h3>
-          <button className="btn btn-small" onClick={onClose} aria-label="Close without changes">✕</button>
+          <button className="btn btn-small" onClick={cancel} aria-label="Close without changes">✕</button>
         </div>
         <p className="muted">
           Playing <strong>{getVariant(cur).name}</strong>.{' '}
@@ -142,7 +146,7 @@ export function GameSwitchDialog({
           betting={(id) => bettingFor(settings, id)}
         />
         <div className="switch-foot">
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn" onClick={cancel}>
             Cancel
           </button>
           <button type="button" className="btn btn-raise" onClick={apply} disabled={!changed}>
@@ -189,6 +193,12 @@ export function GameChoices({
     // Keep at least two games in the mix.
     if (set.length >= 2) setMix(listVariants().map((v) => v.id).filter((x) => set.includes(x)));
   };
+  // A wild-card rule none of the games being played can use is switched back off, so it's
+  // never picked and then silently ignored.
+  const played = mode === 'fixed' ? [next] : [...new Set([next, ...mix])];
+  useEffect(() => {
+    if (wild && wild !== 'none' && !played.some((g) => wildAllowed(wild, g))) setWild('none');
+  }, [wild, played.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = groupVariants();
   const pick = (v: PokerVariant) => (
     <button key={v.id} type="button" className={`game-pick ${v.fun ? 'fun' : ''} ${next === v.id ? 'on' : ''}`} onClick={() => setNext(v.id)}>
@@ -267,6 +277,7 @@ export function GameChoices({
         <WildPicker
           value={wild}
           variantId={next}
+          games={mode === 'fixed' ? [next] : [...new Set([next, ...mix])]}
           onChange={setWild}
           help={
             <button type="button" className="link-btn" onClick={() => setHelp(help === 'wild' ? null : 'wild')}>
