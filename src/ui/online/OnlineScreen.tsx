@@ -456,12 +456,29 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
         <small className="muted">Time to act: {room.turnSeconds ? `${room.turnSeconds} seconds` : 'no limit'}{s.wild && s.wild !== 'none' ? ' · wild cards on' : ''}</small>
       </div>
       <Standings standings={room.standings} games={room.gamesPlayed} />
+      {!isHost && (
+        <p className="small muted">
+          {s.play === 'ranked'
+            ? '🏆 Ranked room: Real table mode for everyone, and every hand counts toward your ranked week and skill rating.'
+            : '🎲 Casual room: no rating, just for fun (hands still show on the casual board).'}
+        </p>
+      )}
       {isHost && !room.started && (
         <div className="field">
+          <span>Room</span>
+          <div className="choice">
+            <button className={s.play !== 'ranked' ? 'on' : ''} onClick={() => send({ t: 'settings', patch: { play: 'casual' } })}>🎲 Casual</button>
+            <button className={s.play === 'ranked' ? 'on' : ''} onClick={() => send({ t: 'settings', patch: { play: 'ranked' } })}>🏆 Ranked</button>
+          </div>
+          <small className="muted">
+            {s.play === 'ranked'
+              ? 'Ranked: classic games at $5/$10 with $1,000 each, Real table mode for everyone (no coach, hints or undo). Every hand counts toward the ranked board and skill ratings.'
+              : 'Casual: any game, stakes, wild cards and the coach. No rating: just for fun.'}
+          </small>
           <span>Game type</span>
           <div className="choice">
             <button className={s.mode === 'cash' ? 'on' : ''} onClick={() => send({ t: 'settings', patch: { mode: 'cash' } })}>Cash game</button>
-            <button className={s.mode === 'tournament' ? 'on' : ''} onClick={() => send({ t: 'settings', patch: { mode: 'tournament' } })}>Sit &amp; Go</button>
+            <button className={s.mode === 'tournament' ? 'on' : ''} disabled={s.play === 'ranked'} title={s.play === 'ranked' ? 'Ranked rooms are cash games' : undefined} onClick={() => send({ t: 'settings', patch: { mode: 'tournament' } })}>Sit &amp; Go</button>
           </div>
           <small className="muted">
             {s.mode === 'tournament'

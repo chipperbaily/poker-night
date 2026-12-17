@@ -22,9 +22,10 @@ import {
   socialAvailable,
   useSocial,
 } from './socialClient';
+import { RankedBoard } from './RankedBoard';
 import { sendPasswordReset, signInAvailable, signInWithEmail, signInWithGoogle } from './firebase';
 
-type Tab = 'friends' | 'board' | 'account';
+type Tab = 'friends' | 'ranked' | 'board' | 'account';
 
 interface Props {
   onBack: () => void;
@@ -66,7 +67,8 @@ export function FriendsScreen({ onBack, onJoinRoom, addCode }: Props) {
       </div>
       <div className="tabs friends-tabs">
         <button className={tab === 'friends' ? 'on' : ''} onClick={() => setTab('friends')}>Friends{s.friends.some((f) => f.online) ? ` · ${s.friends.filter((f) => f.online).length} online` : ''}</button>
-        <button className={tab === 'board' ? 'on' : ''} onClick={() => setTab('board')}>🏆 This week</button>
+        <button className={tab === 'ranked' ? 'on' : ''} onClick={() => setTab('ranked')}>🏆 Ranked</button>
+        <button className={tab === 'board' ? 'on' : ''} onClick={() => setTab('board')}>🎲 Casual</button>
         <button className={tab === 'account' ? 'on' : ''} onClick={() => setTab('account')}>Account</button>
       </div>
       {error && <div className="online-error">{error}</div>}
@@ -75,6 +77,8 @@ export function FriendsScreen({ onBack, onJoinRoom, addCode }: Props) {
         <p className="muted">Setting up…</p>
       ) : !s.account ? null : tab === 'friends' ? (
         <FriendsTab addCode={addCode ?? null} onJoinRoom={onJoinRoom} />
+      ) : tab === 'ranked' ? (
+        <RankedBoard />
       ) : tab === 'board' ? (
         <BoardTab />
       ) : (
@@ -229,8 +233,12 @@ function BoardTab() {
   const boards = [ALL_POKER, ...(data?.boards ?? []).filter((b) => b !== ALL_POKER && b !== BLACKJACK).sort(), BLACKJACK];
   if (!boards.includes(board)) boards.push(board);
   const medal = ['🥇', '🥈', '🥉'];
+  // Casual is for fun: rank by winnings, by hands played or by the biggest single pot.
+  const [sortBy, setSortBy] = useState<'units' | 'hands' | 'best'>('units');
+  const rows = data ? [...data.rows].sort((x, y) => y[sortBy] - x[sortBy] || y.units - x.units) : [];
   return (
     <section className="friends-card">
+      <p className="small muted">🎲 Casual: every game, fun variations and wild cards, coach on or off. Just for fun, no rating. Ranked hands are on the 🏆 Ranked board.</p>
       <div className="board-picks">
         {boards.map((b) => (
           <button key={b} className={`chip-btn ${b === board ? 'on' : ''}`} onClick={() => setBoard(b)}>{boardName(b)}</button>
@@ -240,6 +248,11 @@ function BoardTab() {
         <button className={`chip-btn ${!last ? 'on' : ''}`} onClick={() => setLast(false)}>This week</button>
         <button className={`chip-btn ${last ? 'on' : ''}`} onClick={() => setLast(true)}>Last week</button>
       </div>
+      <div className="board-picks">
+        {([['units', 'Most won'], ['hands', 'Most hands'], ['best', 'Biggest pot']] as const).map(([k, label]) => (
+          <button key={k} className={`chip-btn ${sortBy === k ? 'on' : ''}`} onClick={() => setSortBy(k)}>{label}</button>
+        ))}
+      </div>
       {error && <div className="online-error">{error}</div>}
       {data && (
         <>
@@ -248,7 +261,7 @@ function BoardTab() {
               <tr><th></th><th>Player</th><th>{board === BLACKJACK ? 'Won' : 'Won (big blinds)'}</th><th>Hands</th><th>Best hand</th></tr>
             </thead>
             <tbody>
-              {data.rows.map((r, i) => (
+              {rows.map((r, i) => (
                 <tr key={r.id} className={r.me ? 'me' : ''}>
                   <td>{r.hands ? medal[i] ?? i + 1 : ''}</td>
                   <td>{r.name}{r.me ? ' (you)' : ''}</td>

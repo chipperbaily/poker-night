@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createSession, DEFAULT_SETTINGS, GameSession, GameSettings, emptyProfile, PlayerProfile, TablePreset } from '../session';
+import { createRankedSession, createSession, DEFAULT_SETTINGS, GameSession, GameSettings, emptyProfile, isRanked, PlayerProfile, rebuyHuman, TablePreset, weekKey } from '../session';
+import { loadBankroll, saveBankroll } from '../storage/ranked';
+import { RankedScreen } from './social/RankedScreen';
 import { loadProfile, saveProfile } from '../storage/profile';
 import { LocalSaveStore, SlotId } from '../storage/saves';
 import { ChatConfig, createChat, getChatConfig, saveChatConfig } from '../chat/chat';
@@ -13,7 +15,7 @@ import { OnlineScreen } from './online/OnlineScreen';
 import { roomFromUrl } from './online/connection';
 import { FriendsScreen } from './social/FriendsScreen';
 import { InviteToast } from './social/InviteToast';
-import { friendFromUrl, startSocialPolling, useSocial } from './social/socialClient';
+import { friendFromUrl, reportRankedRebuy, startSocialPolling, useSocial } from './social/socialClient';
 
 /** What the browser's history remembers for each screen. */
 interface NavState {
@@ -21,7 +23,7 @@ interface NavState {
   name: Screen['name'];
 }
 
-type Screen = { name: 'online'; code: string | null; /** Straight to the seat (from a friend's Join or an invite). */ join?: boolean } | { name: 'friends'; addCode?: string | null } | { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'blackjack' } | { name: 'game'; session: GameSession; key: number };
+type Screen = { name: 'online'; code: string | null; /** Straight to the seat (from a friend's Join or an invite). */ join?: boolean } | { name: 'friends'; addCode?: string | null } | { name: 'ranked' } | { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'blackjack' } | { name: 'game'; session: GameSession; key: number };
 
 const LAST_SETTINGS = 'holdem.lastSettings';
 
@@ -72,7 +74,7 @@ export function App() {
         return setScreen(session ? { name: 'game', session, key: Date.now() } : { name: 'home' });
       }
       if (st.name === 'online') return setScreen({ name: 'online', code: roomFromUrl() });
-      if (st.name === 'setup' || st.name === 'friends' || st.name === 'stats' || st.name === 'practice' || st.name === 'blackjack') return setScreen({ name: st.name } as Screen);
+      if (st.name === 'setup' || st.name === 'ranked' || st.name === 'friends' || st.name === 'stats' || st.name === 'practice' || st.name === 'blackjack') return setScreen({ name: st.name } as Screen);
       setScreen({ name: 'home' });
     };
     window.addEventListener('popstate', onPop);
@@ -111,9 +113,27 @@ export function App() {
     go({ name: 'game', session, key: Date.now() });
   };
 
+  /** A ranked game at your tier, with this week's bankroll (rebuying first if it's empty). */
+  const startRanked = (variantId: string) => {
+    const bank = loadBankroll();
+    const last = lastSettings();
+    let session = createRankedSession({ playerName: last.playerName, botDelayMs: last.botDelayMs, variantId }, social.ranked?.tier ?? 0, bank.stack);
+    if (bank.stack <= 0) {
+      session = rebuyHuman(session, bank.rebuys);
+      saveBankroll({ ...bank, stack: session.game.seats[0].stack, rebuys: bank.rebuys + 1 });
+      reportRankedRebuy();
+    }
+    store.save('auto', session);
+    go({ name: 'game', session, key: Date.now() });
+  };
+
   const load = (slot: SlotId) => {
     const session = store.load(slot);
-    if (session) go({ name: 'game', session, key: Date.now() });
+    if (!session) return;
+    // Ranked chips live in this week's bankroll, not in saves: a saved copy, or a ranked game from an
+    // earlier week, sits you down at a fresh ranked table with the bankroll you have now.
+    if (isRanked(session.settings) && (slot !== 'auto' || weekKey(session.createdAt) !== weekKey(Date.now()))) return startRanked(session.game.config.variantId);
+    go({ name: 'game', session, key: Date.now() });
   };
 
   const joinRoom = (code: string) => go({ name: 'online', code, join: true });
@@ -127,6 +147,7 @@ export function App() {
   );
 
   function renderScreen() {
+    if (screen.name === 'ranked') return <RankedScreen onBack={() => go({ name: 'home' })} onPlay={startRanked} />;
     if (screen.name === 'friends') return <FriendsScreen onBack={() => go({ name: 'home' })} onJoinRoom={joinRoom} addCode={screen.addCode} />;
     if (screen.name === 'online') {
       return (
@@ -190,6 +211,7 @@ export function App() {
         onPractice={() => go({ name: 'practice' })}
         onOnline={() => go({ name: 'online', code: null })}
         onFriends={() => go({ name: 'friends' })}
+        onRanked={() => go({ name: 'ranked' })}
         friendsOnline={social.friends.filter((f) => f.online).length}
         onTable={(t: TablePreset) => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']), ...t.settings })}
         onLoad={load}

@@ -14,8 +14,9 @@ import { getSoundOn, setSoundOn, soundForEvent, sounds } from '../sound';
 import { applyBack, applyTheme, BACKS, getBack, getTheme, isUnlocked, LookOption, THEMES } from '../look';
 import { DrawBar } from '../components/DrawBar';
 import { getBigMode, setBigMode } from '../prefs';
-import { buzz, getCoachOn, getHaptics, getPeekAlways, getRealTable, getStreetBanner, getTourDone, getUndoGrace, setCoachOn, setHaptics, setPeekAlways, setRealTable, setStreetBanner, setTourDone, setUndoGrace } from '../prefs';
-import { rankOf } from '../../session';
+import { applyRealTable, buzz, getCoachOn, getHaptics, getPeekAlways, getRealTable, getStreetBanner, getTourDone, getUndoGrace, setCoachOn, setHaptics, setPeekAlways, setRealTable, setStreetBanner, setTourDone, setUndoGrace } from '../prefs';
+import { isRanked, opponentSkill, rankOf, rebuyFeeDollars, TIERS, weekKey as weekOf } from '../../session';
+import { loadBankroll, saveBankroll } from '../../storage/ranked';
 import { BOT_SPEEDS, BUST_PENALTY, GameSession, HUMAN_SEAT, nextDealerSeat, ReplayStep, replaySteps, PlayerProfile, ratingTitle, sessionNet } from '../../session';
 import { blindLevelFor } from '../../session/tournament';
 import { CHAT_MODELS, ChatConfig, ChatMode, chatModelFor, ChatService, checkLocalChat, LocalChatStatus, localChatPossible } from '../../chat/chat';
@@ -33,7 +34,7 @@ import { SidePanel } from '../components/SidePanel';
 import type { RoomInfo } from '../../online/protocol';
 import { EmoteButton, Standings, useEmotes } from '../online/extras';
 import { useEscape } from '../components/useEscape';
-import { reportHandOnce } from '../social/socialClient';
+import { reportHandOnce, reportRankedHandOnce, reportRankedRebuy, useSocial } from '../social/socialClient';
 
 interface Props {
   initial: GameSession;
@@ -120,14 +121,44 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     const t = setTimeout(g.clearAchievements, 6000);
     return () => clearTimeout(t);
   }, [g.newAchievements]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Each finished hand counts toward the weekly friends leaderboard (if you've set up Friends).
+  // Ranked: fixed rules, Real table mode always on, results count toward the ranked board and your skill rating.
+  const ranked = isRanked(session.settings);
+  const social = useSocial();
+  // Each finished hand counts toward the weekly friends leaderboard (if you've set up Friends):
+  // the ranked board for ranked hands, the casual board for the rest.
   const doneHand = session.game.hand?.phase === 'complete' ? session.game.hand : null;
   useEffect(() => {
     const r = doneHand?.result;
     if (!doneHand || !r || doneHand.startStacks[HUMAN_SEAT] === 0) return;
     const where = online ? `room-${online.room.code}-${online.room.gamesPlayed}` : session.id;
-    reportHandOnce(`${where}#${doneHand.number}`, session.game.config.variantId, r.netChange[HUMAN_SEAT], session.game.config.bigBlind);
+    const net = r.netChange[HUMAN_SEAT];
+    if (ranked) {
+      const opp = opponentSkill(session);
+      reportRankedHandOnce(`${where}#${doneHand.number}`, net / session.game.config.bigBlind, opp.skill, opp.people);
+    } else reportHandOnce(`${where}#${doneHand.number}`, session.game.config.variantId, net, session.game.config.bigBlind);
   }, [doneHand?.number, !!doneHand?.result]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Solo ranked: your chips carry over to your next ranked game this week. Chips already in the
+  // pot aren't counted, so walking away from a hand you're losing doesn't get them back.
+  const myStack = session.game.seats[HUMAN_SEAT].stack;
+  useEffect(() => {
+    if (!ranked || online) return;
+    const bank = loadBankroll();
+    // A game started last week doesn't carry into this week's fresh bankroll.
+    if (bank.week !== weekOf(session.createdAt)) return;
+    saveBankroll({ ...bank, stack: myStack });
+  }, [ranked, myStack]); // eslint-disable-line react-hooks/exhaustive-deps
+  const weekRebuys = ranked && !online ? loadBankroll().rebuys : 0;
+  const nextRebuyFee = ranked ? rebuyFeeDollars((online ? social.ranked?.week.rebuys ?? 0 : weekRebuys) + 1) : 0;
+  const rebuyNow = () => {
+    if (ranked) {
+      if (!online) {
+        const bank = loadBankroll();
+        g.rebuy(bank.rebuys);
+        saveBankroll({ ...bank, rebuys: bank.rebuys + 1 });
+      } else g.rebuy();
+      reportRankedRebuy();
+    } else g.rebuy();
+  };
   const replayRecord = replay === null ? null : session.history.find((r) => r.number === replay) ?? null;
   const replayed = tableReplay ? session.history.find((r) => r.number === tableReplay.number) ?? null : null;
   /** Replay on the table when the hand can be rebuilt and no hand is being played; otherwise in a window. */
@@ -200,7 +231,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   }, [pending]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setPending(null), [hand?.number]);
   const act = (a: PlayerAction) => {
-    if (!legal || !getUndoGrace()) return g.humanAct(a);
+    if (!legal || !getUndoGrace() || ranked) return g.humanAct(a);
     const put = a.type === 'raise' ? a.to - me.betThisStreet : a.type === 'call' ? legal.callAmount : 0;
     const allIn = put >= me.stack && put > 0;
     const big = a.type === 'raise' && put >= me.stack / 2;
@@ -214,11 +245,18 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   const [peekHand, setPeekHand] = useState<number | null>(null);
   const uncontestedWinner =
     hand?.phase === 'complete' && hand.result && hand.result.hands.length === 0 ? hand.result.pots[0]?.winners[0] ?? null : null;
-  const peekSeat = uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && (peekHand === hand?.number || getPeekAlways()) ? uncontestedWinner : null;
+  // Ranked plays like a real table: nobody sees cards that weren't shown.
+  const peekSeat = !ranked && uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && (peekHand === hand?.number || getPeekAlways()) ? uncontestedWinner : null;
   const canDeal = handOver && session.status === 'playing' && canStartHand(session.game);
 
   // Coach mode: work out advice from the player's own view once it's their turn.
-  const [realTable, setRealTableState] = useState(getRealTable);
+  const [realTablePref, setRealTableState] = useState(getRealTable);
+  const realTable = realTablePref || ranked;
+  // Hints are hidden with one class on the page; ranked tables set it whatever your preference, and put it back after.
+  useEffect(() => {
+    document.documentElement.classList.toggle('real-table', realTable);
+    return () => void applyRealTable();
+  }, [realTable]);
   const toggleReal = (on: boolean) => {
     setRealTable(on);
     setRealTableState(on);
@@ -332,12 +370,21 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           <span className={`topbar-stat ${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}`} title="Win/loss this game, counting rebuys">
             <span className="hide-narrow">Session </span>{net > 0 ? '+' : net < 0 ? '−' : ''}{money(Math.abs(net))}
           </span>
-          <button className={`btn btn-small real-toggle ${realTable ? 'btn-on' : ''}`} onClick={() => toggleReal(!realTable)} title="Real table mode: no hints, odds, board notes or coach. Just you and the cards.">
-            Real<span className="hide-phone"> table</span>
-          </button>
-          <button className={`btn btn-small coach-toggle ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
-            🎓{coachOn && <span className="hide-phone"> Coach on</span>}
-          </button>
+          {ranked ? (
+            <span className="topbar-stat ranked-badge" title="Ranked: classic games, fixed $5/$10 stakes, Real table mode (no coach, hints or undo). Counts toward the ranked board and your skill rating.">
+              🏆<span className="hide-phone"> Ranked</span>
+              {social.ranked && <span className="muted hide-narrow"> {TIERS[social.ranked.tier].icon} {social.ranked.skill.toLocaleString()}</span>}
+            </span>
+          ) : (
+            <>
+              <button className={`btn btn-small real-toggle ${realTable ? 'btn-on' : ''}`} onClick={() => toggleReal(!realTable)} title="Real table mode: no hints, odds, board notes or coach. Just you and the cards.">
+                Real<span className="hide-phone"> table</span>
+              </button>
+              <button className={`btn btn-small coach-toggle ${coachOn ? 'btn-on' : ''}`} onClick={() => toggleCoach(!coachOn)} title="Coach mode: win chance, pot odds and a suggested play">
+                🎓{coachOn && <span className="hide-phone"> Coach on</span>}
+              </button>
+            </>
+          )}
           <button className="btn btn-small" onClick={() => setDialog('rules')} title="How to play this game, hand rankings and rules">?</button>
           <button className="btn btn-small" onClick={() => setDialog('settings')}>⚙</button>
           <button className="btn btn-small hide-phone" onClick={() => setSideHidden(!sideHidden)} title={sideHidden ? 'Show the side panel (hand log, history, chat)' : 'Hide the side panel for a bigger table'}>
@@ -375,7 +422,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 onExit={() => setTableReplay(null)}
               />
             ) : session.status !== 'playing' ? (
-              <EndPanel session={session} onRebuy={g.rebuy} onNewGame={onNewGame} onExit={onExit} online={online} />
+              <EndPanel session={session} onRebuy={rebuyNow} rebuyFee={nextRebuyFee} onNewGame={onNewGame} onExit={onExit} online={online} />
             ) : g.humanDrawTurn ? (
               <DrawBar
                 key={`${hand!.number}-${hand!.events.length}`}
@@ -437,7 +484,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
                 yourDeal={(!online || isHost) && (session.settings.gameSwitch ?? 'fixed') === 'dealer' && nextDealerSeat(session.game) === HUMAN_SEAT}
                 onAskAi={chat.enabled && !realTable && session.history.some((r) => r.number === hand.number) ? () => setAiHand(hand.number) : undefined}
                 onReview={session.history.some((r) => r.number === hand.number) ? () => openReplay(hand.number) : undefined}
-                onPeek={!online && uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
+                onPeek={!online && !ranked && uncontestedWinner !== null && uncontestedWinner !== HUMAN_SEAT && peekSeat === null ? () => setPeekHand(hand.number) : undefined}
               />
             ) : (
               <div className="waiting">
@@ -552,6 +599,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           profile={profile}
           realTable={realTable}
           onRealTable={toggleReal}
+          ranked={ranked}
           onGames={() => { fromSettings.current = true; setDialog('games'); }}
           onSave={() => { fromSettings.current = true; setDialog('save'); }}
           online={online ? { isHost, owner: online.room.players.find((p) => p.isHost)?.name ?? 'the room owner' } : undefined}
@@ -565,7 +613,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   );
 }
 
-function EndPanel({ session, onRebuy, onNewGame, onExit, online }: { session: GameSession; onRebuy: () => void; onNewGame: () => void; onExit: () => void; online?: OnlineProps }) {
+function EndPanel({ session, onRebuy, rebuyFee, onNewGame, onExit, online }: { session: GameSession; onRebuy: () => void; rebuyFee: number; onNewGame: () => void; onExit: () => void; online?: OnlineProps }) {
   const owner = online?.room.players.find((p) => p.isHost);
   const isOwner = !!online && online.room.you === online.room.hostId;
   const msg =
@@ -583,8 +631,9 @@ function EndPanel({ session, onRebuy, onNewGame, onExit, online }: { session: Ga
       {session.status === 'busted' && !online && <div className="result-why">Going broke cost you {BUST_PENALTY} rating points. Pick your spots!</div>}
       <div className="action-buttons">
         {session.status === 'busted' && (
-          <button className="btn btn-raise" onClick={onRebuy}>
+          <button className="btn btn-raise" onClick={onRebuy} title={session.settings.play === 'ranked' ? 'Ranked: your first rebuy each week is free; after that each costs a little more (10%, 20%... of a buy-in), taken off your week.' : undefined}>
             Rebuy {money(session.settings.startingStack)}
+            {rebuyFee > 0 && <span className="btn-sub">+{money(rebuyFee)} rebuy fee</span>}
           </button>
         )}
         {online ? (
@@ -636,7 +685,9 @@ function SettingsDialog({
   onRealTable,
   onGames,
   onSave,
+  ranked,
 }: {
+  ranked: boolean;
   onGames: () => void;
   onSave: () => void;
   realTable: boolean;
@@ -709,7 +760,12 @@ function SettingsDialog({
             </div>
           )}
           {!online && <small className="muted">Changes here start with the next hand.</small>}
-          {!online && (
+          {ranked && (
+            <div className="owner-note">
+              🏆 Ranked table: $5/$10 with a $1,000 buy-in, each game's usual betting, your tier's bots and Real table mode. Only the classic games count. For anything else, play Casual.
+            </div>
+          )}
+          {!online && !ranked && (
             <div className="field">
               <span>Bot level</span>
               <div className="choice">
@@ -721,7 +777,7 @@ function SettingsDialog({
               </div>
             </div>
           )}
-          {!online && !tournament && (
+          {!online && !tournament && !ranked && (
             <div className="field">
               <span>Stakes (blinds)</span>
               <div className="choice">
@@ -733,7 +789,7 @@ function SettingsDialog({
               </div>
             </div>
           )}
-          {!online && (
+          {!online && !ranked && (
             <div className="field">
               <span>Betting in {getVariant(session.game.config.variantId).name}</span>
               <div className="choice">
@@ -749,7 +805,7 @@ function SettingsDialog({
               </div>
             </div>
           )}
-          {!online && !tournament && (
+          {!online && !tournament && !ranked && (
             <div className="field">
               <span>When a bot goes broke</span>
               <div className="choice">
@@ -813,9 +869,9 @@ function SettingsDialog({
             <span>Bigger text and cards (yours and everyone else's)</span>
           </label>
           <label className="field field-check">
-            <input type="checkbox" checked={realTable} onChange={(e) => onRealTable(e.target.checked)} />
+            <input type="checkbox" checked={realTable} disabled={ranked} onChange={(e) => onRealTable(e.target.checked)} />
             <span>
-              Real table mode: no hints. Hides the "Your hand" strip, draw suggestions, odds, board notes, coach marks and the coach.
+              Real table mode: no hints. Hides the "Your hand" strip, draw suggestions, odds, board notes, coach marks and the coach.{ranked ? ' (Always on at ranked tables.)' : ''}
             </span>
           </label>
           <label className="field field-check">
@@ -823,8 +879,8 @@ function SettingsDialog({
             <span>Show the street banner ("THE TURN") in the corner when a new card comes{realTable ? ' (off in real table mode)' : ''}</span>
           </label>
           <label className="field field-check">
-            <input type="checkbox" checked={peekAlways} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />
-            <span>When everyone folds, always show the winner's cards</span>
+            <input type="checkbox" checked={peekAlways && !ranked} disabled={ranked} onChange={(e) => { setPeekAlways(e.target.checked); setPeekAlwaysState(e.target.checked); }} />
+            <span>When everyone folds, always show the winner's cards{ranked ? ' (not at ranked tables)' : ''}</span>
           </label>
           <LookPicker label="Table" options={THEMES} value={theme} profile={profile} onPick={(id) => { applyTheme(id); setTheme(id); }} />
           <LookPicker label="Card backs" options={BACKS} value={back} profile={profile} onPick={(id) => { applyBack(id); setBack(id); }} />
@@ -876,8 +932,8 @@ function SettingsDialog({
             <span>Vibrate on your turn and when you win (phones that support it)</span>
           </label>
           <label className="field field-check">
-            <input type="checkbox" checked={grace} onChange={(e) => { setUndoGrace(e.target.checked); setGraceState(e.target.checked); }} />
-            <span>Undo grace: all-ins and big bets wait 2½ seconds, with an Undo button, before they count</span>
+            <input type="checkbox" checked={grace && !ranked} disabled={ranked} onChange={(e) => { setUndoGrace(e.target.checked); setGraceState(e.target.checked); }} />
+            <span>Undo grace: all-ins and big bets wait 2½ seconds, with an Undo button, before they count{ranked ? ' (not at ranked tables)' : ''}</span>
           </label>
         </>
       )}

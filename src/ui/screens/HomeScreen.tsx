@@ -15,6 +15,7 @@ interface Props {
   onPractice: () => void;
   onOnline: () => void;
   onFriends: () => void;
+  onRanked: () => void;
   /** Friends online right now (0 if you haven't set up Friends). */
   friendsOnline: number;
   onTable: (t: TablePreset) => void;
@@ -22,7 +23,7 @@ interface Props {
   onDelete: (slot: SlotId) => void;
 }
 
-export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, onPractice, onOnline, onFriends, friendsOnline, onTable, onLoad, onDelete }: Props) {
+export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, onPractice, onOnline, onFriends, onRanked, friendsOnline, onTable, onLoad, onDelete }: Props) {
   const auto = saves.find((s) => s.slot === 'auto');
   const slots = saves.filter((s) => s.slot !== 'auto');
   const [rules, setRules] = useState(false);
@@ -53,11 +54,15 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
         )}
         <button className={`btn ${auto ? 'btn-call' : 'btn-raise'} btn-big`} onClick={onQuickStart}>
           Quick game
-          <span className="btn-sub">5 bots · $1,000 · $5/$10 No Limit</span>
+          <span className="btn-sub">🎲 Casual · 5 bots · $1,000 · $5/$10 No Limit</span>
         </button>
         <button className="btn btn-call btn-big" onClick={onNewGame}>
           New custom game
           <span className="btn-sub">Choose the game, opponents, stakes, limits, mode</span>
+        </button>
+        <button className="btn btn-call btn-big ranked-home-btn" onClick={onRanked}>
+          🏆 Ranked
+          <span className="btn-sub">Classic games · Real table · weekly board and monthly tiers with friends</span>
         </button>
         <button className="btn btn-call btn-big" onClick={onOnline}>
           👥 Play with friends

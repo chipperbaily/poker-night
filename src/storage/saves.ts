@@ -42,7 +42,7 @@ function summarize(slot: SlotId, s: GameSession): SaveSummary {
     handsPlayed: s.game.handsPlayed,
     opponents: s.game.seats.filter((p, i) => i !== HUMAN_SEAT && p.stack > 0).length,
     mode: s.settings.mode,
-    stakes: `$${s.game.config.smallBlind}/$${s.game.config.bigBlind} ${s.settings.bettingId}`,
+    stakes: `${s.settings.play === 'ranked' ? '🏆 Ranked · ' : ''}$${s.game.config.smallBlind}/$${s.game.config.bigBlind} ${s.settings.bettingId}`,
   };
 }
 
