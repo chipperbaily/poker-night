@@ -16,7 +16,6 @@ import {
   leaderboard,
   makeLinkCode,
   redeemLinkCode,
-  refresh,
   removeFriend,
   rename,
   signOut,
@@ -48,15 +47,6 @@ export function FriendsScreen({ onBack, onJoinRoom, addCode }: Props) {
     ensureAccount()
       .catch((e) => setError(e.message))
       .finally(() => setStarting(false));
-  }, []);
-  // While this screen is open, check in more often, so a friend who just added you
-  // (or an invite) shows up within seconds instead of at the next 30-second check-in.
-  useEffect(() => {
-    if (!socialAvailable()) return;
-    const t = setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh().catch(() => {});
-    }, 5000);
-    return () => clearInterval(t);
   }, []);
 
   if (!socialAvailable()) {
@@ -191,7 +181,7 @@ function FriendsTab({ addCode, onJoinRoom }: { addCode: string | null; onJoinRoo
             <span className={`presence ${f.online ? 'on' : ''}`} aria-label={f.online ? 'Online' : 'Offline'} />
             <span className="friend-name">
               <b>{f.name}</b>
-              {f.rating !== null && <span className="muted small"> ⭐ {f.rating}</span>}
+              {f.rating !== null && <span className="muted small" title="Casual rating"> ⭐ {f.rating}</span>}
               <span className="muted small friend-where">{f.room ? ` · at a table: ${f.game ?? 'room'} ${f.room}` : f.online ? ' · online' : ' · offline'}</span>
             </span>
             {f.room && <button className="btn btn-raise btn-small" onClick={() => onJoinRoom(f.room!)}>Join</button>}

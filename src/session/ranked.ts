@@ -21,7 +21,7 @@ export const RANKED_STACK = 1000;
 export const RANKED_SMALL_BLIND = 5;
 export const RANKED_BIG_BLIND = 10;
 /** Hands in a week before you count on the ranked board. */
-export const RANKED_MIN_HANDS = 200;
+export const RANKED_MIN_HANDS = 10;
 
 export const isRanked = (s: Pick<GameSettings, 'play'> | null | undefined) => s?.play === 'ranked';
 

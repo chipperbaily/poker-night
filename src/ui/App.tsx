@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createRankedSession, createSession, DEFAULT_SETTINGS, GameSession, GameSettings, emptyProfile, isRanked, PlayerProfile, rebuyHuman, TablePreset, weekKey } from '../session';
+import { createRankedSession, createSession, DEFAULT_SETTINGS, GameSession, GameSettings, emptyProfile, isRanked, PlayerProfile, rebuyHuman, TablePreset, TIERS, weekKey } from '../session';
 import { loadBankroll, saveBankroll } from '../storage/ranked';
 import { RankedScreen } from './social/RankedScreen';
 import { loadProfile, saveProfile } from '../storage/profile';
@@ -218,6 +218,7 @@ export function App() {
         onOnline={() => go({ name: 'online', code: null })}
         onFriends={() => go({ name: 'friends' })}
         onRanked={() => go({ name: 'ranked' })}
+        ranked={social.ranked ? { icon: TIERS[social.ranked.tier].icon, name: TIERS[social.ranked.tier].name } : null}
         friendsOnline={social.friends.filter((f) => f.online).length}
         onTable={(t: TablePreset) => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']), ...t.settings })}
         onLoad={load}

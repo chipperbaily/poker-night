@@ -48,6 +48,12 @@ export interface HubDeps {
   random: () => number;
   /** Checks a Firebase sign-in token; null if it isn't valid (or sign-in isn't set up). */
   verifyIdToken: (token: string) => Promise<{ uid: string; email: string | null } | null>;
+  /**
+   * Tell these accounts' open games that something changed for them (a new friend, an
+   * invite, a friend sitting down at a table), so they check in now instead of at the
+   * next 30-second check-in. Optional: without it, the check-ins still catch everything.
+   */
+  poke?: (accountIds: string[]) => void;
 }
 
 export class SocialError extends Error {
@@ -183,6 +189,23 @@ export class SocialHub {
     return this.one<AccountRow>('SELECT * FROM accounts WHERE id = ?', id);
   }
 
+  /** Which account these credentials belong to (for the live connection), or null. */
+  async accountFor(c: unknown): Promise<string | null> {
+    try {
+      return (await this.auth(c)).id;
+    } catch {
+      return null;
+    }
+  }
+
+  private poke(ids: string[]) {
+    if (ids.length) this.d.poke?.(ids);
+  }
+
+  private friendIds(id: string): string[] {
+    return this.rows<{ b: string }>('SELECT b FROM friends WHERE a = ?', id).map((r) => r.b);
+  }
+
   private isFriend(a: string, b: string): boolean {
     return !!this.one('SELECT 1 AS x FROM friends WHERE a = ? AND b = ?', a, b);
   }
@@ -207,6 +230,7 @@ export class SocialHub {
       case 'rename': {
         const a = await this.auth(req.auth);
         this.d.sql.exec('UPDATE accounts SET name = ? WHERE id = ?', cleanName(req.name), a.id);
+        this.poke(this.friendIds(a.id));
         return { account: this.mine(this.account(a.id)!) };
       }
       case 'add-friend': {
@@ -225,6 +249,7 @@ export class SocialHub {
         // Sharing your code is saying yes: friendship goes both ways at once.
         this.d.sql.exec('INSERT OR IGNORE INTO friends (a, b, since) VALUES (?, ?, ?)', a.id, them.id, now);
         this.d.sql.exec('INSERT OR IGNORE INTO friends (a, b, since) VALUES (?, ?, ?)', them.id, a.id, now);
+        this.poke([them.id]);
         return { friend: this.friendInfo(them, now) };
       }
       case 'remove-friend': {
@@ -232,6 +257,7 @@ export class SocialHub {
         const f = String(req.friendId ?? '');
         this.d.sql.exec('DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)', a.id, f, f, a.id);
         this.d.sql.exec('DELETE FROM invites WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)', a.id, f, f, a.id);
+        this.poke([f]);
         return { ok: true };
       }
       case 'invite': {
@@ -240,6 +266,7 @@ export class SocialHub {
         if (!CODE_RE.test(room)) throw new SocialError('Bad room code.');
         const ids = Array.isArray(req.friendIds) ? req.friendIds.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
         let sent = 0;
+        const poked: string[] = [];
         for (const to of ids) {
           if (!this.isFriend(a.id, to)) continue;
           // One invite per friend per room: inviting again just freshens it.
@@ -248,7 +275,9 @@ export class SocialHub {
           if (pending >= MAX_PENDING_INVITES) continue;
           this.d.sql.exec('INSERT INTO invites (id, from_id, to_id, room, game, at) VALUES (?, ?, ?, ?, ?, ?)', 'i' + this.randomString(FRIEND_ALPHABET, 10), a.id, to, room, cleanGame(req.game), now);
           sent++;
+          poked.push(to);
         }
+        this.poke(poked);
         return { sent };
       }
       case 'answer-invite': {
@@ -436,6 +465,8 @@ export class SocialHub {
     const rating = typeof req.rating === 'number' && Number.isFinite(req.rating) ? Math.max(0, Math.min(10000, req.rating)) : a.rating;
     const room = typeof req.room === 'string' && CODE_RE.test(req.room) ? req.room : null;
     this.d.sql.exec('UPDATE accounts SET seen = ?, rating = ?, room = ?, game = ? WHERE id = ?', now, rating, room, room ? cleanGame(req.game) : null, a.id);
+    // Sitting down at a table (or leaving one), or coming back online: friends see it now.
+    if (room !== a.room || now - a.seen > ONLINE_MS) this.poke(this.friendIds(a.id));
     // Tidy old invites and link codes now and then.
     this.d.sql.exec('DELETE FROM invites WHERE at < ?', now - INVITE_MS);
     const friends = this.rows<AccountRow>('SELECT accounts.* FROM friends JOIN accounts ON accounts.id = friends.b WHERE friends.a = ?', a.id)

@@ -49,6 +49,9 @@ function setCreds(c: Credentials | null) {
   if (c) localStorage.setItem(CREDS_KEY, JSON.stringify(c));
   else localStorage.removeItem(CREDS_KEY);
   set({ creds: c });
+  // The live connection speaks for one account: start it again as the new one (or not at all).
+  if (live) live.close(1000);
+  else if (c) setTimeout(connectLive, 0);
 }
 
 export function useSocial(): SocialState {
@@ -145,13 +148,65 @@ export function refresh(): Promise<void> {
   return inflight;
 }
 
+// ---- Live connection: the hub pokes this game when something changed for you (a new
+// friend, an invite, a friend sitting down), and the game checks in at once. The
+// 30-second check-ins below still run, so nothing is missed if the socket drops.
+
+let live: WebSocket | null = null;
+let liveRetry: ReturnType<typeof setTimeout> | null = null;
+let liveFails = 0;
+let livePing: ReturnType<typeof setInterval> | null = null;
+
+function connectLive() {
+  const base = roomServer();
+  if (!base || !state.creds || live || liveRetry || document.visibilityState !== 'visible' || typeof WebSocket === 'undefined') return;
+  let ws: WebSocket;
+  try {
+    ws = new WebSocket(`${base.replace(/^http/, 'ws')}/social/ws`);
+  } catch {
+    return;
+  }
+  live = ws;
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', auth: state.creds }));
+  ws.onmessage = (e) => {
+    let msg: { t?: string };
+    try {
+      msg = JSON.parse(String(e.data));
+    } catch {
+      return;
+    }
+    if (msg.t === 'ready') {
+      liveFails = 0;
+      if (livePing) clearInterval(livePing);
+      // Mobile networks drop quiet sockets; a tiny ping keeps it open (answered without waking the server).
+      livePing = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('ping'), 45_000);
+    }
+    if (msg.t === 'poke') void refresh().catch(() => {});
+  };
+  ws.onclose = (e) => {
+    if (live === ws) live = null;
+    if (livePing) clearInterval(livePing);
+    livePing = null;
+    if (e.code === 4001) return; // Signed out: the next check-in sorts it out.
+    // Try again, waiting longer each time (up to a minute).
+    liveFails++;
+    liveRetry = setTimeout(() => {
+      liveRetry = null;
+      connectLive();
+    }, Math.min(60_000, 1000 * 2 ** Math.min(6, liveFails)));
+  };
+}
+
 let polling = false;
 /** Keep checking in while the page is visible. Call once at startup. */
 export function startSocialPolling() {
   if (polling) return;
   polling = true;
   const tick = () => {
-    if (state.creds && document.visibilityState === 'visible') void refresh().catch(() => {});
+    if (state.creds && document.visibilityState === 'visible') {
+      void refresh().catch(() => {});
+      connectLive();
+    }
   };
   tick();
   // Your ranked bankroll lives on your account: fetch it, so Continue and Ranked use the latest.

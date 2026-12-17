@@ -388,7 +388,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             </button>
           )}
           {online || ranked ? null : (
-            <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
+            <span className="topbar-stat" title="Your casual rating. Win steadily to climb; going broke costs points. Ranked games have their own tiers.">
               ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
             </span>
           )}
@@ -431,7 +431,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             thinking={tableReplay ? null : g.thinking}
             peekSeat={tableReplay ? null : peekSeat}
             rivals={profile.rivals}
-            myRating={profile.rating}
+            myRating={ranked ? undefined : profile.rating}
             tellNotes={profile.tellNotes}
             corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : !tableReplay && g.humanDrawTurn && drawSuggest ? <div id="draw-coach-slot" /> : null}
             cornerLeft={insightEl}

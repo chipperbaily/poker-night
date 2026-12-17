@@ -9,6 +9,8 @@
  *   GET  /rooms/:code/ws      WebSocket for one player (first message: hello)
  *   POST /social/:action      friends, invites and leaderboards (src/online/social.ts),
  *                             all kept by one SocialHubObject
+ *   GET  /social/ws           live connection for friends: first message { t: 'hello', auth };
+ *                             the hub sends { t: 'poke' } when something changed for you
  */
 import { DurableObject } from 'cloudflare:workers';
 import { CODE_RE, CreateRoomRequest, parseClientMsg, ServerMsg } from '../../src/online/protocol';
@@ -66,6 +68,11 @@ export default {
         if (res === 'ok') return json({ code });
       }
       return json({ error: 'No free room codes right now. Try again.' }, 503);
+    }
+
+    if (url.pathname === '/social/ws') {
+      if (req.headers.get('Upgrade') !== 'websocket') return json({ error: 'Expected a WebSocket' }, 426);
+      return env.SOCIAL.get(env.SOCIAL.idFromName('hub')).fetch(req);
     }
 
     const social = url.pathname.match(/^\/social\/([a-z-]{2,20})$/);
@@ -266,7 +273,55 @@ export class SocialHubObject extends DurableObject<Env> {
       now: () => Date.now(),
       random: secureRandom,
       verifyIdToken: (t) => verifyFirebaseToken(t, env.FIREBASE_PROJECT_ID ?? ''),
+      poke: (ids) => this.poke(ids),
     });
+    // Keep-alive pings are answered without waking the object.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  /** A game's live connection (hibernates between messages, so idle sockets cost nothing). */
+  async fetch(req: Request): Promise<Response> {
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    if (typeof message !== 'string' || message.length > 1000) return ws.close(1009, 'Too big');
+    let msg: { t?: string; auth?: unknown };
+    try {
+      msg = JSON.parse(message);
+    } catch {
+      return;
+    }
+    if (msg.t !== 'hello') return;
+    const id = await this.hub.accountFor(msg.auth);
+    if (!id) return ws.close(4001, 'Not signed in');
+    ws.serializeAttachment({ id });
+    ws.send(JSON.stringify({ t: 'ready' }));
+  }
+
+  async webSocketClose(ws: WebSocket, code: number) {
+    try {
+      ws.close(code === 1005 ? 1000 : code);
+    } catch {
+      // Already closed.
+    }
+  }
+
+  private poke(ids: string[]) {
+    const want = new Set(ids);
+    const text = JSON.stringify({ t: 'poke' });
+    for (const ws of this.ctx.getWebSockets()) {
+      const who = (ws.deserializeAttachment() as { id?: string } | null)?.id;
+      if (!who || !want.has(who)) continue;
+      try {
+        ws.send(text);
+      } catch {
+        // Closing; nothing to do.
+      }
+    }
   }
 
   /** Returns the reply as JSON text. */

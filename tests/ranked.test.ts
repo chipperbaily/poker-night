@@ -122,7 +122,7 @@ describe('ranked rules', () => {
 });
 
 describe('ranked board', () => {
-  it('scores net big blinds with rebuy fees, needs 200 hands to place, and moves skill', async () => {
+  it('scores net big blinds with rebuy fees, needs RANKED_MIN_HANDS hands to place, and moves skill', async () => {
     const { call, register } = makeHub();
     const ann = await register('Ann');
     const bob = await register('Bob');
@@ -137,9 +137,9 @@ describe('ranked board', () => {
     expect(a.me.skill).toBeGreaterThan(START_SKILL);
 
     const board = await call<RankedBoardResponse>({ action: 'ranked-board', auth: ann.creds });
-    // Bob placed (200 hands); Ann has more chips but too few hands, so she's listed after him.
+    // Bob placed (enough hands); Ann has more chips but too few hands, so she's listed after him.
     expect(board.rows.map((r) => [r.name, r.qualified])).toEqual([['Bob', true], ['Ann', false]]);
-    expect(board.rows[0]).toMatchObject({ units: 100, hands: 200, people: 20 });
+    expect(board.rows[0]).toMatchObject({ units: RANKED_MIN_HANDS * 0.5, hands: RANKED_MIN_HANDS, people: Math.min(20, RANKED_MIN_HANDS) });
     expect(board.rows[1]).toMatchObject({ units: 40, rebuys: 2, me: true });
     expect(board.rows[0].skill).toBeGreaterThan(START_SKILL);
   });
