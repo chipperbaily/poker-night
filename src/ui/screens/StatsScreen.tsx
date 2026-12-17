@@ -87,7 +87,7 @@ export function StatsScreen({ profile: p, onBack, chat, onReset }: { profile: Pl
         <div className="modal-bg" onClick={() => setConfirmReset(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3>Start your record over?</h3>
-            <p>This erases your rating (back to 1,000), lifetime stats, achievements, rivalries, coach notebook and practice scores. <strong>It can't be undone.</strong></p>
+            <p>This erases your casual rating (back to 1,000), lifetime stats, achievements, rivalries, coach notebook and practice scores. <strong>It can't be undone.</strong></p>
             <p className="muted">Saved games and your settings are kept.</p>
             <div className="reset-btns">
               <button className="btn btn-fold" onClick={() => { onReset(); setConfirmReset(false); }}>Yes, reset everything</button>
@@ -99,6 +99,7 @@ export function StatsScreen({ profile: p, onBack, chat, onReset }: { profile: Pl
 
       <section className="stats-card">
         <div className="stats-rating">
+          <div className="muted small">Casual rating</div>
           <div className="big">⭐ {Math.round(p.rating).toLocaleString()} <span className="title">{ratingTitle(p.rating)}</span></div>
           <div className="muted">
             Peak {Math.round(p.peakRating).toLocaleString()}

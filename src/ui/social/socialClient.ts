@@ -49,6 +49,9 @@ function setCreds(c: Credentials | null) {
   if (c) localStorage.setItem(CREDS_KEY, JSON.stringify(c));
   else localStorage.removeItem(CREDS_KEY);
   set({ creds: c });
+  // The live connection speaks for one account: start it again as the new one (or not at all).
+  if (live) live.close(1000);
+  else if (c) setTimeout(connectLive, 0);
 }
 
 export function useSocial(): SocialState {
@@ -145,15 +148,69 @@ export function refresh(): Promise<void> {
   return inflight;
 }
 
+// ---- Live connection: the hub pokes this game when something changed for you (a new
+// friend, an invite, a friend sitting down), and the game checks in at once. The
+// 30-second check-ins below still run, so nothing is missed if the socket drops.
+
+let live: WebSocket | null = null;
+let liveRetry: ReturnType<typeof setTimeout> | null = null;
+let liveFails = 0;
+let livePing: ReturnType<typeof setInterval> | null = null;
+
+function connectLive() {
+  const base = roomServer();
+  if (!base || !state.creds || live || liveRetry || document.visibilityState !== 'visible' || typeof WebSocket === 'undefined') return;
+  let ws: WebSocket;
+  try {
+    ws = new WebSocket(`${base.replace(/^http/, 'ws')}/social/ws`);
+  } catch {
+    return;
+  }
+  live = ws;
+  ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', auth: state.creds }));
+  ws.onmessage = (e) => {
+    let msg: { t?: string };
+    try {
+      msg = JSON.parse(String(e.data));
+    } catch {
+      return;
+    }
+    if (msg.t === 'ready') {
+      liveFails = 0;
+      if (livePing) clearInterval(livePing);
+      // Mobile networks drop quiet sockets; a tiny ping keeps it open (answered without waking the server).
+      livePing = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('ping'), 45_000);
+    }
+    if (msg.t === 'poke') void refresh().catch(() => {});
+  };
+  ws.onclose = (e) => {
+    if (live === ws) live = null;
+    if (livePing) clearInterval(livePing);
+    livePing = null;
+    if (e.code === 4001) return; // Signed out: the next check-in sorts it out.
+    // Try again, waiting longer each time (up to a minute).
+    liveFails++;
+    liveRetry = setTimeout(() => {
+      liveRetry = null;
+      connectLive();
+    }, Math.min(60_000, 1000 * 2 ** Math.min(6, liveFails)));
+  };
+}
+
 let polling = false;
 /** Keep checking in while the page is visible. Call once at startup. */
 export function startSocialPolling() {
   if (polling) return;
   polling = true;
   const tick = () => {
-    if (state.creds && document.visibilityState === 'visible') void refresh().catch(() => {});
+    if (state.creds && document.visibilityState === 'visible') {
+      void refresh().catch(() => {});
+      connectLive();
+    }
   };
   tick();
+  // Your ranked bankroll lives on your account: fetch it, so Continue and Ranked use the latest.
+  if (state.creds) void rankedBoard().catch(() => {});
   setInterval(tick, POLL_MS);
   document.addEventListener('visibilitychange', tick);
 }
@@ -177,6 +234,18 @@ export async function rename(name: string) {
   // The same name at online tables.
   setOnlineName(r.account.name);
   set({ account: r.account });
+}
+
+/**
+ * Your name changed at a table: friends see the same name. Only if you have an
+ * account, and quietly (an offline or refused rename just keeps the old one).
+ */
+export function syncAccountName(name: string) {
+  const n = name.trim();
+  if (!state.creds || !state.account || !n || n === state.account.name) return;
+  void authed<{ account: MyAccount }>('rename', { name: n })
+    .then((r) => set({ account: r.account }))
+    .catch(() => {});
 }
 
 export function friendLink(code: string): string {
@@ -274,7 +343,7 @@ export function reportRankedHandOnce(key: string, units: number, opp: number, pe
   if (localStorage.getItem(LAST_RANKED) === key) return;
   localStorage.setItem(LAST_RANKED, key);
   void authed<{ me: RankedMe }>('ranked-hand', { units, opp, people })
-    .then((r) => set({ ranked: r.me }))
+    .then((r) => setRanked(r.me))
     .catch(() => {});
 }
 
@@ -282,12 +351,48 @@ export function reportRankedHandOnce(key: string, units: number, opp: number, pe
 export function reportRankedRebuy() {
   if (!state.creds) return;
   void authed<{ fee: number; me: RankedMe }>('ranked-rebuy')
-    .then((r) => set({ ranked: r.me }))
+    .then((r) => setRanked(r.me))
     .catch(() => {});
+}
+
+/** Your ranked standing from the server, keeping a bankroll change that hasn't been sent yet. */
+function setRanked(me: RankedMe) {
+  set({ ranked: stackToSend === null ? me : { ...me, week: { ...me.week, stack: stackToSend } } });
+}
+
+let stackTimer: ReturnType<typeof setTimeout> | null = null;
+let stackToSend: number | null = null;
+/**
+ * Your ranked bankroll changed at a solo ranked table: keep it on your account so
+ * it follows you to your other devices. Sent a moment later, once per burst of changes.
+ */
+export function reportRankedStack(stack: number) {
+  if (!state.creds || !Number.isFinite(stack)) return;
+  stackToSend = stack;
+  if (state.ranked) set({ ranked: { ...state.ranked, week: { ...state.ranked.week, stack } } });
+  if (stackTimer) return;
+  stackTimer = setTimeout(() => {
+    stackTimer = null;
+    const send = stackToSend;
+    stackToSend = null;
+    if (send === null) return;
+    void authed<{ me: RankedMe }>('ranked-stack', { stack: send })
+      .then((r) => setRanked(r.me))
+      .catch(() => {});
+  }, 1500);
+}
+
+/**
+ * This week's ranked bankroll: your account's when the server has answered, else this
+ * device's copy (offline, or online play not set up).
+ */
+export function accountBankroll(local: { stack: number; rebuys: number }): { stack: number; rebuys: number } {
+  const w = state.ranked?.week;
+  return w ? { stack: w.stack, rebuys: Math.max(w.rebuys, local.rebuys) } : local;
 }
 
 export async function rankedBoard(last = false): Promise<RankedBoardResponse> {
   const r = await authed<RankedBoardResponse>('ranked-board', { last });
-  set({ ranked: r.me });
+  setRanked(r.me);
   return r;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { SocialHub, Sql } from '../src/online/socialHub';
-import { RankedBoardResponse, RankedMe, SessionResponse } from '../src/online/social';
+import { Credentials, RankedBoardResponse, RankedMe, SessionResponse } from '../src/online/social';
 import { cleanSettings } from '../src/online/room';
 import { BotMeta } from '../src/bots';
 import {
@@ -122,7 +122,7 @@ describe('ranked rules', () => {
 });
 
 describe('ranked board', () => {
-  it('scores net big blinds with rebuy fees, needs 200 hands to place, and moves skill', async () => {
+  it('scores net big blinds with rebuy fees, needs RANKED_MIN_HANDS hands to place, and moves skill', async () => {
     const { call, register } = makeHub();
     const ann = await register('Ann');
     const bob = await register('Bob');
@@ -137,11 +137,31 @@ describe('ranked board', () => {
     expect(a.me.skill).toBeGreaterThan(START_SKILL);
 
     const board = await call<RankedBoardResponse>({ action: 'ranked-board', auth: ann.creds });
-    // Bob placed (200 hands); Ann has more chips but too few hands, so she's listed after him.
+    // Bob placed (enough hands); Ann has more chips but too few hands, so she's listed after him.
     expect(board.rows.map((r) => [r.name, r.qualified])).toEqual([['Bob', true], ['Ann', false]]);
-    expect(board.rows[0]).toMatchObject({ units: 100, hands: 200, people: 20 });
+    expect(board.rows[0]).toMatchObject({ units: RANKED_MIN_HANDS * 0.5, hands: RANKED_MIN_HANDS, people: Math.min(20, RANKED_MIN_HANDS) });
     expect(board.rows[1]).toMatchObject({ units: 40, rebuys: 2, me: true });
     expect(board.rows[0].skill).toBeGreaterThan(START_SKILL);
+  });
+
+  it('keeps the ranked bankroll on the account, topped up by a rebuy and fresh each week', async () => {
+    const { call, register, setNow } = makeHub(Date.UTC(2026, 11, 16, 12));
+    const ann = await register('Ann');
+    const fresh = await call<RankedBoardResponse>({ action: 'ranked-board', auth: ann.creds });
+    expect(fresh.me.week.stack).toBe(1000);
+    const s1 = await call<{ me: RankedMe }>({ action: 'ranked-stack', auth: ann.creds, stack: 1735.4 });
+    expect(s1.me.week.stack).toBe(1735);
+    // Another device (same account) sees it.
+    const link = await call<{ code: string }>({ action: 'link-code', auth: ann.creds });
+    const phone = await call<{ creds: Credentials }>({ action: 'redeem-link', code: link.code });
+    expect((await call<RankedBoardResponse>({ action: 'ranked-board', auth: phone.creds })).me.week.stack).toBe(1735);
+    await call({ action: 'ranked-stack', auth: ann.creds, stack: 0 });
+    const r = await call<{ me: RankedMe }>({ action: 'ranked-rebuy', auth: ann.creds });
+    expect(r.me.week.stack).toBe(1000);
+    await call({ action: 'ranked-stack', auth: ann.creds, stack: -50 });
+    expect((await call<RankedBoardResponse>({ action: 'ranked-board', auth: ann.creds })).me.week.stack).toBe(0);
+    setNow(Date.UTC(2026, 11, 22, 12));
+    expect((await call<RankedBoardResponse>({ action: 'ranked-board', auth: ann.creds })).me.week).toMatchObject({ stack: 1000, rebuys: 0 });
   });
 
   it('starts a new week from zero and a new season with a one-tier floor', async () => {

@@ -92,7 +92,7 @@ const TITLES: [number, string][] = [
   [1600, 'Legend'], [1400, 'Pro'], [1250, 'Shark'], [1100, 'Grinder'], [1000, 'Regular'], [900, 'Rookie'], [0, 'Fish'],
 ];
 /** Rank badges: the title for a rating, with its icon. */
-const RANK_ICONS: Record<string, string> = { Legend: '🏆', Pro: '🎖️', Shark: '🦈', Grinder: '⚙️', Regular: '🃏', Rookie: '🌱', Fish: '🐟' };
+const RANK_ICONS: Record<string, string> = { Legend: '🌟', Pro: '🎖️', Shark: '🦈', Grinder: '⚙️', Regular: '🃏', Rookie: '🌱', Fish: '🐟' };
 export interface Rank {
   title: string;
   icon: string;
@@ -127,7 +127,7 @@ export function sessionNet(s: GameSession): number {
 }
 
 /**
- * Update the profile after a finished hand. Wins against tougher bots count
+ * Update the profile after a finished hand. The ⭐ casual rating: wins against tougher bots count
  * for more, losses to them cost less. Going broke costs an extra 20 points,
  * so shoving every hand is a losing strategy for your rating too.
  */
@@ -158,9 +158,14 @@ export function recordHand(profile: PlayerProfile, s: GameSession): { profile: P
   p.sessionNets[s.id] = sessionNet(s);
   const ids = Object.keys(p.sessionNets);
   if (ids.length > 30) delete p.sessionNets[ids[0]];
-  p.rating = Math.max(100, p.rating + delta);
-  p.peakRating = Math.max(p.peakRating, p.rating);
-  p.ratingHistory = [...p.ratingHistory, Math.round(p.rating)].slice(-200);
+  // The ⭐ casual rating counts casual play only; ranked hands move your ranked skill instead
+  // (your stats above still count every hand).
+  if (s.settings.play === 'ranked') delta = 0;
+  else {
+    p.rating = Math.max(100, p.rating + delta);
+    p.peakRating = Math.max(p.peakRating, p.rating);
+    p.ratingHistory = [...p.ratingHistory, Math.round(p.rating)].slice(-200);
+  }
   p.style = s.model.players['human'] ?? p.style;
 
   // Per-game results, hand types, streaks and coach grades.

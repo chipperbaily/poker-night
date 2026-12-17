@@ -34,7 +34,7 @@ import { SidePanel } from '../components/SidePanel';
 import type { RoomInfo } from '../../online/protocol';
 import { EmoteButton, Standings, useEmotes } from '../online/extras';
 import { useEscape } from '../components/useEscape';
-import { reportHandOnce, reportRankedHandOnce, reportRankedRebuy, useSocial } from '../social/socialClient';
+import { ensureAccount, rankedBoard, reportHandOnce, reportRankedStack, reportRankedHandOnce, reportRankedRebuy, socialAvailable, useSocial } from '../social/socialClient';
 
 interface Props {
   initial: GameSession;
@@ -113,7 +113,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     // either side of it doesn't flash "Down to..." and "Promoted to..." hand after hand.
     if (!up && rankOf(profile.rating + 10).title === lastRank.current) return;
     lastRank.current = r.title;
-    if (!online) flash(up ? `${r.icon} Promoted to ${r.title}!` : `${r.icon} Down to ${r.title}. Win it back!`);
+    // Ranked tables announce ranked tiers instead (below), so the two ladders don't get mixed up.
+    if (!online && !isRanked(session.settings)) flash(up ? `${r.icon} Promoted to ${r.title}!` : `${r.icon} Down to ${r.title}. Win it back!`);
   }, [profile.rating]); // eslint-disable-line react-hooks/exhaustive-deps
   // Newly earned achievements pop up for a few seconds.
   useEffect(() => {
@@ -124,6 +125,25 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
   // Ranked: fixed rules, Real table mode always on, results count toward the ranked board and your skill rating.
   const ranked = isRanked(session.settings);
   const social = useSocial();
+  // Ranked: make sure this device has an account (a ranked room joined from a link may be the
+  // first thing you ever do), or your ranked hands wouldn't count; and show your tier.
+  useEffect(() => {
+    if (!ranked || !socialAvailable()) return;
+    void ensureAccount()
+      .then(() => rankedBoard())
+      .catch(() => {});
+  }, [ranked]);
+  // Ranked: moving up (or down) a tier is announced at the table.
+  const lastTier = useRef<number | null>(null);
+  useEffect(() => {
+    const t = social.ranked?.tier;
+    if (!ranked || t === undefined) return;
+    const before = lastTier.current;
+    lastTier.current = t;
+    if (before === null || before === t) return;
+    const tier = TIERS[t];
+    flash(t > before ? `${tier.icon} Up to ${tier.name}! Your table gets tougher next game.` : `${tier.icon} Down to ${tier.name}. Win it back!`);
+  }, [ranked, social.ranked?.tier]); // eslint-disable-line react-hooks/exhaustive-deps
   // Each finished hand counts toward the weekly friends leaderboard (if you've set up Friends):
   // the ranked board for ranked hands, the casual board for the rest.
   const doneHand = session.game.hand?.phase === 'complete' ? session.game.hand : null;
@@ -146,15 +166,19 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     // A game started last week doesn't carry into this week's fresh bankroll.
     if (bank.week !== weekOf(session.createdAt)) return;
     saveBankroll({ ...bank, stack: myStack });
+    // ...and on your account, so it follows you to your other devices.
+    reportRankedStack(myStack);
   }, [ranked, myStack]); // eslint-disable-line react-hooks/exhaustive-deps
-  const weekRebuys = ranked && !online ? loadBankroll().rebuys : 0;
+  // Rebuys this week: the most this device or your account knows of (the fee follows your
+  // account, so a fresh bankroll on a second device doesn't get the free rebuy again).
+  const weekRebuys = ranked && !online ? Math.max(loadBankroll().rebuys, social.ranked?.week.rebuys ?? 0) : 0;
   const nextRebuyFee = ranked ? rebuyFeeDollars((online ? social.ranked?.week.rebuys ?? 0 : weekRebuys) + 1) : 0;
   const rebuyNow = () => {
     if (ranked) {
       if (!online) {
         const bank = loadBankroll();
-        g.rebuy(bank.rebuys);
-        saveBankroll({ ...bank, rebuys: bank.rebuys + 1 });
+        g.rebuy(weekRebuys);
+        saveBankroll({ ...bank, rebuys: weekRebuys + 1 });
       } else g.rebuy();
       reportRankedRebuy();
     } else g.rebuy();
@@ -239,7 +263,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     const label = allIn ? `All-in ${money(me.stack)}` : `${legal.isOpeningBet ? 'Bet' : 'Raise to'} ${money(a.type === 'raise' ? a.to : 0)}`;
     setPending({ action: a, label });
   };
-  const [tourOpen, setTourOpen] = useState(() => !getTourDone());
+  // Not in online rooms: people are waiting on you there. It opens at your next solo game instead.
+  const [tourOpen, setTourOpen] = useState(() => !online && !getTourDone());
   const insightIdle = !hand ? 'Waiting for the deal' : me.status === 'folded' ? 'You folded this hand' : !inHand ? 'Sitting out' : undefined;
   // After everyone folds you can choose to see what the winner had.
   const [peekHand, setPeekHand] = useState<number | null>(null);
@@ -362,8 +387,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               {online.room.paused ? '▶' : '⏸'}<span className="hide-narrow">{online.room.paused ? ' Resume' : ' Pause'}</span>
             </button>
           )}
-          {online ? null : (
-            <span className="topbar-stat" title="Your rating. Win steadily to climb; going broke costs points.">
+          {online || ranked ? null : (
+            <span className="topbar-stat" title="Your casual rating. Win steadily to climb; going broke costs points. Ranked games have their own tiers.">
               ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
             </span>
           )}
@@ -373,7 +398,11 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
           {ranked ? (
             <span className="topbar-stat ranked-badge" title="Ranked: classic games, fixed $5/$10 stakes, Real table mode (no coach, hints or undo). Counts toward the ranked board and your skill rating.">
               🏆<span className="hide-phone"> Ranked</span>
-              {social.ranked && <span className="muted hide-narrow"> {TIERS[social.ranked.tier].icon} {social.ranked.skill.toLocaleString()}</span>}
+              {social.ranked && (
+                <span className="ranked-tier-tag">
+                  {' '}{TIERS[social.ranked.tier].icon}<span className="hide-narrow"> {social.ranked.skill.toLocaleString()}</span>
+                </span>
+              )}
             </span>
           ) : (
             <>
@@ -402,7 +431,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             thinking={tableReplay ? null : g.thinking}
             peekSeat={tableReplay ? null : peekSeat}
             rivals={profile.rivals}
-            myRating={profile.rating}
+            myRating={ranked ? undefined : profile.rating}
             tellNotes={profile.tellNotes}
             corner={!tableReplay && coachOn && humanTurn && legal ? <CoachBox advice={advice} /> : !tableReplay && g.humanDrawTurn && drawSuggest ? <div id="draw-coach-slot" /> : null}
             cornerLeft={insightEl}
@@ -607,7 +636,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
       )}
 
       {toast && <div className="toast">{toast}</div>}
-      {tourOpen && <Tour onDone={() => { setTourDone(); setTourOpen(false); }} />}
+      {tourOpen && <Tour ranked={isRanked(session.settings)} online={!!online} onDone={() => { setTourDone(); setTourOpen(false); }} />}
     </div>
     </WildContext.Provider>
   );

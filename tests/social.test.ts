@@ -19,6 +19,7 @@ function nodeSql(): Sql {
 function makeHub(start = Date.UTC(2026, 11, 17, 12)) {
   let now = start;
   let seed = 1;
+  const poked: string[][] = [];
   const tokens: Record<string, { uid: string; email: string }> = { 'tok-ann': { uid: 'g-ann', email: 'ann@example.com' }, 'tok-bob': { uid: 'g-bob', email: 'bob@example.com' } };
   const hub = new SocialHub({
     sql: nodeSql(),
@@ -28,13 +29,34 @@ function makeHub(start = Date.UTC(2026, 11, 17, 12)) {
       return seed / 2147483647;
     },
     verifyIdToken: async (t) => tokens[t] ?? null,
+    poke: (ids) => poked.push(ids),
   });
   const call = <T>(body: object) => hub.handle(body) as Promise<T>;
   const register = async (name: string) => (await call<SessionResponse>({ action: 'register', name }));
-  return { hub, call, register, tick: (ms: number) => (now += ms), at: () => now };
+  return { hub, call, register, poked, tick: (ms: number) => (now += ms), at: () => now };
 }
 
 describe('social hub', () => {
+  it('pokes the other side when something changes for them', async () => {
+    const { call, register, poked, hub } = makeHub();
+    const ann = await register('Ann');
+    const bob = await register('Bob');
+    expect(await hub.accountFor(ann.creds)).toBe(ann.account.id);
+    expect(await hub.accountFor({ id: ann.account.id, key: 'nope' })).toBeNull();
+    await call({ action: 'me', auth: bob.creds });
+    poked.length = 0;
+    await call({ action: 'add-friend', auth: ann.creds, code: bob.account.code });
+    expect(poked).toEqual([[bob.account.id]]);
+    await call({ action: 'invite', auth: ann.creds, friendIds: [bob.account.id], room: '12345', game: 'Omaha' });
+    expect(poked.at(-1)).toEqual([bob.account.id]);
+    // Bob sits down at a table: Ann hears at once. Checking in again from the same table doesn't poke.
+    poked.length = 0;
+    await call({ action: 'me', auth: bob.creds, room: '12345' });
+    expect(poked).toEqual([[ann.account.id]]);
+    await call({ action: 'me', auth: bob.creds, room: '12345' });
+    expect(poked).toEqual([[ann.account.id]]);
+  });
+
   it('weeks run Monday to Sunday (UTC)', () => {
     expect(weekKey(Date.UTC(2026, 11, 17))).toBe('2026-W51');
     expect(weekKey(Date.UTC(2026, 11, 20, 23))).toBe('2026-W51'); // Sunday

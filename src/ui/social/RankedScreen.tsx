@@ -9,7 +9,7 @@ import { loadBankroll } from '../../storage/ranked';
 import { useEscape } from '../components/useEscape';
 import { money } from '../describe';
 import { RankedBoard, RankedStanding } from './RankedBoard';
-import { ensureAccount, rankedBoard, socialAvailable, useSocial } from './socialClient';
+import { accountBankroll, ensureAccount, rankedBoard, socialAvailable, useSocial } from './socialClient';
 
 interface Props {
   onBack: () => void;
@@ -32,11 +32,13 @@ export function RankedScreen({ onBack, onPlay }: Props) {
       .then(() => rankedBoard())
       .catch((e) => setError(e.message));
   }, []);
-  const bank = loadBankroll();
+  // Your account's bankroll when the server has answered (it follows you between devices).
+  const bank = accountBankroll(loadBankroll());
   const tier = s.ranked?.tier ?? 0;
   const lineup = TIERS[tier].lineup;
   const busted = bank.stack <= 0;
-  const fee = rebuyFeeDollars(bank.rebuys + 1);
+  const rebuys = bank.rebuys;
+  const fee = rebuyFeeDollars(rebuys + 1);
   const play = () => {
     localStorage.setItem(LAST_GAME, game);
     onPlay(game);
@@ -68,7 +70,7 @@ export function RankedScreen({ onBack, onPlay }: Props) {
         </p>
         <p className="small">
           This week's bankroll: <b>{money(Math.max(0, bank.stack))}</b>
-          {bank.rebuys > 0 && <span className="muted"> · {bank.rebuys} rebuy{bank.rebuys === 1 ? '' : 's'}</span>}
+          {rebuys > 0 && <span className="muted"> · {rebuys} rebuy{rebuys === 1 ? '' : 's'}</span>}
           {busted && <> · you're out of chips</>}
         </p>
         <div className="setup-btns">
@@ -88,7 +90,7 @@ export function RankedScreen({ onBack, onPlay }: Props) {
           <li>Real table mode is always on: no coach, odds, hints, peeking at folded hands or undo.</li>
           <li>Every Monday everyone's bankroll resets to $1,000 and the weekly board starts again. The board ranks your net for the week, counting every rebuy.</li>
           <li>Rebuy whenever you run out. The first rebuy each week is free; after that each costs a little more (10% of a buy-in, then 20%, up to 50%).</li>
-          <li>You need {RANKED_MIN_HANDS} ranked hands in a week to place on the board, so one lucky night can't top it.</li>
+          <li>You need {RANKED_MIN_HANDS} ranked hands in a week to place on the board, so one lucky hand can't top it.</li>
           <li>Your skill rating never resets. It rises when you beat what's expected against your opponents, so beating Hard bots (rated {BOT_SKILL.hard}) or people counts for more than beating Medium ones ({BOT_SKILL.medium}).</li>
           <li>Tiers ({TIERS.map((t) => `${t.icon} ${t.name}`).join(', ')}) follow your skill and run in monthly seasons. A bad month costs you one tier at most. Higher tiers seat more Hard bots.</li>
           <li>Ranked rooms with friends count too, marked 👥 on the board.</li>

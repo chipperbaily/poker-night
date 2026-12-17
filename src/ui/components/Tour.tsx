@@ -2,16 +2,28 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useEscape } from './useEscape';
 
 /** A short first-visit tour: a spotlight on each part of the screen with one line about it. */
-const STEPS: { sel?: string[]; title: string; text: string }[] = [
-  { title: "Welcome to Chipper's Poker Night", text: 'You against the bots. Each one has its own style, and they learn how you play. This takes 20 seconds.' },
-  { sel: ['[data-seat="0"]'], title: 'This is you', text: 'On your turn, Fold is on your left and Check or Call on your right.' },
-  { sel: ['.dock .action-bar', '.dock'], title: 'Bet and raise', text: 'Raise lives in this panel, with quick sizes and a slider. All-ins and big bets can be undone for a couple of seconds.' },
-  { sel: ['.coach-toggle'], title: 'Coach and Real table', text: 'The coach shows your chances and a suggested play. Real turns every hint off for a true table feel.' },
-  { sel: ['.side-panel'], title: 'Hand log, history and chat', text: 'Follow each hand, replay old ones with coach tips, and read the table talk.' },
-  { sel: ['.topbar > button:first-child'], title: 'Home and back', text: '☰ jumps to the home screen and back to your game. Your game saves itself after every hand. Save slots and Switch games are in ⚙ Settings, and this tour is under ?.' },
-];
+type Step = { sel?: string[]; title: string; text: string };
+/**
+ * The steps for the kind of table you're at. Ranked tables have no coach or
+ * undo, so the tour doesn't promise them there.
+ */
+function stepsFor(ranked: boolean, online: boolean): Step[] {
+  return [
+    { title: "Welcome to Chipper's Poker Night", text: online ? 'An online room: friends play against each other, and bots fill the empty seats. This takes 20 seconds.' : ranked ? 'A ranked table: you against bots picked for your tier. Every hand counts toward your week. This takes 20 seconds.' : 'You against the bots. Each one has its own style, and they learn how you play. This takes 20 seconds.' },
+    { sel: ['[data-seat="0"]'], title: 'This is you', text: 'On your turn, Fold is on your left and Check or Call on your right.' },
+    { sel: ['.dock .action-bar', '.dock'], title: 'Bet and raise', text: ranked ? 'Raise lives in this panel, with quick sizes and a slider.' : 'Raise lives in this panel, with quick sizes and a slider. All-ins and big bets can be undone for a couple of seconds.' },
+    ranked
+      ? { sel: ['.ranked-badge'], title: 'Ranked', text: 'Ranked plays like a real table: no coach, hints or undo. Your tier and skill rating are here; see the board under 🏆 Ranked on the home screen.' }
+      : { sel: ['.coach-toggle'], title: 'Coach and Real table', text: 'The coach shows your chances and a suggested play. Real turns every hint off for a true table feel.' },
+    { sel: ['.side-panel'], title: 'Hand log, history and chat', text: ranked ? 'Follow each hand, replay old ones, and read the table talk.' : 'Follow each hand, replay old ones with coach tips, and read the table talk.' },
+    online
+      ? { sel: ['.topbar > button:first-child'], title: 'The room', text: '☰ opens the room: invite friends, see who is here, or leave. This tour is under ?.' }
+      : { sel: ['.topbar > button:first-child'], title: 'Home and back', text: '☰ jumps to the home screen and back to your game. Your game saves itself after every hand. Save slots and Switch games are in ⚙ Settings, and this tour is under ?.' },
+  ];
+}
 
-export function Tour({ onDone }: { onDone: () => void }) {
+export function Tour({ onDone, ranked = false, online = false }: { onDone: () => void; ranked?: boolean; online?: boolean }) {
+  const STEPS = stepsFor(ranked, online);
   const [i, setI] = useState(0);
   useEscape(onDone);
   const [box, setBox] = useState<DOMRect | null>(null);
