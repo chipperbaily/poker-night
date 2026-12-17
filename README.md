@@ -38,7 +38,7 @@ Everything you play is **🎲 Casual** unless you pick **🏆 Ranked** on the ho
 
 - **Casual:** every game, fun variations and wild cards, any stakes, the coach, undo and free rebuys. No ranked skill or tier (your ⭐ rating on the home screen still moves). Its weekly friends board is just for fun: most won, most hands, biggest pot.
 - **Ranked:** classic games only (Hold'em, Short Deck, Omaha, Omaha Hi-Lo, Stud, Draw), fixed $5/$10 with each game's usual betting, Real table mode forced on (no coach, hints, peeking or undo). Solo ranked tables seat a fixed bot lineup for your tier, and the bots start fresh, so everyone faces the same table.
-- **Weekly bankroll:** $1,000 every Monday (00:00 UTC), carried from one ranked game to the next all week. Rebuy any time you're out: the first rebuy each week is free, then each costs 10%, 20%... (up to 50%) of a buy-in, taken off your week.
+- **Weekly bankroll:** $1,000 every Monday (00:00 UTC), carried from one ranked game to the next all week, on your account (so your phone and PC share it). Rebuy any time you're out: the first rebuy each week is free, then each costs 10%, 20%... (up to 50%) of a buy-in, taken off your week.
 - **Ranked board:** your net for the week in big blinds (shown in dollars), every rebuy counted, with rebuys, 🤖/👥 hands and tier next to each name. You place after 200 ranked hands in the week.
 - **Skill rating** never resets. Each hand moves it by how much you beat what's expected against those opponents (Easy bots 1000, Medium 1200, Hard 1400, people 1450), so farming weak tables barely moves it.
 - **Tiers** 🥉 Bronze → 🥈 Silver → 🥇 Gold → 💠 Platinum → 💎 Diamond follow your skill in monthly seasons; a bad month costs one tier at most. Higher tiers seat more Hard bots.

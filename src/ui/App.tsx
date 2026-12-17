@@ -15,7 +15,7 @@ import { OnlineScreen } from './online/OnlineScreen';
 import { roomFromUrl } from './online/connection';
 import { FriendsScreen } from './social/FriendsScreen';
 import { InviteToast } from './social/InviteToast';
-import { friendFromUrl, reportRankedRebuy, startSocialPolling, useSocial } from './social/socialClient';
+import { accountBankroll, friendFromUrl, reportRankedRebuy, startSocialPolling, useSocial } from './social/socialClient';
 
 /** What the browser's history remembers for each screen. */
 interface NavState {
@@ -115,12 +115,13 @@ export function App() {
 
   /** A ranked game at your tier, with this week's bankroll (rebuying first if it's empty). */
   const startRanked = (variantId: string) => {
-    const bank = loadBankroll();
+    // Your account's bankroll (it follows you between devices), or this device's if offline.
+    const bank = { ...loadBankroll(), ...accountBankroll(loadBankroll()) };
     const last = lastSettings();
     let session = createRankedSession({ playerName: last.playerName, botDelayMs: last.botDelayMs, variantId }, social.ranked?.tier ?? 0, bank.stack);
     if (bank.stack <= 0) {
       // The fee follows your account's rebuys this week, so a second device doesn't start over.
-      const rebuys = Math.max(bank.rebuys, social.ranked?.week.rebuys ?? 0);
+      const rebuys = bank.rebuys;
       session = rebuyHuman(session, rebuys);
       saveBankroll({ ...bank, stack: session.game.seats[0].stack, rebuys: rebuys + 1 });
       reportRankedRebuy();
@@ -135,6 +136,9 @@ export function App() {
     // Ranked chips live in this week's bankroll, not in saves: a saved copy, or a ranked game from an
     // earlier week, sits you down at a fresh ranked table with the bankroll you have now.
     if (isRanked(session.settings) && (slot !== 'auto' || weekKey(session.createdAt) !== weekKey(Date.now()))) return startRanked(session.game.config.variantId);
+    // A ranked game left on this device while you played on another: your bankroll has moved on,
+    // so sit down at a fresh ranked table with it instead of the old chips.
+    if (isRanked(session.settings) && social.ranked && Math.round(session.game.seats[0].stack) !== Math.round(social.ranked.week.stack)) return startRanked(session.game.config.variantId);
     go({ name: 'game', session, key: Date.now() });
   };
 

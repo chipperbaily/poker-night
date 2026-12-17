@@ -34,7 +34,7 @@ import { SidePanel } from '../components/SidePanel';
 import type { RoomInfo } from '../../online/protocol';
 import { EmoteButton, Standings, useEmotes } from '../online/extras';
 import { useEscape } from '../components/useEscape';
-import { ensureAccount, rankedBoard, reportHandOnce, reportRankedHandOnce, reportRankedRebuy, socialAvailable, useSocial } from '../social/socialClient';
+import { ensureAccount, rankedBoard, reportHandOnce, reportRankedStack, reportRankedHandOnce, reportRankedRebuy, socialAvailable, useSocial } from '../social/socialClient';
 
 interface Props {
   initial: GameSession;
@@ -166,6 +166,8 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
     // A game started last week doesn't carry into this week's fresh bankroll.
     if (bank.week !== weekOf(session.createdAt)) return;
     saveBankroll({ ...bank, stack: myStack });
+    // ...and on your account, so it follows you to your other devices.
+    reportRankedStack(myStack);
   }, [ranked, myStack]); // eslint-disable-line react-hooks/exhaustive-deps
   // Rebuys this week: the most this device or your account knows of (the fee follows your
   // account, so a fresh bankroll on a second device doesn't get the free rebuy again).

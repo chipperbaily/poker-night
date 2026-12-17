@@ -154,6 +154,8 @@ export function startSocialPolling() {
     if (state.creds && document.visibilityState === 'visible') void refresh().catch(() => {});
   };
   tick();
+  // Your ranked bankroll lives on your account: fetch it, so Continue and Ranked use the latest.
+  if (state.creds) void rankedBoard().catch(() => {});
   setInterval(tick, POLL_MS);
   document.addEventListener('visibilitychange', tick);
 }
@@ -286,7 +288,7 @@ export function reportRankedHandOnce(key: string, units: number, opp: number, pe
   if (localStorage.getItem(LAST_RANKED) === key) return;
   localStorage.setItem(LAST_RANKED, key);
   void authed<{ me: RankedMe }>('ranked-hand', { units, opp, people })
-    .then((r) => set({ ranked: r.me }))
+    .then((r) => setRanked(r.me))
     .catch(() => {});
 }
 
@@ -294,12 +296,48 @@ export function reportRankedHandOnce(key: string, units: number, opp: number, pe
 export function reportRankedRebuy() {
   if (!state.creds) return;
   void authed<{ fee: number; me: RankedMe }>('ranked-rebuy')
-    .then((r) => set({ ranked: r.me }))
+    .then((r) => setRanked(r.me))
     .catch(() => {});
+}
+
+/** Your ranked standing from the server, keeping a bankroll change that hasn't been sent yet. */
+function setRanked(me: RankedMe) {
+  set({ ranked: stackToSend === null ? me : { ...me, week: { ...me.week, stack: stackToSend } } });
+}
+
+let stackTimer: ReturnType<typeof setTimeout> | null = null;
+let stackToSend: number | null = null;
+/**
+ * Your ranked bankroll changed at a solo ranked table: keep it on your account so
+ * it follows you to your other devices. Sent a moment later, once per burst of changes.
+ */
+export function reportRankedStack(stack: number) {
+  if (!state.creds || !Number.isFinite(stack)) return;
+  stackToSend = stack;
+  if (state.ranked) set({ ranked: { ...state.ranked, week: { ...state.ranked.week, stack } } });
+  if (stackTimer) return;
+  stackTimer = setTimeout(() => {
+    stackTimer = null;
+    const send = stackToSend;
+    stackToSend = null;
+    if (send === null) return;
+    void authed<{ me: RankedMe }>('ranked-stack', { stack: send })
+      .then((r) => setRanked(r.me))
+      .catch(() => {});
+  }, 1500);
+}
+
+/**
+ * This week's ranked bankroll: your account's when the server has answered, else this
+ * device's copy (offline, or online play not set up).
+ */
+export function accountBankroll(local: { stack: number; rebuys: number }): { stack: number; rebuys: number } {
+  const w = state.ranked?.week;
+  return w ? { stack: w.stack, rebuys: Math.max(w.rebuys, local.rebuys) } : local;
 }
 
 export async function rankedBoard(last = false): Promise<RankedBoardResponse> {
   const r = await authed<RankedBoardResponse>('ranked-board', { last });
-  set({ ranked: r.me });
+  setRanked(r.me);
   return r;
 }

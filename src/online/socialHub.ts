@@ -34,7 +34,7 @@ import {
   weekKey,
 } from './social';
 import { CODE_RE } from './protocol';
-import { floorAfter, RANKED_MIN_HANDS, rebuyFeeBB, seasonEnds, seasonKey, shownTier, START_SKILL, updateSkill } from '../session/ranked';
+import { floorAfter, RANKED_MIN_HANDS, RANKED_STACK, rebuyFeeBB, seasonEnds, seasonKey, shownTier, START_SKILL, updateSkill } from '../session/ranked';
 import type { RankedBoardResponse, RankedMe, RankedRow } from './social';
 
 type Value = string | number | null;
@@ -103,12 +103,16 @@ interface RankedWeekDb {
   rebuys: number;
   fees: number;
   best: number;
+  /** The week's bankroll; null until it first changes ($1,000). */
+  stack: number | null;
 }
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Most hands one account can add to one board in a week (keeps a stuck client from flooding it). */
 const MAX_WEEKLY_HANDS = 20000;
 const MAX_PENDING_INVITES = 30;
+/** A ranked bankroll can't be reported above this (a whole table's chips many times over). */
+const MAX_RANKED_STACK = 1_000_000;
 /** Codes are short, so tries are limited: nobody can work through them all to add strangers. */
 const MAX_ADD_TRIES_PER_HOUR = 30;
 
@@ -127,6 +131,8 @@ const cleanGame = (raw: unknown): string | null => (typeof raw === 'string' && r
 export class SocialHub {
   constructor(private d: HubDeps) {
     for (const q of SCHEMA) d.sql.exec(q);
+    // The ranked bankroll moved from each device to the account (added after ranked_week).
+    if (!this.rows<{ name: string }>('PRAGMA table_info(ranked_week)').some((c) => c.name === 'stack')) d.sql.exec('ALTER TABLE ranked_week ADD COLUMN stack REAL');
     // Friend codes used to be six letters and digits: give any old ones a five-digit number.
     for (const a of this.rows<{ id: string; code: string }>('SELECT id, code FROM accounts')) {
       if (!FRIEND_CODE_RE.test(a.code)) d.sql.exec('UPDATE accounts SET code = ? WHERE id = ?', this.freeFriendCode(), a.id);
@@ -337,8 +343,20 @@ export class SocialHub {
         const week = weekKey(now);
         const w = this.rankedWeek(a.id, week);
         const fee = rebuyFeeBB(w.rebuys + 1);
-        this.d.sql.exec('UPDATE ranked_week SET rebuys = rebuys + 1, fees = fees + ?, units = units - ? WHERE account = ? AND week = ?', fee, fee, a.id, week);
+        // A rebuy tops you back up to a full buy-in.
+        this.d.sql.exec('UPDATE ranked_week SET rebuys = rebuys + 1, fees = fees + ?, units = units - ?, stack = MAX(COALESCE(stack, ?), ?) WHERE account = ? AND week = ?', fee, fee, RANKED_STACK, RANKED_STACK, a.id, week);
         return { fee, me: this.rankedMe(a.id, now) };
+      }
+      case 'ranked-stack': {
+        // Your chips behind at a solo ranked table, sent as they change (chips already in a pot
+        // aren't counted, so walking away from a hand you're losing doesn't get them back).
+        const a = await this.auth(req.auth);
+        const stack = Number(req.stack);
+        if (!Number.isFinite(stack)) throw new SocialError('Bad report.');
+        const week = weekKey(now);
+        this.rankedWeek(a.id, week);
+        this.d.sql.exec('UPDATE ranked_week SET stack = ? WHERE account = ? AND week = ?', Math.max(0, Math.min(MAX_RANKED_STACK, Math.round(stack))), a.id, week);
+        return { me: this.rankedMe(a.id, now) };
       }
       case 'ranked-board':
         return this.rankedBoard(await this.auth(req.auth), req, now);
@@ -391,10 +409,11 @@ export class SocialHub {
     }
     for (const w of this.rows<RankedWeekDb>('SELECT * FROM ranked_week WHERE account = ?', from)) {
       this.d.sql.exec(
-        `INSERT INTO ranked_week (account, week, units, hands, people, rebuys, fees, best) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        // The bankroll: the account you sign in to keeps its own, if it has played that week.
+        `INSERT INTO ranked_week (account, week, units, hands, people, rebuys, fees, best, stack) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (account, week) DO UPDATE SET units = units + excluded.units, hands = hands + excluded.hands, people = people + excluded.people,
-           rebuys = rebuys + excluded.rebuys, fees = fees + excluded.fees, best = MAX(best, excluded.best)`,
-        into, w.week, w.units, w.hands, w.people, w.rebuys, w.fees, w.best,
+           rebuys = rebuys + excluded.rebuys, fees = fees + excluded.fees, best = MAX(best, excluded.best), stack = COALESCE(stack, excluded.stack)`,
+        into, w.week, w.units, w.hands, w.people, w.rebuys, w.fees, w.best, w.stack,
       );
     }
     // The account you sign in to keeps its own rating; a guest's moves over only if it has none.
@@ -491,7 +510,7 @@ export class SocialHub {
       hands: r.hands,
       season: r.season,
       seasonEnds: seasonEnds(now),
-      week: { units: round1(w?.units ?? 0), hands: w?.hands ?? 0, people: w?.people ?? 0, rebuys: w?.rebuys ?? 0, fees: w?.fees ?? 0 },
+      week: { units: round1(w?.units ?? 0), hands: w?.hands ?? 0, people: w?.people ?? 0, rebuys: w?.rebuys ?? 0, fees: w?.fees ?? 0, stack: w?.stack ?? RANKED_STACK },
     };
   }
 
@@ -525,7 +544,7 @@ export class SocialHub {
       .map(rowOf)
       // Players with enough hands first, then by net.
       .sort((x, y) => Number(y.qualified) - Number(x.qualified) || y.units - x.units || y.hands - x.hands);
-    if (!rows.some((r) => r.me)) rows.push(rowOf({ account: a.id, week, units: 0, hands: 0, people: 0, rebuys: 0, fees: 0, best: 0 }));
+    if (!rows.some((r) => r.me)) rows.push(rowOf({ account: a.id, week, units: 0, hands: 0, people: 0, rebuys: 0, fees: 0, best: 0, stack: null }));
     const last = this.one<RankedWeekDb>(
       `SELECT * FROM ranked_week WHERE week = ? AND hands >= ? AND account IN (${marks}) ORDER BY units DESC LIMIT 1`,
       previousWeekKey(now),

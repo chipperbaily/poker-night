@@ -133,7 +133,8 @@ export interface RankedMe {
   hands: number;
   season: string;
   seasonEnds: number;
-  week: { units: number; hands: number; people: number; rebuys: number; fees: number };
+  /** This week; `stack` is your ranked bankroll (chips you carry from table to table, on any device). */
+  week: { units: number; hands: number; people: number; rebuys: number; fees: number; stack: number };
 }
 
 export interface RankedRow {
@@ -187,6 +188,7 @@ export type SocialRequest =
   | { action: 'ranked-hand'; auth: Credentials; units: number; opp: number; people?: boolean }
   /** A ranked rebuy: counts toward the week, and the 2nd one on costs a fee. */
   | { action: 'ranked-rebuy'; auth: Credentials }
+  | { action: 'ranked-stack'; auth: Credentials; stack: number }
   | { action: 'ranked-board'; auth: Credentials; last?: boolean };
 
-export const SOCIAL_ACTIONS = ['register', 'me', 'rename', 'add-friend', 'remove-friend', 'invite', 'answer-invite', 'report', 'leaderboard', 'link-code', 'redeem-link', 'firebase', 'sign-out', 'ranked-hand', 'ranked-rebuy', 'ranked-board'] as const;
+export const SOCIAL_ACTIONS = ['register', 'me', 'rename', 'add-friend', 'remove-friend', 'invite', 'answer-invite', 'report', 'leaderboard', 'link-code', 'redeem-link', 'firebase', 'sign-out', 'ranked-hand', 'ranked-rebuy', 'ranked-stack', 'ranked-board'] as const;

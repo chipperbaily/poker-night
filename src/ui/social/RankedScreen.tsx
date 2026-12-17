@@ -9,7 +9,7 @@ import { loadBankroll } from '../../storage/ranked';
 import { useEscape } from '../components/useEscape';
 import { money } from '../describe';
 import { RankedBoard, RankedStanding } from './RankedBoard';
-import { ensureAccount, rankedBoard, socialAvailable, useSocial } from './socialClient';
+import { accountBankroll, ensureAccount, rankedBoard, socialAvailable, useSocial } from './socialClient';
 
 interface Props {
   onBack: () => void;
@@ -32,11 +32,12 @@ export function RankedScreen({ onBack, onPlay }: Props) {
       .then(() => rankedBoard())
       .catch((e) => setError(e.message));
   }, []);
-  const bank = loadBankroll();
+  // Your account's bankroll when the server has answered (it follows you between devices).
+  const bank = accountBankroll(loadBankroll());
   const tier = s.ranked?.tier ?? 0;
   const lineup = TIERS[tier].lineup;
   const busted = bank.stack <= 0;
-  const rebuys = Math.max(bank.rebuys, s.ranked?.week.rebuys ?? 0);
+  const rebuys = bank.rebuys;
   const fee = rebuyFeeDollars(rebuys + 1);
   const play = () => {
     localStorage.setItem(LAST_GAME, game);
