@@ -30,7 +30,7 @@ Texas Hold'em, Short Deck (flush beats full house), Omaha, Omaha Hi-Lo (split hi
 
 ## Friends and the weekly leaderboard
 
-**👫 Friends & leaderboard** on the home screen. You get a friend code (like `K7Q-M2P`) and a link to send; a friend who opens the link or types the code is added on both sides. Friends show as online, and when they're sitting in a room there's a **Join** button. In a room's invite box (lobby or 📲 during play), **Invite** pings a friend: an invite pops up on their screen wherever they are in the game. **🏆 This week** ranks you and your friends by big blinds won this week (all poker, each game, and blackjack in dollars), resetting every Monday 00:00 UTC, with last week's winner shown. Your account starts as a guest on each device; sign in with Google or email (once Firebase is set up, see [worker/README.md](worker/README.md)) or use a one-time code under **Account** to use it on another device.
+**👫 Friends & leaderboard** on the home screen. You get a five-digit friend code (like `48213`) and a link to send; a friend who opens the link or types the code is added on both sides. Friends show as online, and when they're sitting in a room there's a **Join** button. In a room's invite box (lobby or 📲 during play), **Invite** pings a friend: an invite pops up on their screen wherever they are in the game. **🏆 This week** ranks you and your friends by big blinds won this week (all poker, each game, and blackjack in dollars), resetting every Monday 00:00 UTC, with last week's winner shown. Your account starts as a guest on each device; sign in with Google or email (once Firebase is set up, see [worker/README.md](worker/README.md)) or use a one-time code under **Account** to use it on another device.
 
 ## Playing
 

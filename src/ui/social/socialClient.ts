@@ -183,7 +183,7 @@ export function friendLink(code: string): string {
 
 export function friendFromUrl(): string | null {
   const c = new URLSearchParams(location.search).get('friend');
-  return c && /^[A-Za-z0-9-]{6,8}$/.test(c) ? c : null;
+  return c && /^\d{5}$/.test(c) ? c : null;
 }
 
 // ---- Invites

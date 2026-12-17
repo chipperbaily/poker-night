@@ -8,9 +8,10 @@
  * one-time link code, brings the same account to another device.
  */
 
-/** Friend codes: 6 letters/digits, no look-alikes (0/O, 1/I/L). Shown as ABC-DEF. */
+/** Letters and digits for ids (no look-alikes such as 0/O and 1/I/L). */
 export const FRIEND_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-export const FRIEND_CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
+/** Friend codes are five-digit numbers, 10000-99999. */
+export const FRIEND_CODE_RE = /^[1-9]\d{4}$/;
 /** One-time codes for bringing your account to another device. */
 export const LINK_CODE_RE = /^\d{6}$/;
 export const MAX_SOCIAL_NAME = 16;
@@ -29,12 +30,11 @@ export const BLACKJACK = 'blackjack';
 const BOARD_RE = /^[a-z0-9-]{2,24}$/;
 export const isBoard = (b: unknown): b is string => typeof b === 'string' && BOARD_RE.test(b);
 
-/** Tidy a friend code as typed ("abc-def", "abc def") into ABCDEF, or null. */
+/** Tidy a friend code as typed ("12 345") into 12345, or null. */
 export function normalizeFriendCode(raw: string): string | null {
-  const c = raw.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  const c = raw.replace(/[\s-]/g, '');
   return FRIEND_CODE_RE.test(c) ? c : null;
 }
-export const showFriendCode = (c: string) => `${c.slice(0, 3)}-${c.slice(3)}`;
 
 /** The week a moment belongs to, e.g. "2026-W51" (ISO weeks: Monday to Sunday, UTC). */
 export function weekKey(ms: number): string {
@@ -67,7 +67,7 @@ export interface Credentials {
 export interface MyAccount {
   id: string;
   name: string;
-  /** Friend code, ABCDEF. */
+  /** Friend code, five digits. */
   code: string;
   /** Signed in with Google or email: shown so you know which. */
   email: string | null;

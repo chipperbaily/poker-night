@@ -4,7 +4,7 @@
  * (name, Google/email sign-in, moving to another device).
  */
 import { useEffect, useState } from 'react';
-import { ALL_POKER, BLACKJACK, LeaderboardResponse, LINK_CODE_RE, normalizeFriendCode, showFriendCode } from '../../online/social';
+import { ALL_POKER, BLACKJACK, LeaderboardResponse, LINK_CODE_RE, normalizeFriendCode } from '../../online/social';
 import { QrCode } from '../components/ShareDialog';
 import { useEscape } from '../components/useEscape';
 import {
@@ -98,7 +98,7 @@ function FriendsTab({ addCode, onJoinRoom }: { addCode: string | null; onJoinRoo
 
   const add = async (raw = code) => {
     const c = normalizeFriendCode(raw);
-    if (!c) return setMsg({ ok: false, text: 'Friend codes are 6 letters and numbers, like ABC-123.' });
+    if (!c) return setMsg({ ok: false, text: 'Friend codes are 5 digits, like 12345.' });
     setBusy(true);
     setMsg(null);
     try {
@@ -133,10 +133,10 @@ function FriendsTab({ addCode, onJoinRoom }: { addCode: string | null; onJoinRoo
 
       <section className="friends-card">
         <h3>Your friend code</h3>
-        <div className="friend-code">{showFriendCode(me.code)}</div>
+        <div className="friend-code">{me.code}</div>
         <div className="invite-btns">
           {canShare && (
-            <button className="btn btn-raise" onClick={() => navigator.share({ title: "Chipper's Poker Night", text: `Add me as a friend on Chipper's Poker Night: ${showFriendCode(me.code)}`, url: link }).catch(() => {})}>
+            <button className="btn btn-raise" onClick={() => navigator.share({ title: "Chipper's Poker Night", text: `Add me as a friend on Chipper's Poker Night: ${me.code}`, url: link }).catch(() => {})}>
               📤 Send my code
             </button>
           )}
@@ -163,7 +163,7 @@ function FriendsTab({ addCode, onJoinRoom }: { addCode: string | null; onJoinRoo
       <section className="friends-card">
         <h3>Add a friend</h3>
         <div className="join-row">
-          <input className="friend-code-input" value={code} maxLength={8} placeholder="ABC-123" onChange={(e) => setCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && add()} aria-label="Friend code" autoCapitalize="characters" autoComplete="off" />
+          <input className="friend-code-input" value={code} inputMode="numeric" maxLength={5} placeholder="12345" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => e.key === 'Enter' && add()} aria-label="Friend code" autoComplete="off" />
           <button className="btn btn-raise" disabled={busy || !code.trim()} onClick={() => add()}>{busy ? 'Adding…' : 'Add'}</button>
         </div>
         {msg && <div className={msg.ok ? 'friends-ok' : 'online-error'}>{msg.text}</div>}
