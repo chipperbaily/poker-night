@@ -13,6 +13,8 @@ interface Props {
   /** Setting up an online room instead of a game against bots. */
   online?: boolean;
   busy?: boolean;
+  /** Offered among the fun variations: opens the Blackjack table (not poker, so it has no settings here). */
+  onBlackjack?: () => void;
 }
 
 const STAKES = [
@@ -35,7 +37,7 @@ function Choice<T extends string | number>({ value, options, onChange }: { value
   );
 }
 
-export function NewGameScreen({ initial, onStart, onBack, online, busy }: Props) {
+export function NewGameScreen({ initial, onStart, onBack, online, busy, onBlackjack }: Props) {
   const [s, setS] = useState<GameSettings>({ ...DEFAULT_SETTINGS, ...initial });
   const [turnSeconds, setTurnSeconds] = useState<number>(DEFAULT_TURN_SECONDS);
   useEscape(onBack);
@@ -109,6 +111,7 @@ export function NewGameScreen({ initial, onStart, onBack, online, busy }: Props)
         wild={s.wild}
         onWild={(w) => set('wild', w)}
         betting={(id) => bettingFor(s, id)}
+        onBlackjack={online ? undefined : onBlackjack}
       />
       <div className="field">
         <span>Betting in {getVariant(s.variantId).name}</span>

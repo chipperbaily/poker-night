@@ -11,3 +11,4 @@ export * from './fastEval';
 export * from './lowHand';
 export * from './wild';
 export * from './lowball';
+export * from './blackjack';
