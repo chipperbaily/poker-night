@@ -1,6 +1,6 @@
 /**
  * 👫 Friends: your friend code and link, adding friends, who's online and
- * where (with Join), this week's friends leaderboard, and your account
+ * where (with Join), phone notifications, this week's friends leaderboard, and your account
  * (name, Google/email sign-in, moving to another device).
  */
 import { useEffect, useState } from 'react';
@@ -23,6 +23,7 @@ import {
   useSocial,
 } from './socialClient';
 import { RankedBoard } from './RankedBoard';
+import { NotifyCard } from './NotifyCard';
 import { sendPasswordReset, signInAvailable, signInWithEmail, signInWithGoogle } from './firebase';
 
 type Tab = 'friends' | 'ranked' | 'board' | 'account';
@@ -196,6 +197,8 @@ function FriendsTab({ addCode, onJoinRoom }: { addCode: string | null; onJoinRoo
           </div>
         ))}
       </section>
+
+      <NotifyCard />
     </>
   );
 }

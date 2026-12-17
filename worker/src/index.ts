@@ -10,7 +10,9 @@
  *   POST /social/:action      friends, invites and leaderboards (src/online/social.ts),
  *                             all kept by one SocialHubObject
  *   GET  /social/ws           live connection for friends: first message { t: 'hello', auth };
- *                             the hub sends { t: 'poke' } when something changed for you
+ *                             the hub sends { t: 'poke' } when something changed for you.
+ *                             Accounts with no live connection get phone notifications
+ *                             (web push) for invites and friends sitting down instead.
  */
 import { DurableObject } from 'cloudflare:workers';
 import { CODE_RE, CreateRoomRequest, parseClientMsg, ServerMsg } from '../../src/online/protocol';
@@ -274,6 +276,10 @@ export class SocialHubObject extends DurableObject<Env> {
       random: secureRandom,
       verifyIdToken: (t) => verifyFirebaseToken(t, env.FIREBASE_PROJECT_ID ?? ''),
       poke: (ids) => this.poke(ids),
+      // Phone notifications go straight to each browser's push service.
+      fetch: (url, init) => fetch(url, init),
+      isLive: (id) => this.isLive(id),
+      defer: (job) => ctx.waitUntil(job),
     });
     // Keep-alive pings are answered without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
@@ -308,6 +314,11 @@ export class SocialHubObject extends DurableObject<Env> {
     } catch {
       // Already closed.
     }
+  }
+
+  /** Has this account got the game open and showing? (The game closes its live connection when it's hidden.) */
+  private isLive(id: string): boolean {
+    return this.ctx.getWebSockets().some((ws) => (ws.deserializeAttachment() as { id?: string } | null)?.id === id);
   }
 
   private poke(ids: string[]) {

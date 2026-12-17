@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: 22
       - if: steps.check.outputs.ready == 'yes'
-        run: npm ci && npm test -- tests/online.test.ts tests/social.test.ts
+        run: npm ci && npm test -- tests/online.test.ts tests/social.test.ts tests/push.test.ts
       - if: steps.check.outputs.ready == 'yes'
         working-directory: worker
         run: npm ci && npx tsc

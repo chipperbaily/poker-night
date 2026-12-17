@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRankedSession, createSession, DEFAULT_SETTINGS, GameSession, GameSettings, emptyProfile, isRanked, PlayerProfile, rebuyHuman, TablePreset, TIERS, weekKey } from '../session';
 import { loadBankroll, saveBankroll } from '../storage/ranked';
 import { RankedScreen } from './social/RankedScreen';
@@ -143,6 +143,21 @@ export function App() {
   };
 
   const joinRoom = (code: string) => go({ name: 'online', code, join: true });
+  // Tapping a phone notification while the game is already open (public/sw.js): go to that room.
+  const onNotice = useRef<(room: string) => void>(() => {});
+  onNotice.current = (room) => {
+    if (screen.name === 'online' && screen.code === room) return;
+    joinRoom(room);
+  };
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMsg = (e: MessageEvent) => {
+      const m = e.data as { t?: string; room?: unknown } | null;
+      if (m?.t === 'open-room' && typeof m.room === 'string' && /^\d{5}$/.test(m.room)) onNotice.current(m.room);
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg);
+  }, []);
   // A friend's invite pops up on every screen except the room it's for.
   const toast = <InviteToast currentRoom={social.room} onJoin={joinRoom} />;
   return (

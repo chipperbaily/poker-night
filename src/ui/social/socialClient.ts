@@ -8,7 +8,7 @@
  * friends you're online and brings in their invites.
  */
 import { useSyncExternalStore } from 'react';
-import { ALL_POKER, BLACKJACK, Credentials, FriendInfo, InviteInfo, LeaderboardResponse, MeResponse, MyAccount, RankedBoardResponse, RankedMe, SessionResponse } from '../../online/social';
+import { ALL_POKER, BLACKJACK, Credentials, FriendInfo, PushPrefs, InviteInfo, LeaderboardResponse, MeResponse, MyAccount, RankedBoardResponse, RankedMe, SessionResponse } from '../../online/social';
 import { getVariant } from '../../engine';
 import { loadProfile } from '../../storage/profile';
 import { getOnlineName, roomServer, setOnlineName } from '../online/connection';
@@ -52,6 +52,8 @@ function setCreds(c: Credentials | null) {
   // The live connection speaks for one account: start it again as the new one (or not at all).
   if (live) live.close(1000);
   else if (c) setTimeout(connectLive, 0);
+  // Phone notifications follow this device to the account it now uses.
+  if (c) void resendPush();
 }
 
 export function useSocial(): SocialState {
@@ -188,6 +190,7 @@ function connectLive() {
     if (livePing) clearInterval(livePing);
     livePing = null;
     if (e.code === 4001) return; // Signed out: the next check-in sorts it out.
+    if (e.code === HIDDEN_CLOSE) return; // Put away: it opens again when the game is back in view.
     // Try again, waiting longer each time (up to a minute).
     liveFails++;
     liveRetry = setTimeout(() => {
@@ -197,13 +200,23 @@ function connectLive() {
   };
 }
 
+/**
+ * The game closes its live connection while it's hidden (another app, a locked phone), so
+ * the server knows to send a phone notification instead of relying on the in-game toast.
+ */
+const HIDDEN_CLOSE = 4100;
+
 let polling = false;
 /** Keep checking in while the page is visible. Call once at startup. */
 export function startSocialPolling() {
   if (polling) return;
   polling = true;
   const tick = () => {
-    if (state.creds && document.visibilityState === 'visible') {
+    if (document.visibilityState !== 'visible') {
+      if (live) live.close(HIDDEN_CLOSE, 'Hidden');
+      return;
+    }
+    if (state.creds) {
       void refresh().catch(() => {});
       connectLive();
     }
@@ -211,6 +224,8 @@ export function startSocialPolling() {
   tick();
   // Your ranked bankroll lives on your account: fetch it, so Continue and Ranked use the latest.
   if (state.creds) void rankedBoard().catch(() => {});
+  // Browsers renew push subscriptions now and then: keep the server's copy current.
+  if (state.creds) setTimeout(() => void resendPush(), 3000);
   setInterval(tick, POLL_MS);
   document.addEventListener('visibilitychange', tick);
 }
@@ -314,6 +329,8 @@ export async function signInWithToken(idToken: string) {
 
 /** Sign out on this device only; a fresh guest account starts next time you open Friends. */
 export async function signOut() {
+  // No more pings for that account on this device.
+  await disablePush().catch(() => {});
   await authed('sign-out').catch(() => {});
   setCreds(null);
   set({ account: null, friends: [], invites: [] });
@@ -395,4 +412,103 @@ export async function rankedBoard(last = false): Promise<RankedBoardResponse> {
   const r = await authed<RankedBoardResponse>('ranked-board', { last });
   setRanked(r.me);
   return r;
+}
+
+// ---- Phone notifications (web push): a ping when a friend invites you or sits down at a
+// table, even with the game closed. The service worker (public/sw.js) shows them.
+
+const PUSH_KEY = 'holdem.push';
+
+export type PushSupport =
+  /** Ready to turn on (or already on). */
+  | 'ok'
+  /** iPhone/iPad: only works from the Home Screen app. */
+  | 'ios-home'
+  /** The browser said no earlier: only its site settings can change that. */
+  | 'blocked'
+  /** This browser (or this copy of the game) can't do it. */
+  | 'none';
+
+export function pushSupport(): PushSupport {
+  if (typeof window === 'undefined' || !socialAvailable()) return 'none';
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  if (ios && !standalone) return 'ios-home';
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'none';
+  if (Notification.permission === 'denied') return 'blocked';
+  return 'ok';
+}
+
+/** This device's notification choices, or null if they're off. */
+export function loadPushPrefs(): PushPrefs | null {
+  try {
+    const p = JSON.parse(localStorage.getItem(PUSH_KEY) ?? 'null');
+    return p && typeof p.invites === 'boolean' && typeof p.sits === 'boolean' ? p : null;
+  } catch {
+    return null;
+  }
+}
+
+async function pushRegistration(): Promise<ServiceWorkerRegistration> {
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) throw new SocialApiError('Notifications work in the installed game (or the website), not in this test copy.', 0);
+  return reg;
+}
+
+function sendSubscription(sub: PushSubscription, prefs: PushPrefs) {
+  const j = sub.toJSON();
+  return authed('push-subscribe', { sub: { endpoint: j.endpoint, keys: j.keys }, prefs });
+}
+
+/**
+ * Turn notifications on (or change which ones). Call it straight from a tap: phones only
+ * show the "Allow notifications?" question in answer to one.
+ */
+export async function enablePush(prefs: PushPrefs): Promise<void> {
+  const asked = Notification.requestPermission();
+  await ensureAccount();
+  if ((await asked) !== 'granted') throw new SocialApiError('Notifications were not allowed. You can allow them in your browser or phone settings for this site.', 0);
+  const reg = await pushRegistration();
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { publicKey } = await api<{ publicKey: string }>('push-key');
+    try {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(publicKey) });
+    } catch {
+      throw new SocialApiError("This device wouldn't set up notifications. Try again in a moment.", 0);
+    }
+  }
+  await sendSubscription(sub, prefs);
+  localStorage.setItem(PUSH_KEY, JSON.stringify(prefs));
+}
+
+export async function disablePush(): Promise<void> {
+  const had = loadPushPrefs();
+  localStorage.removeItem(PUSH_KEY);
+  if (!had || !('serviceWorker' in navigator)) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return;
+  if (state.creds) await authed('push-unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
+  await sub.unsubscribe().catch(() => {});
+}
+
+/** After switching accounts (or if the browser renewed it): tell the server this device's subscription again. */
+async function resendPush() {
+  const prefs = loadPushPrefs();
+  if (!prefs || !('serviceWorker' in navigator) || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) await sendSubscription(sub, prefs);
+  } catch {
+    // Tried again at the next start.
+  }
+}
+
+function urlBase64ToBytes(text: string): Uint8Array<ArrayBuffer> {
+  const s = atob(text.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (text.length % 4)) % 4));
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
 }
