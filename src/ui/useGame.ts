@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDrawTurn, getLegalActions, getVariant, PlayerAction } from '../engine';
 import { BotMeta, getBotAction, getBotDraw, getCharacter, getPersonality, tendencies } from '../bots';
 import { HandCategory } from '../engine';
-import { Achievement, act, addChat, rivalryLabel, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, queueNextGame, rebuyHuman, recordHand, recordTournament } from '../session';
+import { Achievement, act, addChat, rivalryLabel, advanceHand, drawCards, GameSession, handInProgress, HUMAN_SEAT, nextHand, PlayerProfile, queueNextGame, rebuyHuman, recordHand, recordTournament, isRanked, rankedPatch } from '../session';
 import { ChatService, sayTrue } from '../chat/chat';
 import { handFacts, lineProblem } from '../chat/handFacts';
 import { SaveStore, SlotId } from '../storage/saves';
@@ -160,11 +160,13 @@ export function useGame(
     setRatingDelta(null);
     setSession((cur) => nextHand(cur));
   }, []);
-  const rebuy = useCallback(() => setSession((cur) => rebuyHuman(cur)), []);
+  /** `weekRebuys`: ranked rebuys already made this week (sets the rebuy fee). */
+  const rebuy = useCallback((weekRebuys?: number) => setSession((cur) => rebuyHuman(cur, weekRebuys)), []);
   const pickNextGame = useCallback((variantId: string | null) => setSession((cur) => queueNextGame(cur, variantId)), []);
   const saveTo = useCallback((slot: SlotId) => store.save(slot, latest.current), [store]);
   const updateSettings = useCallback(
-    (patch: Partial<GameSession['settings']>) => setSession((cur) => ({ ...cur, settings: { ...cur.settings, ...patch } })),
+    // Ranked tables keep their fixed rules whatever is asked for.
+    (patch: Partial<GameSession['settings']>) => setSession((cur) => ({ ...cur, settings: isRanked(cur.settings) ? rankedPatch(cur.settings, patch) : { ...cur.settings, ...patch } })),
     [],
   );
 

@@ -6,3 +6,4 @@ export * from './rating';
 export * from './achievements';
 export * from './practice';
 export * from './replay';
+export * from './ranked';

@@ -9,7 +9,7 @@
 import { NewPlayer, getDrawTurn, getLegalActions, getVariant, listBettingStructures, listVariants, newSeat, rebuy as engineRebuy, Rng, setSeat, wildAllowed, WILD_OPTIONS, WildId } from '../engine';
 import { emptyModel, getBotAction, getBotDraw } from '../bots';
 import {
-  act, addChat, advanceHand, BOT_SPEEDS, DEFAULT_SETTINGS, drawCards, GameSession, GameSettings, gameLabel, handInProgress, makeBot, nextHand, queueNextGame, tableSession,
+  act, addChat, advanceHand, BOT_SPEEDS, DEFAULT_SETTINGS, drawCards, GameSession, GameSettings, gameLabel, handInProgress, makeBot, nextHand, queueNextGame, rankedSettings, tableSession,
 } from '../session';
 import { cleanName, ClientMsg, Standing, DEFAULT_TURN_SECONDS, LIVE_SETTINGS, MAX_SEATS, RoomInfo, RoomSummary, ServerMsg, TURN_CHOICES } from './protocol';
 import { seatMapper, seatView } from './view';
@@ -91,6 +91,12 @@ export function createRoomData(code: string, settings: GameSettings, turnSeconds
 
 /** Settings from a player, checked and clamped so a bad value can't break the table. */
 export function cleanSettings(raw: Partial<GameSettings>): GameSettings {
+  const s = cleanCasual(raw);
+  // Ranked rooms: classic games, $5/$10, $1,000, usual betting, no wild cards. The owner still picks seats and bot level.
+  return raw.play === 'ranked' ? rankedSettings({ ...s, lineup: undefined }, 0, true) : { ...s, play: 'casual' };
+}
+
+function cleanCasual(raw: Partial<GameSettings>): GameSettings {
   const d = DEFAULT_SETTINGS;
   const int = (v: unknown, lo: number, hi: number, def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : def);
   const variants = listVariants().map((v) => v.id);
@@ -151,7 +157,7 @@ export class Room {
       code: this.data.code,
       started: !!this.data.session,
       players: humans,
-      game: gameLabel(this.data.settings.variantId, this.data.settings.bettingId),
+      game: `${this.data.settings.play === 'ranked' ? '🏆 ' : ''}${gameLabel(this.data.settings.variantId, this.data.settings.bettingId)}`,
       full: !this.canSeatNewcomer(),
     };
   }
@@ -709,5 +715,5 @@ export class Room {
 /** Shown in the lobby: the game the host picked. */
 export function describeSettings(s: GameSettings): string {
   const game = getVariant(s.variantId).name;
-  return `${game} · ${s.bettingId.replace('-', ' ')} · $${s.smallBlind}/$${s.bigBlind} · ${s.mode === 'tournament' ? 'Tournament' : 'Cash'} · $${s.startingStack.toLocaleString()} each`;
+  return `${s.play === 'ranked' ? '🏆 Ranked · ' : ''}${game} · ${s.bettingId.replace('-', ' ')} · $${s.smallBlind}/$${s.bigBlind} · ${s.mode === 'tournament' ? 'Tournament' : 'Cash'} · $${s.startingStack.toLocaleString()} each`;
 }

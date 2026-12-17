@@ -8,7 +8,7 @@
  * friends you're online and brings in their invites.
  */
 import { useSyncExternalStore } from 'react';
-import { ALL_POKER, BLACKJACK, Credentials, FriendInfo, InviteInfo, LeaderboardResponse, MeResponse, MyAccount, SessionResponse } from '../../online/social';
+import { ALL_POKER, BLACKJACK, Credentials, FriendInfo, InviteInfo, LeaderboardResponse, MeResponse, MyAccount, RankedBoardResponse, RankedMe, SessionResponse } from '../../online/social';
 import { getVariant } from '../../engine';
 import { loadProfile } from '../../storage/profile';
 import { getOnlineName, roomServer, setOnlineName } from '../online/connection';
@@ -26,6 +26,8 @@ export interface SocialState {
   offline: boolean;
   /** The online room you're in right now, if any. */
   room: string | null;
+  /** Your ranked standing, once fetched (updated after each ranked hand). */
+  ranked: RankedMe | null;
 }
 
 function loadCreds(): Credentials | null {
@@ -37,7 +39,7 @@ function loadCreds(): Credentials | null {
   }
 }
 
-let state: SocialState = { creds: loadCreds(), account: null, friends: [], invites: [], weekEnds: 0, offline: false, room: null };
+let state: SocialState = { creds: loadCreds(), account: null, friends: [], invites: [], weekEnds: 0, offline: false, room: null, ranked: null };
 const listeners = new Set<() => void>();
 function set(patch: Partial<SocialState>) {
   state = { ...state, ...patch };
@@ -81,7 +83,7 @@ async function api<T>(action: string, body: object = {}): Promise<T> {
     // This device's key no longer works (signed out elsewhere, or the account was folded into another).
     if (res.status === 401 && action !== 'firebase') {
       setCreds(null);
-      set({ account: null, friends: [], invites: [] });
+      set({ account: null, friends: [], invites: [], ranked: null });
     }
     throw new SocialApiError(data?.error ?? `Server error ${res.status}`, res.status);
   }
@@ -258,4 +260,34 @@ export function reportHandOnce(key: string, variantId: string, net: number, bigB
   if (localStorage.getItem(LAST_REPORT) === key) return;
   localStorage.setItem(LAST_REPORT, key);
   reportResult(variantId, net / bigBlind);
+}
+
+// ---- Ranked
+
+const LAST_RANKED = 'holdem.social.lastRanked';
+/**
+ * Report a finished ranked hand once: net big blinds and the average skill of
+ * the opponents dealt in. The hub updates your skill rating, tier and week.
+ */
+export function reportRankedHandOnce(key: string, units: number, opp: number, people: boolean) {
+  if (!state.creds || !Number.isFinite(units)) return;
+  if (localStorage.getItem(LAST_RANKED) === key) return;
+  localStorage.setItem(LAST_RANKED, key);
+  void authed<{ me: RankedMe }>('ranked-hand', { units, opp, people })
+    .then((r) => set({ ranked: r.me }))
+    .catch(() => {});
+}
+
+/** A ranked rebuy (the hub works out the fee from this week's count). */
+export function reportRankedRebuy() {
+  if (!state.creds) return;
+  void authed<{ fee: number; me: RankedMe }>('ranked-rebuy')
+    .then((r) => set({ ranked: r.me }))
+    .catch(() => {});
+}
+
+export async function rankedBoard(last = false): Promise<RankedBoardResponse> {
+  const r = await authed<RankedBoardResponse>('ranked-board', { last });
+  set({ ranked: r.me });
+  return r;
 }

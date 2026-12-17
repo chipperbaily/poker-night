@@ -36,13 +36,15 @@ export function NextGameRow({ session, onPick, onMore }: { session: GameSession;
             </option>
           ))}
         </optgroup>
-        <optgroup label="🎉 Fun variations">
-          {groupVariants().fun.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-        </optgroup>
+        {session.settings.play !== 'ranked' && (
+          <optgroup label="🎉 Fun variations">
+            {groupVariants().fun.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
       <button className="btn btn-small" onClick={onMore} title="Game switching options">
         ⋯
@@ -144,6 +146,7 @@ export function GameSwitchDialog({
           wild={wild}
           onWild={setWild}
           betting={(id) => bettingFor(settings, id)}
+          ranked={settings.play === 'ranked'}
         />
         <div className="switch-foot">
           <button type="button" className="btn" onClick={cancel}>
@@ -175,6 +178,7 @@ export function GameChoices({
   onWild: setWild,
   betting,
   onBlackjack,
+  ranked,
 }: {
   heading: string;
   game: string;
@@ -189,6 +193,8 @@ export function GameChoices({
   betting: (variantId: string) => string;
   /** New game only: a Blackjack card among the fun variations, which opens its own table. */
   onBlackjack?: () => void;
+  /** Ranked: classic games only, no wild cards. */
+  ranked?: boolean;
 }) {
   const [help, setHelp] = useState<null | 'games' | 'modes' | 'wild'>(null);
   const toggleMix = (id: string) => {
@@ -228,6 +234,7 @@ export function GameChoices({
             </button>
           </span>
           <div className="game-grid">{groups.classic.map(pick)}</div>
+          {ranked ? <small className="muted">🏆 Ranked counts the classic games only. Fun variations and wild cards are in Casual.</small> : (
           <FunFold count={groups.fun.length + (onBlackjack ? 1 : 0)} startOpen={getVariant(next).fun}>
             <div className="game-grid">
               {groups.fun.map(pick)}
@@ -240,6 +247,7 @@ export function GameChoices({
               )}
             </div>
           </FunFold>
+          )}
           {help === 'games' && (
             <div className="help-pop" ref={showHelp}>
               <p className="muted">{getVariant(next).summary}</p>
@@ -281,12 +289,14 @@ export function GameChoices({
           <div className="field">
             <span>Games in the mix</span>
             <div className="mix-list">{groups.classic.map(mixBox)}</div>
+            {!ranked && (
             <FunFold count={groups.fun.length} startOpen={groups.fun.some((v) => mix.includes(v.id))}>
               <div className="mix-list fun-mix">{groups.fun.map(mixBox)}</div>
             </FunFold>
+            )}
           </div>
         )}
-        <WildPicker
+        {!ranked && <WildPicker
           value={wild}
           variantId={next}
           games={mode === 'fixed' ? [next] : [...new Set([next, ...mix])]}
@@ -296,8 +306,8 @@ export function GameChoices({
               {help === 'wild' ? 'Less' : 'More about this'}
             </button>
           }
-        />
-        {help === 'wild' && (
+        />}
+        {!ranked && help === 'wild' && (
           <div className="help-pop" ref={showHelp}>
             {WILD_HELP[wild ?? 'none'].map((t) => (
               <p key={t}>{t}</p>

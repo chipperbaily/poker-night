@@ -1361,3 +1361,20 @@ table.lb-table td.neg { color: var(--red); font-weight: 700; }
 .invite-toast-btns { display: flex; gap: 6px; }
 .invite-pill { position: fixed; top: calc(env(safe-area-inset-top) + 52px); right: 8px; z-index: 390; background: var(--panel-2); color: var(--text); border: 1px solid var(--gold); border-radius: 999px; padding: 5px 12px; font-size: 0.85em; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5); }
 .friends-card input { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 10px; }
+
+/* Ranked */
+.ranked-badge { color: var(--gold); border: 1px solid var(--gold); border-radius: 12px; padding: 2px 8px; white-space: nowrap; }
+.mode-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mode-pick .game-pick.on.ranked-pick { border-color: var(--gold); }
+.tier-badge { white-space: nowrap; }
+.ranked-card { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--gold); border-radius: 12px; background: rgba(0, 0, 0, 0.25); max-width: 640px; margin: 0 auto 14px; }
+.ranked-head { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.ranked-tier { font-size: 1.6em; font-weight: 700; }
+.ranked-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.ranked-stats > div span { display: block; font-weight: 700; font-size: 1.1em; }
+.tier-ladder { display: flex; gap: 4px; flex-wrap: wrap; font-size: 0.85em; }
+.tier-ladder span { padding: 2px 8px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.15); }
+.tier-ladder span.on { border-color: var(--gold); color: var(--gold); }
+.lb-table tr.lb-unqualified { opacity: 0.65; }
+.room-mode-tag { font-size: 0.8em; padding: 1px 6px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.25); white-space: nowrap; }
+.room-mode-tag.ranked { border-color: var(--gold); color: var(--gold); }

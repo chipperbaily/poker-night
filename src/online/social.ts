@@ -7,6 +7,7 @@
  * key kept in that browser). Signing in with Google or email (Firebase), or a
  * one-time link code, brings the same account to another device.
  */
+import { weekKey } from '../session/ranked';
 
 /** Letters and digits for ids (no look-alikes such as 0/O and 1/I/L). */
 export const FRIEND_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -37,14 +38,7 @@ export function normalizeFriendCode(raw: string): string | null {
 }
 
 /** The week a moment belongs to, e.g. "2026-W51" (ISO weeks: Monday to Sunday, UTC). */
-export function weekKey(ms: number): string {
-  const d = new Date(ms);
-  const day = (d.getUTCDay() + 6) % 7; // Monday = 0
-  const thursday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day + 3));
-  const yearStart = Date.UTC(thursday.getUTCFullYear(), 0, 1);
-  const week = 1 + Math.floor((thursday.getTime() - yearStart) / (7 * 86400000));
-  return `${thursday.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-}
+export { weekKey };
 
 /** When the current week's leaderboard resets (next Monday 00:00 UTC). */
 export function weekEnds(ms: number): number {
@@ -122,6 +116,53 @@ export interface LeaderboardResponse {
   weekEnds: number;
 }
 
+// ---- Ranked
+
+/** Your ranked standing: the skill rating (never resets), this season's tier and this week's result. */
+export interface RankedMe {
+  skill: number;
+  /** Index into TIERS (src/session/ranked.ts). */
+  tier: number;
+  /** Highest tier reached this season. */
+  peak: number;
+  /** This season you can't drop below this tier. */
+  floor: number;
+  /** The tier you finished last season with, if you played ranked then. */
+  lastTier: number | null;
+  /** Lifetime ranked hands. */
+  hands: number;
+  season: string;
+  seasonEnds: number;
+  week: { units: number; hands: number; people: number; rebuys: number; fees: number };
+}
+
+export interface RankedRow {
+  id: string;
+  name: string;
+  /** Net this week in big blinds, rebuy fees taken off. */
+  units: number;
+  hands: number;
+  /** Hands played at tables with other people (the rest were against bots). */
+  people: number;
+  rebuys: number;
+  best: number;
+  tier: number;
+  skill: number;
+  /** Played enough hands this week to place. */
+  qualified: boolean;
+  me: boolean;
+}
+
+export interface RankedBoardResponse {
+  week: string;
+  weekEnds: number;
+  minHands: number;
+  rows: RankedRow[];
+  me: RankedMe;
+  /** Last week's ranked winner among you and your friends (only players who qualified). */
+  lastWinner: { name: string; units: number; rebuys: number } | null;
+}
+
 /** Sent back when signing in or linking a device switches this device to an account. */
 export interface SessionResponse {
   creds: Credentials;
@@ -141,6 +182,11 @@ export type SocialRequest =
   | { action: 'link-code'; auth: Credentials }
   | { action: 'redeem-link'; auth?: Credentials; code: string }
   | { action: 'firebase'; auth: Credentials; idToken: string }
-  | { action: 'sign-out'; auth: Credentials };
+  | { action: 'sign-out'; auth: Credentials }
+  /** A finished ranked hand: net big blinds, and the average skill of the opponents dealt in. */
+  | { action: 'ranked-hand'; auth: Credentials; units: number; opp: number; people?: boolean }
+  /** A ranked rebuy: counts toward the week, and the 2nd one on costs a fee. */
+  | { action: 'ranked-rebuy'; auth: Credentials }
+  | { action: 'ranked-board'; auth: Credentials; last?: boolean };
 
-export const SOCIAL_ACTIONS = ['register', 'me', 'rename', 'add-friend', 'remove-friend', 'invite', 'answer-invite', 'report', 'leaderboard', 'link-code', 'redeem-link', 'firebase', 'sign-out'] as const;
+export const SOCIAL_ACTIONS = ['register', 'me', 'rename', 'add-friend', 'remove-friend', 'invite', 'answer-invite', 'report', 'leaderboard', 'link-code', 'redeem-link', 'firebase', 'sign-out', 'ranked-hand', 'ranked-rebuy', 'ranked-board'] as const;

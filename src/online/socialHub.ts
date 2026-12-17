@@ -34,6 +34,8 @@ import {
   weekKey,
 } from './social';
 import { CODE_RE } from './protocol';
+import { floorAfter, RANKED_MIN_HANDS, rebuyFeeBB, seasonEnds, seasonKey, shownTier, START_SKILL, updateSkill } from '../session/ranked';
+import type { RankedBoardResponse, RankedMe, RankedRow } from './social';
 
 type Value = string | number | null;
 export interface Sql {
@@ -77,7 +79,32 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS scores (account TEXT NOT NULL, week TEXT NOT NULL, board TEXT NOT NULL, units REAL NOT NULL, hands INTEGER NOT NULL, best REAL NOT NULL, PRIMARY KEY (account, week, board))`,
   `CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS add_tries (account TEXT NOT NULL, at INTEGER NOT NULL)`,
+  // Ranked: the lasting skill rating and season tier, and each week's result.
+  `CREATE TABLE IF NOT EXISTS ranked (account TEXT PRIMARY KEY, skill REAL NOT NULL, hands INTEGER NOT NULL, season TEXT NOT NULL, tier INTEGER NOT NULL, peak INTEGER NOT NULL, floor INTEGER NOT NULL, last_tier INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS ranked_week (account TEXT NOT NULL, week TEXT NOT NULL, units REAL NOT NULL, hands INTEGER NOT NULL, people INTEGER NOT NULL, rebuys INTEGER NOT NULL, fees REAL NOT NULL, best REAL NOT NULL, PRIMARY KEY (account, week))`,
 ];
+
+interface RankedRowDb {
+  account: string;
+  skill: number;
+  hands: number;
+  season: string;
+  tier: number;
+  peak: number;
+  floor: number;
+  last_tier: number | null;
+}
+interface RankedWeekDb {
+  account: string;
+  week: string;
+  units: number;
+  hands: number;
+  people: number;
+  rebuys: number;
+  fees: number;
+  best: number;
+}
+const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** Most hands one account can add to one board in a week (keeps a stuck client from flooding it). */
 const MAX_WEEKLY_HANDS = 20000;
@@ -282,6 +309,39 @@ export class SocialHub {
         this.d.sql.exec('UPDATE accounts SET fb_uid = ?, email = ? WHERE id = ?', who.uid, who.email, a.id);
         return { creds: req.auth as Credentials, account: this.mine(this.account(a.id)!) } satisfies SessionResponse;
       }
+      case 'ranked-hand': {
+        const a = await this.auth(req.auth);
+        const units = Number(req.units);
+        const opp = Number(req.opp);
+        if (!Number.isFinite(units) || !Number.isFinite(opp)) throw new SocialError('Bad report.');
+        const u = Math.max(-MAX_REPORT_UNITS, Math.min(MAX_REPORT_UNITS, Math.round(units * 100) / 100));
+        const week = weekKey(now);
+        const w = this.rankedWeek(a.id, week);
+        if (w.hands >= MAX_WEEKLY_HANDS) return { me: this.rankedMe(a.id, now) };
+        const r = this.rankedRow(a.id, now);
+        const skill = updateSkill(r.skill, u, Math.max(800, Math.min(2000, opp)), r.hands);
+        const tier = shownTier(skill, r.floor);
+        this.d.sql.exec('UPDATE ranked SET skill = ?, hands = hands + 1, tier = ?, peak = MAX(peak, ?) WHERE account = ?', skill, tier, tier, a.id);
+        this.d.sql.exec(
+          'UPDATE ranked_week SET units = units + ?, hands = hands + 1, people = people + ?, best = MAX(best, ?) WHERE account = ? AND week = ?',
+          u,
+          req.people === true ? 1 : 0,
+          Math.max(0, u),
+          a.id,
+          week,
+        );
+        return { me: this.rankedMe(a.id, now) };
+      }
+      case 'ranked-rebuy': {
+        const a = await this.auth(req.auth);
+        const week = weekKey(now);
+        const w = this.rankedWeek(a.id, week);
+        const fee = rebuyFeeBB(w.rebuys + 1);
+        this.d.sql.exec('UPDATE ranked_week SET rebuys = rebuys + 1, fees = fees + ?, units = units - ? WHERE account = ? AND week = ?', fee, fee, a.id, week);
+        return { fee, me: this.rankedMe(a.id, now) };
+      }
+      case 'ranked-board':
+        return this.rankedBoard(await this.auth(req.auth), req, now);
       case 'sign-out': {
         const a = await this.auth(req.auth);
         this.d.sql.exec('DELETE FROM sessions WHERE key_hash = ?', await sha256((req.auth as Credentials).key));
@@ -329,6 +389,18 @@ export class SocialHub {
         s.best,
       );
     }
+    for (const w of this.rows<RankedWeekDb>('SELECT * FROM ranked_week WHERE account = ?', from)) {
+      this.d.sql.exec(
+        `INSERT INTO ranked_week (account, week, units, hands, people, rebuys, fees, best) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (account, week) DO UPDATE SET units = units + excluded.units, hands = hands + excluded.hands, people = people + excluded.people,
+           rebuys = rebuys + excluded.rebuys, fees = fees + excluded.fees, best = MAX(best, excluded.best)`,
+        into, w.week, w.units, w.hands, w.people, w.rebuys, w.fees, w.best,
+      );
+    }
+    // The account you sign in to keeps its own rating; a guest's moves over only if it has none.
+    this.d.sql.exec('UPDATE OR IGNORE ranked SET account = ? WHERE account = ?', into, from);
+    this.d.sql.exec('DELETE FROM ranked WHERE account = ?', from);
+    this.d.sql.exec('DELETE FROM ranked_week WHERE account = ?', from);
     this.d.sql.exec('UPDATE invites SET to_id = ? WHERE to_id = ?', into, from);
     this.d.sql.exec('DELETE FROM invites WHERE from_id = ?', from);
     this.d.sql.exec('UPDATE sessions SET account = ? WHERE account = ?', into, from);
@@ -379,6 +451,94 @@ export class SocialHub {
       lastWinner: last && last.units > 0 ? { name: names.get(last.account) ?? '?', units: Math.round(last.units * 10) / 10 } : null,
       boards,
       weekEnds: weekEnds(now),
+    };
+  }
+
+  // ---- Ranked
+
+  /** Your ranked record, rolled into the current season (a new month sets the one-tier floor). */
+  private rankedRow(id: string, now: number): RankedRowDb {
+    const season = seasonKey(now);
+    let r = this.one<RankedRowDb>('SELECT * FROM ranked WHERE account = ?', id);
+    if (!r) {
+      const tier = shownTier(START_SKILL, 0);
+      this.d.sql.exec('INSERT INTO ranked (account, skill, hands, season, tier, peak, floor, last_tier) VALUES (?, ?, 0, ?, ?, ?, 0, NULL)', id, START_SKILL, season, tier, tier);
+      return this.one<RankedRowDb>('SELECT * FROM ranked WHERE account = ?', id)!;
+    }
+    if (r.season !== season) {
+      const floor = floorAfter(r.tier);
+      const tier = shownTier(r.skill, floor);
+      this.d.sql.exec('UPDATE ranked SET season = ?, last_tier = ?, floor = ?, tier = ?, peak = ? WHERE account = ?', season, r.tier, floor, tier, tier, id);
+      r = this.one<RankedRowDb>('SELECT * FROM ranked WHERE account = ?', id)!;
+    }
+    return r;
+  }
+
+  private rankedWeek(id: string, week: string): RankedWeekDb {
+    this.d.sql.exec('INSERT OR IGNORE INTO ranked_week (account, week, units, hands, people, rebuys, fees, best) VALUES (?, ?, 0, 0, 0, 0, 0, 0)', id, week);
+    return this.one<RankedWeekDb>('SELECT * FROM ranked_week WHERE account = ? AND week = ?', id, week)!;
+  }
+
+  private rankedMe(id: string, now: number): RankedMe {
+    const r = this.rankedRow(id, now);
+    const w = this.one<RankedWeekDb>('SELECT * FROM ranked_week WHERE account = ? AND week = ?', id, weekKey(now));
+    return {
+      skill: Math.round(r.skill),
+      tier: r.tier,
+      peak: r.peak,
+      floor: r.floor,
+      lastTier: r.last_tier,
+      hands: r.hands,
+      season: r.season,
+      seasonEnds: seasonEnds(now),
+      week: { units: round1(w?.units ?? 0), hands: w?.hands ?? 0, people: w?.people ?? 0, rebuys: w?.rebuys ?? 0, fees: w?.fees ?? 0 },
+    };
+  }
+
+  private rankedBoard(a: AccountRow, req: Record<string, unknown>, now: number): RankedBoardResponse {
+    const me = this.rankedMe(a.id, now);
+    const week = req.last ? previousWeekKey(now) : weekKey(now);
+    const people = this.rows<{ id: string; name: string }>('SELECT id, name FROM accounts WHERE id = ? OR id IN (SELECT b FROM friends WHERE a = ?)', a.id, a.id);
+    const names = new Map(people.map((p) => [p.id, p.name]));
+    const ids = [...names.keys()];
+    const marks = ids.map(() => '?').join(',');
+    const ranks = new Map(this.rows<RankedRowDb>(`SELECT * FROM ranked WHERE account IN (${marks})`, ...ids).map((r) => [r.account, r]));
+    const rowOf = (w: RankedWeekDb): RankedRow => {
+      const r = ranks.get(w.account);
+      // A friend's tier as it stands this season (they may not have played since the month turned).
+      const tier = !r ? 0 : r.season === seasonKey(now) ? r.tier : shownTier(r.skill, floorAfter(r.tier));
+      return {
+        id: w.account,
+        name: names.get(w.account) ?? '?',
+        units: round1(w.units),
+        hands: w.hands,
+        people: w.people,
+        rebuys: w.rebuys,
+        best: round1(w.best),
+        tier,
+        skill: Math.round(r?.skill ?? START_SKILL),
+        qualified: w.hands >= RANKED_MIN_HANDS,
+        me: w.account === a.id,
+      };
+    };
+    const rows = this.rows<RankedWeekDb>(`SELECT * FROM ranked_week WHERE week = ? AND account IN (${marks}) AND (hands > 0 OR rebuys > 0)`, week, ...ids)
+      .map(rowOf)
+      // Players with enough hands first, then by net.
+      .sort((x, y) => Number(y.qualified) - Number(x.qualified) || y.units - x.units || y.hands - x.hands);
+    if (!rows.some((r) => r.me)) rows.push(rowOf({ account: a.id, week, units: 0, hands: 0, people: 0, rebuys: 0, fees: 0, best: 0 }));
+    const last = this.one<RankedWeekDb>(
+      `SELECT * FROM ranked_week WHERE week = ? AND hands >= ? AND account IN (${marks}) ORDER BY units DESC LIMIT 1`,
+      previousWeekKey(now),
+      RANKED_MIN_HANDS,
+      ...ids,
+    );
+    return {
+      week,
+      weekEnds: weekEnds(now),
+      minHands: RANKED_MIN_HANDS,
+      rows,
+      me,
+      lastWinner: last && last.units > 0 ? { name: names.get(last.account) ?? '?', units: round1(last.units), rebuys: last.rebuys } : null,
     };
   }
 }

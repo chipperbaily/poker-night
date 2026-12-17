@@ -10,6 +10,7 @@ import { BotMeta, CoachMove, DecisionReview, emptyModel, handStrength, pickTell,
 import { makeBot } from './roster';
 import { blindLevelFor } from './tournament';
 import { GameSettings, USUAL_BETTING } from './settings';
+import { isRankedGame, lineupLevel, rebuyFeeDollars } from './ranked';
 
 export const HUMAN_SEAT = 0;
 
@@ -89,7 +90,7 @@ export function createSession(settings: GameSettings, seed = randomSeed(), human
   const rng = new Rng(seed ^ 0x5bd1e995);
   const players: NewPlayer[] = [{ id: 'human', name: settings.playerName || 'You', isHuman: true }];
   for (let i = 0; i < settings.opponents; i++) {
-    players.push(makeBot(settings.difficulty, players.map((p) => p.name), () => rng.next(), String(i + 1)));
+    players.push(makeBot(lineupLevel(settings, i + 1) ?? settings.difficulty, players.map((p) => p.name), () => rng.next(), String(i + 1)));
   }
   const model = humanStyle ? { players: { human: structuredClone(humanStyle) } } : emptyModel();
   return tableSession(settings, players, seed, rng, model, settings.opponents);
@@ -161,6 +162,8 @@ export function gameLabel(variantId: string, bettingId: string): string {
 
 /** Pick (or clear, with null) the game for the next hand. It takes effect when the next hand is dealt. */
 export function queueNextGame(prev: GameSession, variantId: string | null): GameSession {
+  // Ranked tables play the classic games only.
+  if (variantId && prev.settings.play === 'ranked' && !isRankedGame(variantId)) return prev;
   const s = { ...prev };
   if (!variantId || (variantId === prev.game.config.variantId && !handInProgress(prev))) delete s.nextGame;
   else s.nextGame = variantId;
@@ -221,14 +224,16 @@ export function nextHand(prev: GameSession): GameSession {
       game = { ...game, seats: game.seats.map((p, j) => (j === i ? { ...p, meta: { ...p.meta, left: true } } : p)) };
     } else {
       s.botCounter += 1;
-      const bot = makeBot(settings.difficulty, game.seats.map((p) => p.name), () => rng.next(), String(s.botCounter));
+      const bot = makeBot(lineupLevel(settings, i) ?? settings.difficulty, game.seats.map((p) => p.name), () => rng.next(), String(s.botCounter));
       game = setSeat(game, i, bot);
       s = addChat(s, null, 'Dealer', `${bot.name} joins the table with $${settings.startingStack}.`);
     }
   });
 
   // Settings changed during play take effect here, at the start of the next hand.
-  if (settings.difficulty !== 'mixed') {
+  if (settings.lineup?.length) {
+    // A ranked lineup: every seat keeps its set level.
+  } else if (settings.difficulty !== 'mixed') {
     const level = settings.difficulty;
     if (game.seats.some((p) => !p.isHuman && p.meta && (p.meta as BotMeta).difficulty !== level)) {
       game = { ...game, seats: game.seats.map((p) => (p.isHuman || !p.meta ? p : { ...p, meta: { ...p.meta, difficulty: level } })) };
@@ -381,16 +386,23 @@ function finishHand(prev: GameSession): GameSession {
 }
 
 /** Cash game: top the human back up to the starting stack. */
-export function rebuyHuman(prev: GameSession): GameSession {
+/**
+ * Cash game: top the human back up to the starting stack. Ranked rebuys after
+ * the week's first cost extra (`weekRebuys`: rebuys already made this week),
+ * which counts against your result like a bigger buy-in.
+ */
+export function rebuyHuman(prev: GameSession, weekRebuys?: number): GameSession {
   if (prev.settings.mode !== 'cash' || handInProgress(prev)) return prev;
   const amount = prev.settings.startingStack - prev.game.seats[HUMAN_SEAT].stack;
   if (amount <= 0) return prev;
+  const fee = prev.settings.play === 'ranked' ? rebuyFeeDollars((weekRebuys ?? prev.rebuys) + 1) : 0;
+  const name = prev.game.seats[HUMAN_SEAT].name;
   return {
-    ...addChat(prev, null, 'Dealer', `${prev.game.seats[HUMAN_SEAT].name} rebuys for $${amount}.`),
+    ...addChat(prev, null, 'Dealer', fee ? `${name} rebuys for $${amount} (+$${fee} rebuy fee).` : `${name} rebuys for $${amount}.`),
     game: rebuy(prev.game, HUMAN_SEAT, amount),
     status: 'playing',
     rebuys: prev.rebuys + 1,
-    buyIns: (prev.buyIns ?? prev.settings.startingStack * (1 + prev.rebuys)) + amount,
+    buyIns: (prev.buyIns ?? prev.settings.startingStack * (1 + prev.rebuys)) + amount + fee,
   };
 }
 
