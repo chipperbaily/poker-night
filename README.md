@@ -32,6 +32,8 @@ Texas Hold'em, Short Deck (flush beats full house), Omaha, Omaha Hi-Lo (split hi
 
 **👫 Friends** on the home screen. You get a five-digit friend code (like `48213`) and a link to send; a friend who opens the link or types the code is added on both sides. Friends show as online, and when they're sitting in a room there's a **Join** button. In a room's invite box (lobby or 📲 during play), **Invite** pings a friend: an invite pops up on their screen wherever they are in the game. **🏆 Ranked** shows the ranked board (see below); **🎲 Casual** ranks you and your friends by big blinds won this week in casual play (all poker, each game, and blackjack in dollars), resetting every Monday 00:00 UTC, with last week's winner shown. Your account starts as a guest on each device; sign in with Google or email (once Firebase is set up, see [worker/README.md](worker/README.md)) or use a one-time code under **Account** to use it on another device.
 
+**🔔 Notifications** (bottom of the Friends tab): turn them on and your phone gets a ping when a friend invites you or sits down at an online table, even with the game closed; tapping it opens that room. Each kind has its own switch. On iPhone and iPad this works from the Home Screen app (iOS 16.4 or later).
+
 ## Ranked and Casual
 
 Everything you play is **🎲 Casual** unless you pick **🏆 Ranked** on the home screen (or the room owner marks a room Ranked).

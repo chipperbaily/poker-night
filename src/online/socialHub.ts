@@ -15,12 +15,14 @@ import {
   FRIEND_CODE_RE,
   FriendInfo,
   INVITE_MS,
+  INVITE_PUSH_MS,
   InviteInfo,
   isBoard,
   LeaderboardResponse,
   LINK_CODE_MS,
   LINK_CODE_RE,
   MAX_FRIENDS,
+  MAX_PUSH_DEVICES,
   MAX_REPORT_UNITS,
   MAX_SOCIAL_NAME,
   MeResponse,
@@ -28,7 +30,9 @@ import {
   normalizeFriendCode,
   ONLINE_MS,
   previousWeekKey,
+  PushPayload,
   SessionResponse,
+  SIT_PUSH_MS,
   SOCIAL_ACTIONS,
   weekEnds,
   weekKey,
@@ -36,6 +40,7 @@ import {
 import { CODE_RE } from './protocol';
 import { floorAfter, RANKED_MIN_HANDS, RANKED_STACK, rebuyFeeBB, seasonEnds, seasonKey, shownTier, START_SKILL, updateSkill } from '../session/ranked';
 import type { RankedBoardResponse, RankedMe, RankedRow } from './social';
+import { buildPushRequest, fromB64url, generateVapidKeys, isPushEndpoint, PushSubscriptionInfo, VapidKeys } from './webPush';
 
 type Value = string | number | null;
 export interface Sql {
@@ -54,6 +59,17 @@ export interface HubDeps {
    * next 30-second check-in. Optional: without it, the check-ins still catch everything.
    */
   poke?: (accountIds: string[]) => void;
+  /**
+   * Phone notifications: send a web push (the worker passes its fetch). Without it,
+   * nobody gets pings with the game closed.
+   */
+  fetch?: (url: string, init: { method: 'POST'; headers: Record<string, string>; body: Uint8Array }) => Promise<{ status: number }>;
+  /** Has this account got the game open and in front of them right now? Then the in-game toast is enough. */
+  isLive?: (accountId: string) => boolean;
+  /** Keep the server awake until a background job (sending pushes) is done. */
+  defer?: (job: Promise<unknown>) => void;
+  /** Who's sending the pushes (the push services want a contact URL). */
+  pushSubject?: string;
 }
 
 export class SocialError extends Error {
@@ -87,6 +103,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS add_tries (account TEXT NOT NULL, at INTEGER NOT NULL)`,
   // Ranked: the lasting skill rating and season tier, and each week's result.
   `CREATE TABLE IF NOT EXISTS ranked (account TEXT PRIMARY KEY, skill REAL NOT NULL, hands INTEGER NOT NULL, season TEXT NOT NULL, tier INTEGER NOT NULL, peak INTEGER NOT NULL, floor INTEGER NOT NULL, last_tier INTEGER)`,
+  // Phone notifications: the server's key pair, each device's subscription, and when each ping last went.
+  `CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY, public TEXT NOT NULL, private_jwk TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, account TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, invites INTEGER NOT NULL, sits INTEGER NOT NULL, created INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS push_subs_account ON push_subs(account)`,
+  `CREATE TABLE IF NOT EXISTS push_sent (from_id TEXT NOT NULL, to_id TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (from_id, to_id, kind))`,
   `CREATE TABLE IF NOT EXISTS ranked_week (account TEXT NOT NULL, week TEXT NOT NULL, units REAL NOT NULL, hands INTEGER NOT NULL, people INTEGER NOT NULL, rebuys INTEGER NOT NULL, fees REAL NOT NULL, best REAL NOT NULL, PRIMARY KEY (account, week))`,
 ];
 
@@ -131,6 +152,14 @@ const cleanName = (raw: unknown): string => {
   const n = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, MAX_SOCIAL_NAME) : '';
   if (!n) throw new SocialError('Pick a name first.');
   return n;
+};
+const validKey = (raw: unknown, bytes: number): raw is string => {
+  if (typeof raw !== 'string' || raw.length > 200 || !/^[A-Za-z0-9_-]+=*$/.test(raw)) return false;
+  try {
+    return fromB64url(raw.replace(/=+$/, '')).length === bytes;
+  } catch {
+    return false;
+  }
 };
 const cleanGame = (raw: unknown): string | null => (typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 40) : null);
 
@@ -278,6 +307,13 @@ export class SocialHub {
           poked.push(to);
         }
         this.poke(poked);
+        const game = cleanGame(req.game);
+        this.push(a.id, poked, 'invites', INVITE_PUSH_MS, now, {
+          title: `${a.name} invites you to ${game ?? 'a table'}`,
+          body: `Room ${room} · tap to join`,
+          tag: `invite-${room}`,
+          room,
+        });
         return { sent };
       }
       case 'answer-invite': {
@@ -389,6 +425,30 @@ export class SocialHub {
       }
       case 'ranked-board':
         return this.rankedBoard(await this.auth(req.auth), req, now);
+      case 'push-key':
+        return { publicKey: (await this.vapidKeys()).publicKey, available: !!this.d.fetch };
+      case 'push-subscribe': {
+        const a = await this.auth(req.auth);
+        const sub = req.sub as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } | undefined;
+        const p256dh = sub?.keys?.p256dh;
+        const secret = sub?.keys?.auth;
+        if (!sub || !isPushEndpoint(sub.endpoint) || !validKey(p256dh, 65) || !validKey(secret, 16)) throw new SocialError("This browser's notification details didn't look right.");
+        const prefs = (req.prefs ?? {}) as Record<string, unknown>;
+        this.d.sql.exec(
+          `INSERT INTO push_subs (endpoint, account, p256dh, auth, invites, sits, created) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (endpoint) DO UPDATE SET account = excluded.account, p256dh = excluded.p256dh, auth = excluded.auth, invites = excluded.invites, sits = excluded.sits`,
+          sub.endpoint, a.id, p256dh, secret, prefs.invites === false ? 0 : 1, prefs.sits === false ? 0 : 1, now,
+        );
+        // Only the newest few devices per account.
+        const extra = this.rows<{ endpoint: string }>('SELECT endpoint FROM push_subs WHERE account = ? ORDER BY created DESC LIMIT -1 OFFSET ?', a.id, MAX_PUSH_DEVICES);
+        for (const e of extra) this.d.sql.exec('DELETE FROM push_subs WHERE endpoint = ?', e.endpoint);
+        return { ok: true };
+      }
+      case 'push-unsubscribe': {
+        const a = await this.auth(req.auth);
+        this.d.sql.exec('DELETE FROM push_subs WHERE endpoint = ? AND account = ?', String(req.endpoint ?? ''), a.id);
+        return { ok: true };
+      }
       case 'sign-out': {
         const a = await this.auth(req.auth);
         this.d.sql.exec('DELETE FROM sessions WHERE key_hash = ?', await sha256((req.auth as Credentials).key));
@@ -452,8 +512,62 @@ export class SocialHub {
     this.d.sql.exec('UPDATE invites SET to_id = ? WHERE to_id = ?', into, from);
     this.d.sql.exec('DELETE FROM invites WHERE from_id = ?', from);
     this.d.sql.exec('UPDATE sessions SET account = ? WHERE account = ?', into, from);
+    this.d.sql.exec('UPDATE push_subs SET account = ? WHERE account = ?', into, from);
     for (const q of ['DELETE FROM friends WHERE a = ? OR b = ?', 'DELETE FROM scores WHERE account = ? OR account = ?', 'DELETE FROM links WHERE account = ? OR account = ?', 'DELETE FROM accounts WHERE id = ? OR id = ?'])
       this.d.sql.exec(q, from, from);
+  }
+
+  // ---- Phone notifications
+
+  /** The server's push key pair, made the first time it's needed and kept with the accounts. */
+  private async vapidKeys(): Promise<VapidKeys> {
+    const row = this.one<{ public: string; private_jwk: string }>('SELECT public, private_jwk FROM push_keys WHERE id = 1');
+    if (row) return { publicKey: row.public, privateJwk: row.private_jwk };
+    const keys = await generateVapidKeys();
+    this.d.sql.exec('INSERT OR IGNORE INTO push_keys (id, public, private_jwk) VALUES (1, ?, ?)', keys.publicKey, keys.privateJwk);
+    const kept = this.one<{ public: string; private_jwk: string }>('SELECT public, private_jwk FROM push_keys WHERE id = 1')!;
+    return { publicKey: kept.public, privateJwk: kept.private_jwk };
+  }
+
+  /**
+   * Ping these accounts' phones, skipping anyone with the game open in front of them
+   * (they get the in-game toast), anyone who turned this kind off, and anyone `from`
+   * already pinged this way within `everyMs`. Runs in the background.
+   */
+  private push(from: string, to: string[], kind: 'invites' | 'sits', everyMs: number, now: number, note: PushPayload) {
+    const send = this.d.fetch;
+    if (!send || !to.length) return;
+    const subs: PushSubscriptionInfo[] = [];
+    for (const id of to) {
+      if (this.d.isLive?.(id)) continue;
+      const last = this.one<{ at: number }>('SELECT at FROM push_sent WHERE from_id = ? AND to_id = ? AND kind = ?', from, id, kind);
+      if (last && now - last.at < everyMs) continue;
+      const mine = this.rows<{ endpoint: string; p256dh: string; auth: string }>(`SELECT endpoint, p256dh, auth FROM push_subs WHERE account = ? AND ${kind} = 1`, id);
+      if (!mine.length) continue;
+      this.d.sql.exec('INSERT INTO push_sent (from_id, to_id, kind, at) VALUES (?, ?, ?, ?) ON CONFLICT (from_id, to_id, kind) DO UPDATE SET at = excluded.at', from, id, kind, now);
+      subs.push(...mine);
+    }
+    if (!subs.length) return;
+    const ttl = kind === 'invites' ? Math.round(INVITE_MS / 1000) : 15 * 60;
+    const job = (async () => {
+      const keys = await this.vapidKeys();
+      await Promise.all(
+        subs.map(async (sub) => {
+          try {
+            const r = await buildPushRequest(sub, JSON.stringify(note), keys, { subject: this.d.pushSubject ?? 'https://chipperbaily.github.io/poker-night/', ttl, now });
+            const res = await send(r.url, r.init);
+            if (res.status >= 400) console.warn('push refused', res.status);
+            // Gone: the device turned notifications off or the app was removed.
+            if (res.status === 404 || res.status === 410) this.d.sql.exec('DELETE FROM push_subs WHERE endpoint = ?', sub.endpoint);
+          } catch (e) {
+            // A push that can't go now is just skipped; the in-game invite is still waiting.
+            console.warn('push failed', e instanceof Error ? e.message : e);
+          }
+        }),
+      );
+    })();
+    if (this.d.defer) this.d.defer(job);
+    else void job;
   }
 
   private friendInfo(f: AccountRow, now: number): FriendInfo {
@@ -467,8 +581,22 @@ export class SocialHub {
     this.d.sql.exec('UPDATE accounts SET seen = ?, rating = ?, room = ?, game = ? WHERE id = ?', now, rating, room, room ? cleanGame(req.game) : null, a.id);
     // Sitting down at a table (or leaving one), or coming back online: friends see it now.
     if (room !== a.room || now - a.seen > ONLINE_MS) this.poke(this.friendIds(a.id));
+    // Sat down at a new table: friends with the game closed get a ping (not the ones already at that table).
+    if (room && room !== a.room) {
+      const game = cleanGame(req.game);
+      const away = this.rows<{ b: string; room: string | null; seen: number }>('SELECT friends.b, accounts.room, accounts.seen FROM friends JOIN accounts ON accounts.id = friends.b WHERE friends.a = ?', a.id)
+        .filter((f) => !(f.room === room && now - f.seen < ONLINE_MS))
+        .map((f) => f.b);
+      this.push(a.id, away, 'sits', SIT_PUSH_MS, now, {
+        title: `${a.name} sat down at ${game ?? 'a table'}`,
+        body: `Room ${room} · tap to join them`,
+        tag: `sit-${a.id}`,
+        room,
+      });
+    }
     // Tidy old invites and link codes now and then.
     this.d.sql.exec('DELETE FROM invites WHERE at < ?', now - INVITE_MS);
+    this.d.sql.exec('DELETE FROM push_sent WHERE at < ?', now - SIT_PUSH_MS);
     const friends = this.rows<AccountRow>('SELECT accounts.* FROM friends JOIN accounts ON accounts.id = friends.b WHERE friends.a = ?', a.id)
       .map((f) => this.friendInfo(f, now))
       .sort((x, y) => Number(y.online) - Number(x.online) || x.name.localeCompare(y.name));

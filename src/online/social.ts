@@ -189,6 +189,38 @@ export type SocialRequest =
   /** A ranked rebuy: counts toward the week, and the 2nd one on costs a fee. */
   | { action: 'ranked-rebuy'; auth: Credentials }
   | { action: 'ranked-stack'; auth: Credentials; stack: number }
-  | { action: 'ranked-board'; auth: Credentials; last?: boolean };
+  | { action: 'ranked-board'; auth: Credentials; last?: boolean }
+  /** The server's public push key, needed to turn notifications on. */
+  | { action: 'push-key' }
+  /** Turn phone notifications on (or change which ones) for this device's browser. */
+  | { action: 'push-subscribe'; auth: Credentials; sub: { endpoint: string; keys: { p256dh: string; auth: string } }; prefs: PushPrefs }
+  | { action: 'push-unsubscribe'; auth: Credentials; endpoint: string };
 
-export const SOCIAL_ACTIONS = ['register', 'me', 'rename', 'add-friend', 'remove-friend', 'invite', 'answer-invite', 'report', 'leaderboard', 'link-code', 'redeem-link', 'firebase', 'sign-out', 'ranked-hand', 'ranked-rebuy', 'ranked-stack', 'ranked-board'] as const;
+export const SOCIAL_ACTIONS = ['register', 'me', 'rename', 'add-friend', 'remove-friend', 'invite', 'answer-invite', 'report', 'leaderboard', 'link-code', 'redeem-link', 'firebase', 'sign-out', 'ranked-hand', 'ranked-rebuy', 'ranked-stack', 'ranked-board', 'push-key', 'push-subscribe', 'push-unsubscribe'] as const;
+
+// ---- Phone notifications
+
+/** Which pings a device wants. */
+export interface PushPrefs {
+  /** A friend invites you to their table. */
+  invites: boolean;
+  /** A friend sits down at an online table. */
+  sits: boolean;
+}
+
+/** What a notification carries (encrypted on the way; only the subscribed device reads it). */
+export interface PushPayload {
+  title: string;
+  body: string;
+  /** Same tag = replaces the earlier notification instead of stacking. */
+  tag: string;
+  /** Tapping it opens this room. */
+  room: string;
+}
+
+/** A friend sitting down pings each friend at most this often. */
+export const SIT_PUSH_MS = 30 * 60_000;
+/** Inviting the same friend again pings them at most this often. */
+export const INVITE_PUSH_MS = 2 * 60_000;
+/** Most devices one account gets notifications on. */
+export const MAX_PUSH_DEVICES = 10;

@@ -55,6 +55,8 @@ To try it from a phone on the same Wi-Fi: `npm run rooms -- --ip 0.0.0.0` and
 
 The same worker also runs the social hub: `POST /social/<action>` (see `src/online/social.ts` for the messages and `src/online/socialHub.ts` for the logic). Everything lives in one SQLite-backed Durable Object, `SocialHubObject`, so there's no separate database to create. It holds accounts (each device starts as a guest), friends, room invites (30 minutes), one-time device link codes (10 minutes) and weekly scores (big blinds won per game, dollars in blackjack, Monday to Sunday UTC). It never sees cards.
 
+Phone notifications are standard web push, sent straight from the hub to each browser's push service (Google, Apple, Mozilla, Microsoft; no other hosts are accepted). The hub makes its own VAPID key pair the first time it's needed and keeps it in the same database, so there is nothing to set up. A ping goes only to accounts that don't have the game open in front of them (the game closes its live `/social/ws` connection while hidden): invites at most once per 2 minutes per friend, "sat down at a table" at most once per 30 minutes per friend.
+
 ### Google and email sign-in (Firebase)
 
 Sign-in is optional; until it's set up, the Account tab offers device link codes instead. Firebase only proves who someone is: the game sends the Firebase ID token once, the worker checks its signature against Google's public keys (`src/firebase.ts`) and links the account.
