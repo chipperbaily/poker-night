@@ -5,6 +5,7 @@ import { CardView } from './CardView';
 import { LOW_TABLES, LowRankingTable, Ranking, RANKING_FOR } from './LowRanking';
 import { useEscape } from './useEscape';
 import { FunFold } from './FunFold';
+import { BlackjackRules } from '../screens/BlackjackScreen';
 
 /** Hand rankings with tie-breakers, how each game is played, betting styles and table lingo. */
 const RANKINGS: { name: string; cards: string; what: string; ties: string }[] = [
@@ -135,12 +136,22 @@ export function RulesDialog({ onClose, variantId, config, start = 'rankings', on
                   Wild cards
                 </button>
               </div>
-              <FunFold count={groupVariants().fun.length} startOpen={sub !== 'wild' && getVariant(sub).fun}>
+              <FunFold count={groupVariants().fun.length + 1} startOpen={sub === 'blackjack' || (sub !== 'wild' && getVariant(sub).fun)}>
                 <div className="choice sub-tabs" role="tablist" aria-label="Fun variations">
                   {groupVariants().fun.map(gameTab)}
+                  <button role="tab" aria-selected={sub === 'blackjack'} className={`fun ${sub === 'blackjack' ? 'on' : ''}`} onClick={() => setSub('blackjack')}>
+                    Blackjack
+                  </button>
                 </div>
               </FunFold>
-              {sub === 'wild' ? (
+              {sub === 'blackjack' ? (
+                <>
+                  <h4>
+                    <span aria-hidden>🎉 </span>Blackjack <span className="fun-tag">Fun variation</span>
+                  </h4>
+                  <BlackjackRules />
+                </>
+              ) : sub === 'wild' ? (
                 WILD_OPTIONS.filter((w) => w.id !== 'none').map((w) => (
                   <div key={w.id} className="rules-game">
                     <h4>{w.name}</h4>

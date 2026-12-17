@@ -8,6 +8,7 @@ import { NewGameScreen } from './screens/NewGameScreen';
 import { GameScreen } from './screens/GameScreen';
 import { StatsScreen } from './screens/StatsScreen';
 import { PracticeScreen } from './screens/PracticeScreen';
+import { BlackjackScreen } from './screens/BlackjackScreen';
 import { OnlineScreen } from './online/OnlineScreen';
 import { roomFromUrl } from './online/connection';
 
@@ -17,7 +18,7 @@ interface NavState {
   name: Screen['name'];
 }
 
-type Screen = { name: 'online'; code: string | null } | { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'game'; session: GameSession; key: number };
+type Screen = { name: 'online'; code: string | null } | { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'blackjack' } | { name: 'game'; session: GameSession; key: number };
 
 const LAST_SETTINGS = 'holdem.lastSettings';
 
@@ -62,7 +63,7 @@ export function App() {
         return setScreen(session ? { name: 'game', session, key: Date.now() } : { name: 'home' });
       }
       if (st.name === 'online') return setScreen({ name: 'online', code: roomFromUrl() });
-      if (st.name === 'setup' || st.name === 'stats' || st.name === 'practice') return setScreen({ name: st.name } as Screen);
+      if (st.name === 'setup' || st.name === 'stats' || st.name === 'practice' || st.name === 'blackjack') return setScreen({ name: st.name } as Screen);
       setScreen({ name: 'home' });
     };
     window.addEventListener('popstate', onPop);
@@ -120,6 +121,7 @@ export function App() {
       />
     );
   }
+  if (screen.name === 'blackjack') return <BlackjackScreen onBack={() => go({ name: 'home' })} />;
   if (screen.name === 'practice') return <PracticeScreen onBack={() => go({ name: 'home' })} />;
   if (screen.name === 'stats')
     return (
@@ -135,7 +137,7 @@ export function App() {
       />
     );
   if (screen.name === 'setup') {
-    return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => go({ name: 'home' })} />;
+    return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => go({ name: 'home' })} onBlackjack={() => go({ name: 'blackjack' })} />;
   }
   if (screen.name === 'game') {
     return (

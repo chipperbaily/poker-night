@@ -174,6 +174,7 @@ export function GameChoices({
   wild,
   onWild: setWild,
   betting,
+  onBlackjack,
 }: {
   heading: string;
   game: string;
@@ -186,6 +187,8 @@ export function GameChoices({
   onWild: (w: WildId) => void;
   /** The betting each game is played with here, shown on its card. */
   betting: (variantId: string) => string;
+  /** New game only: a Blackjack card among the fun variations, which opens its own table. */
+  onBlackjack?: () => void;
 }) {
   const [help, setHelp] = useState<null | 'games' | 'modes' | 'wild'>(null);
   const toggleMix = (id: string) => {
@@ -225,8 +228,17 @@ export function GameChoices({
             </button>
           </span>
           <div className="game-grid">{groups.classic.map(pick)}</div>
-          <FunFold count={groups.fun.length} startOpen={getVariant(next).fun}>
-            <div className="game-grid">{groups.fun.map(pick)}</div>
+          <FunFold count={groups.fun.length + (onBlackjack ? 1 : 0)} startOpen={getVariant(next).fun}>
+            <div className="game-grid">
+              {groups.fun.map(pick)}
+              {onBlackjack && (
+                <button type="button" className="game-pick fun" onClick={onBlackjack}>
+                  <strong>Blackjack ↗</strong>
+                  <small className="game-blurb">Not poker: you vs the dealer, get closer to 21. Opens its own table.</small>
+                  <small className="muted">own play money</small>
+                </button>
+              )}
+            </div>
           </FunFold>
           {help === 'games' && (
             <div className="help-pop" ref={showHelp}>

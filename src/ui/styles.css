@@ -1289,3 +1289,38 @@ html.back-legend .card-back { background: repeating-linear-gradient(45deg, #1010
 html.ios-top-fix .modal.modal-pop { top: 92px; height: min(640px, calc(100dvh - 106px)); }
 @keyframes gear-pop { from { transform: scale(0.15); opacity: 0; } to { transform: none; opacity: 1; } }
 html[data-anim="0"] .modal.modal-pop { animation: none; }
+
+/* Blackjack (a fun variation): you against the dealer on a half-moon felt. */
+.bj { max-width: 900px; margin: 0 auto; padding: 12px 12px 24px; display: flex; flex-direction: column; gap: 12px; min-height: 100dvh; }
+.bj-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bj-top h2 { margin: 0; font-size: 1.3em; text-align: center; }
+.bj-table { position: relative; background: radial-gradient(ellipse at 50% 0%, var(--felt), var(--felt-dark, #0b3d22)); border: 10px solid var(--rail, #3b2412); border-radius: 24px 24px 50% 50% / 24px 24px 22% 22%; padding: 16px 12px 40px; display: flex; flex-direction: column; align-items: center; gap: 14px; min-height: 380px; box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.45); }
+.bj-dealer, .bj-hand { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.bj-cards { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; min-height: 40px; }
+.bj-label { font-weight: 700; display: flex; gap: 8px; align-items: center; }
+.bj-total { background: rgba(0, 0, 0, 0.55); border-radius: 10px; padding: 1px 9px; font-variant-numeric: tabular-nums; }
+.bj-middle { min-height: 34px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.bj-note { color: var(--gold); font-weight: 700; }
+.bj-result { font-size: 1.4em; font-weight: 900; text-shadow: 0 2px 0 #000; }
+.bj-result.bj-up { color: var(--gold); }
+.bj-result.bj-down { color: #ff9a8a; }
+.bj-hands { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
+.bj-hand { padding: 8px; border-radius: 12px; border: 2px solid transparent; }
+.bj-hand.bj-active { border-color: var(--gold); box-shadow: 0 0 14px rgba(242, 193, 78, 0.5); }
+.bj-hand.bj-lose .bj-label, .bj-hand.bj-bust .bj-label, .bj-hand.bj-lose .bj-outcome, .bj-hand.bj-bust .bj-outcome { opacity: 0.7; }
+.bj-bet { display: flex; align-items: flex-end; gap: 6px; color: var(--gold); font-weight: 700; }
+.bj-outcome { font-weight: 900; text-transform: uppercase; letter-spacing: 1px; }
+.bj-blackjack .bj-outcome, .bj-win .bj-outcome { color: var(--gold); }
+.bj-empty { padding: 30px 0; text-align: center; }
+.bj-controls { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.bj-bank { font-size: 1.05em; text-align: center; }
+.bj-bank strong { color: var(--gold); font-size: 1.2em; }
+.bj-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.bj-actions .btn { min-width: 84px; font-size: 1.05em; padding: 10px 14px; }
+.bj-advised { outline: 3px solid var(--gold); outline-offset: 2px; }
+.bj-hint { color: var(--gold); }
+.bj-chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.bj-chip-btn { display: flex; flex-direction: column; align-items: center; gap: 4px; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
+.bj-chip-btn:disabled { opacity: 0.4; cursor: default; }
+.bj-hint-toggle { font-size: 0.9em; }
+@media (max-width: 500px) { .bj-top .fun-tag { display: none; } .bj-table { min-height: 320px; padding: 12px 6px 30px; border-width: 7px; } .bj-actions .btn { min-width: 70px; } }
