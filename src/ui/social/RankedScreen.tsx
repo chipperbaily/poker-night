@@ -36,7 +36,8 @@ export function RankedScreen({ onBack, onPlay }: Props) {
   const tier = s.ranked?.tier ?? 0;
   const lineup = TIERS[tier].lineup;
   const busted = bank.stack <= 0;
-  const fee = rebuyFeeDollars(bank.rebuys + 1);
+  const rebuys = Math.max(bank.rebuys, s.ranked?.week.rebuys ?? 0);
+  const fee = rebuyFeeDollars(rebuys + 1);
   const play = () => {
     localStorage.setItem(LAST_GAME, game);
     onPlay(game);
@@ -68,7 +69,7 @@ export function RankedScreen({ onBack, onPlay }: Props) {
         </p>
         <p className="small">
           This week's bankroll: <b>{money(Math.max(0, bank.stack))}</b>
-          {bank.rebuys > 0 && <span className="muted"> · {bank.rebuys} rebuy{bank.rebuys === 1 ? '' : 's'}</span>}
+          {rebuys > 0 && <span className="muted"> · {rebuys} rebuy{rebuys === 1 ? '' : 's'}</span>}
           {busted && <> · you're out of chips</>}
         </p>
         <div className="setup-btns">

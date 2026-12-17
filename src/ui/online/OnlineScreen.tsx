@@ -16,6 +16,7 @@ import { NewGameScreen } from '../screens/NewGameScreen';
 import { GameScreen, GameController, OnlineProps } from '../screens/GameScreen';
 import { Standings } from './extras';
 import { InviteFriendsList } from '../social/InviteToast';
+import { syncAccountName } from '../social/socialClient';
 import { setPresence } from '../social/socialClient';
 import { ConnStatus, createRoom, findRoom, forgetRoom, getOnlineName, hasTokenFor, roomLink, roomServer, RoomConnection, setOnlineName, setUrlRoom } from './connection';
 
@@ -43,6 +44,7 @@ export function OnlineScreen(props: Props) {
   const useName = () => {
     const n = name.trim() || getOnlineName();
     setOnlineName(n);
+    syncAccountName(n);
     setName(n);
     return n;
   };
@@ -68,6 +70,7 @@ export function OnlineScreen(props: Props) {
         onStart={async (settings, turnSeconds) => {
           const n = settings.playerName.trim() || getOnlineName();
           setOnlineName(n);
+          syncAccountName(n);
           setName(n);
           setBusy(true);
           setError(null);
@@ -266,7 +269,7 @@ function OnlineTable({
   room, view, status, rtt, receivedAt, send, onLeave, notice, ...props
 }: Omit<Props, 'code' | 'initialSettings' | 'onExit'> & { room: RoomInfo; view: GameSession; status: ConnStatus; rtt: number | null; receivedAt: number; send: (m: Parameters<RoomConnection['send']>[0]) => void; onLeave: () => void; notice: string | null }) {
   const controller = useOnlineController(room, view, send);
-  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} game={getVariant(room.settings.variantId).name} myName={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />, onPause: (on) => send({ t: 'pause', on }), onEmote: (emote) => send({ t: 'emote', emote }), onRematch: (lobby) => send({ t: 'rematch', lobby }) };
+  const online: OnlineProps = { controller, room, status, rtt, receivedAt, onLeave, notice, invite: <InviteBox code={room.code} game={inviteGame(room.settings)} myName={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />, onPause: (on) => send({ t: 'pause', on }), onEmote: (emote) => send({ t: 'emote', emote }), onRematch: (lobby) => send({ t: 'rematch', lobby }) };
   return (
     <GameScreen
       initial={view}
@@ -389,6 +392,7 @@ function NameEdit({ name, onRename }: { name: string; onRename: (name: string) =
     const n = text.trim();
     if (!n || n === name) return;
     setOnlineName(n);
+    syncAccountName(n);
     setSaved(false);
     setAsked(n);
     onRename(n);
@@ -430,7 +434,7 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
       {room.started ? (
         <p>The game is on. You'll be dealt in at the start of the next hand.</p>
       ) : (
-        <InviteBox code={room.code} game={getVariant(room.settings.variantId).name} />
+        <InviteBox code={room.code} game={inviteGame(room.settings)} />
       )}
       <NameEdit name={room.players.find((p) => p.id === room.you)?.name ?? ''} onRename={(name) => send({ t: 'rename', name })} />
       <div className="field">
@@ -460,7 +464,7 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
         <p className="small muted">
           {s.play === 'ranked'
             ? '🏆 Ranked room: Real table mode for everyone, and every hand counts toward your ranked week and skill rating.'
-            : '🎲 Casual room: no rating, just for fun (hands still show on the casual board).'}
+            : '🎲 Casual room: just for fun. Hands show on the casual board but don\'t touch your ranked skill or tier.'}
         </p>
       )}
       {isHost && !room.started && (
@@ -473,7 +477,7 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
           <small className="muted">
             {s.play === 'ranked'
               ? 'Ranked: classic games at $5/$10 with $1,000 each, Real table mode for everyone (no coach, hints or undo). Every hand counts toward the ranked board and skill ratings.'
-              : 'Casual: any game, stakes, wild cards and the coach. No rating: just for fun.'}
+              : 'Casual: any game, stakes, wild cards and the coach. Just for fun: no effect on your ranked skill or tier.'}
           </small>
           <span>Game type</span>
           <div className="choice">
@@ -516,4 +520,9 @@ function Lobby({ room, status, send, onLeave, notice }: { room: RoomInfo; status
       </div>
     </div>
   );
+}
+
+/** The game named in a friend's invite, e.g. "🏆 Ranked Texas Hold'em". */
+function inviteGame(s: GameSettings): string {
+  return `${s.play === 'ranked' ? '🏆 Ranked ' : ''}${getVariant(s.variantId).name}`;
 }

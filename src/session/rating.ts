@@ -92,7 +92,7 @@ const TITLES: [number, string][] = [
   [1600, 'Legend'], [1400, 'Pro'], [1250, 'Shark'], [1100, 'Grinder'], [1000, 'Regular'], [900, 'Rookie'], [0, 'Fish'],
 ];
 /** Rank badges: the title for a rating, with its icon. */
-const RANK_ICONS: Record<string, string> = { Legend: '🏆', Pro: '🎖️', Shark: '🦈', Grinder: '⚙️', Regular: '🃏', Rookie: '🌱', Fish: '🐟' };
+const RANK_ICONS: Record<string, string> = { Legend: '🌟', Pro: '🎖️', Shark: '🦈', Grinder: '⚙️', Regular: '🃏', Rookie: '🌱', Fish: '🐟' };
 export interface Rank {
   title: string;
   icon: string;

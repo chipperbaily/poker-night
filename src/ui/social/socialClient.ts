@@ -179,6 +179,18 @@ export async function rename(name: string) {
   set({ account: r.account });
 }
 
+/**
+ * Your name changed at a table: friends see the same name. Only if you have an
+ * account, and quietly (an offline or refused rename just keeps the old one).
+ */
+export function syncAccountName(name: string) {
+  const n = name.trim();
+  if (!state.creds || !state.account || !n || n === state.account.name) return;
+  void authed<{ account: MyAccount }>('rename', { name: n })
+    .then((r) => set({ account: r.account }))
+    .catch(() => {});
+}
+
 export function friendLink(code: string): string {
   return `${location.origin}${location.pathname}?friend=${code}`;
 }

@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { RankedBoardResponse, RankedMe } from '../../online/social';
 import { RANKED_BIG_BLIND, seasonName, TIERS } from '../../session';
-import { rankedBoard } from './socialClient';
+import { rankedBoard, useSocial } from './socialClient';
 
 /** Big blinds as dollars at ranked stakes, e.g. "+$2,400". */
 export const rankedMoney = (units: number) => {
@@ -78,6 +78,7 @@ export function RankedBoard({ compact }: { compact?: boolean }) {
     };
   }, [last]);
   const medal = ['🥇', '🥈', '🥉'];
+  const { friends } = useSocial();
   return (
     <section className="friends-card">
       {!compact && data && <RankedStanding me={data.me} />}
@@ -88,7 +89,7 @@ export function RankedBoard({ compact }: { compact?: boolean }) {
       {error && <div className="online-error">{error}</div>}
       {data && (
         <>
-          <table className="lb-table">
+          <table className="lb-table lb-ranked">
             <thead>
               <tr><th></th><th>Player</th><th>Net</th><th>Hands</th><th>Tier</th></tr>
             </thead>
@@ -111,7 +112,11 @@ export function RankedBoard({ compact }: { compact?: boolean }) {
               ))}
             </tbody>
           </table>
-          {data.rows.length < 2 && <p className="muted">Add friends to see how you stack up.</p>}
+          {data.rows.length < 2 && (
+            <p className="muted">
+              {friends.length ? `Your friends show up here once they play a ranked hand ${last ? 'that' : 'this'} week.` : 'Add friends in the Friends tab to see how you stack up.'}
+            </p>
+          )}
           {!last && data.lastWinner && (
             <p className="small">
               👑 Last week's ranked winner: <b>{data.lastWinner.name}</b> ({rankedMoney(data.lastWinner.units)}

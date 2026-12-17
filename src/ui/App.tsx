@@ -119,8 +119,10 @@ export function App() {
     const last = lastSettings();
     let session = createRankedSession({ playerName: last.playerName, botDelayMs: last.botDelayMs, variantId }, social.ranked?.tier ?? 0, bank.stack);
     if (bank.stack <= 0) {
-      session = rebuyHuman(session, bank.rebuys);
-      saveBankroll({ ...bank, stack: session.game.seats[0].stack, rebuys: bank.rebuys + 1 });
+      // The fee follows your account's rebuys this week, so a second device doesn't start over.
+      const rebuys = Math.max(bank.rebuys, social.ranked?.week.rebuys ?? 0);
+      session = rebuyHuman(session, rebuys);
+      saveBankroll({ ...bank, stack: session.game.seats[0].stack, rebuys: rebuys + 1 });
       reportRankedRebuy();
     }
     store.save('auto', session);

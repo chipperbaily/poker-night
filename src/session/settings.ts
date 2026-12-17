@@ -6,7 +6,7 @@ export type BustPolicy = 'replace' | 'leave';
 export type DifficultySetting = Difficulty | 'mixed';
 /** How the game changes between hands: never, a new game every orbit, or whoever deals picks. */
 export type GameSwitch = 'fixed' | 'rotate' | 'dealer';
-/** Casual (every game, coach, free rebuys, no rating) or Ranked (see ranked.ts). */
+/** Casual (every game, coach, free rebuys, no ranked skill) or Ranked (see ranked.ts). */
 export type PlayMode = 'casual' | 'ranked';
 
 /** The betting each game is usually played with. */

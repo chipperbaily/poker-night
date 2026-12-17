@@ -1352,7 +1352,9 @@ table.lb-table td { padding: 7px 6px; border-bottom: 1px solid rgba(255, 255, 25
 table.lb-table tr.me td { background: rgba(242, 193, 78, 0.1); }
 table.lb-table td.pos { color: var(--green); font-weight: 700; }
 table.lb-table td.neg { color: var(--red); font-weight: 700; }
-@media (max-width: 520px) { table.lb-table th:nth-child(5), table.lb-table td:nth-child(5) { display: none; } }
+@media (max-width: 520px) { table.lb-table:not(.lb-ranked) th:nth-child(5), table.lb-table:not(.lb-ranked) td:nth-child(5) { display: none; } table.lb-table th, table.lb-table td { padding-left: 4px; padding-right: 4px; } }
+.tab-online { white-space: nowrap; }
+.tab-online .presence { display: inline-block; width: 7px; height: 7px; margin-left: 3px; vertical-align: middle; }
 .email-signin { display: flex; flex-direction: column; gap: 8px; }
 .link-code { font-size: 1.4em; letter-spacing: 0.15em; }
 .invite-friends { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -1363,6 +1365,7 @@ table.lb-table td.neg { color: var(--red); font-weight: 700; }
 .friends-card input { background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 10px; }
 
 /* Ranked */
+.ranked-tier-tag { color: var(--muted); }
 .ranked-badge { color: var(--gold); border: 1px solid var(--gold); border-radius: 12px; padding: 2px 8px; white-space: nowrap; }
 .mode-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mode-pick .game-pick.on.ranked-pick { border-color: var(--gold); }

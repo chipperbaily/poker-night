@@ -16,6 +16,7 @@ import {
   leaderboard,
   makeLinkCode,
   redeemLinkCode,
+  refresh,
   removeFriend,
   rename,
   signOut,
@@ -48,6 +49,15 @@ export function FriendsScreen({ onBack, onJoinRoom, addCode }: Props) {
       .catch((e) => setError(e.message))
       .finally(() => setStarting(false));
   }, []);
+  // While this screen is open, check in more often, so a friend who just added you
+  // (or an invite) shows up within seconds instead of at the next 30-second check-in.
+  useEffect(() => {
+    if (!socialAvailable()) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh().catch(() => {});
+    }, 5000);
+    return () => clearInterval(t);
+  }, []);
 
   if (!socialAvailable()) {
     return (
@@ -66,7 +76,7 @@ export function FriendsScreen({ onBack, onJoinRoom, addCode }: Props) {
         <h2>👫 Friends</h2>
       </div>
       <div className="tabs friends-tabs">
-        <button className={tab === 'friends' ? 'on' : ''} onClick={() => setTab('friends')}>Friends{s.friends.some((f) => f.online) ? ` · ${s.friends.filter((f) => f.online).length} online` : ''}</button>
+        <button className={tab === 'friends' ? 'on' : ''} onClick={() => setTab('friends')}>Friends{s.friends.some((f) => f.online) && <span className="tab-online" title="Friends online now"> · {s.friends.filter((f) => f.online).length}<span className="presence on" /></span>}</button>
         <button className={tab === 'ranked' ? 'on' : ''} onClick={() => setTab('ranked')}>🏆 Ranked</button>
         <button className={tab === 'board' ? 'on' : ''} onClick={() => setTab('board')}>🎲 Casual</button>
         <button className={tab === 'account' ? 'on' : ''} onClick={() => setTab('account')}>Account</button>
@@ -216,6 +226,7 @@ function untilReset(ms: number): string {
 }
 
 function BoardTab() {
+  const { friends } = useSocial();
   const [board, setBoard] = useState(ALL_POKER);
   const [last, setLast] = useState(false);
   const [data, setData] = useState<LeaderboardResponse | null>(null);
@@ -238,7 +249,7 @@ function BoardTab() {
   const rows = data ? [...data.rows].sort((x, y) => y[sortBy] - x[sortBy] || y.units - x.units) : [];
   return (
     <section className="friends-card">
-      <p className="small muted">🎲 Casual: every game, fun variations and wild cards, coach on or off. Just for fun, no rating. Ranked hands are on the 🏆 Ranked board.</p>
+      <p className="small muted">🎲 Casual: every game, fun variations and wild cards, coach on or off. Just for fun: it doesn't touch your ranked skill or tier. Ranked hands are on the 🏆 Ranked board.</p>
       <div className="board-picks">
         {boards.map((b) => (
           <button key={b} className={`chip-btn ${b === board ? 'on' : ''}`} onClick={() => setBoard(b)}>{boardName(b)}</button>
@@ -272,7 +283,11 @@ function BoardTab() {
               ))}
             </tbody>
           </table>
-          {data.rows.length < 2 && <p className="muted">Add friends to see how you stack up.</p>}
+          {data.rows.length < 2 && (
+            <p className="muted">
+              {friends.length ? `Your friends show up here once they play ${board === BLACKJACK ? 'blackjack' : board === ALL_POKER ? 'a hand' : boardName(board)} ${last ? 'that' : 'this'} week.` : 'Add friends in the Friends tab to see how you stack up.'}
+            </p>
+          )}
           {!last && data.lastWinner && <p className="small">👑 Last week's winner: <b>{data.lastWinner.name}</b> ({fmtUnits(board, data.lastWinner.units)})</p>}
           <small className="muted">
             {last ? 'Last week, Monday to Sunday.' : `Resets in ${untilReset(data.weekEnds)}.`} Poker counts big blinds won, so every stake counts the same; blackjack counts dollars. Hands against bots and in rooms both count.
