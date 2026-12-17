@@ -44,17 +44,18 @@ describe('social hub', () => {
   });
 
   it('tidies friend codes as typed', () => {
-    expect(normalizeFriendCode('abc-def')).toBe('ABCDEF');
-    expect(normalizeFriendCode('k7q m2p')).toBe('K7QM2P');
-    expect(normalizeFriendCode('abc')).toBeNull();
+    expect(normalizeFriendCode('48213')).toBe('48213');
+    expect(normalizeFriendCode(' 48 213 ')).toBe('48213');
+    expect(normalizeFriendCode('01234')).toBeNull();
+    expect(normalizeFriendCode('ABC123')).toBeNull();
   });
 
   it('adds friends both ways from a code, and shows who is online and where', async () => {
     const { call, register, tick } = makeHub();
     const ann = await register('Ann');
     const bob = await register('Bob');
-    expect(ann.account.code).toMatch(/^[A-Z2-9]{6}$/);
-    await call({ action: 'add-friend', auth: ann.creds, code: bob.account.code.toLowerCase() });
+    expect(ann.account.code).toMatch(/^[1-9]\d{4}$/);
+    await call({ action: 'add-friend', auth: ann.creds, code: bob.account.code });
     await call({ action: 'me', auth: bob.creds, room: '12345', game: "Hold'em" });
     const me = await call<MeResponse>({ action: 'me', auth: ann.creds });
     expect(me.friends).toHaveLength(1);
@@ -65,7 +66,7 @@ describe('social hub', () => {
     const later = await call<MeResponse>({ action: 'me', auth: ann.creds });
     expect(later.friends[0]).toMatchObject({ online: false, room: null });
     await expect(call({ action: 'add-friend', auth: ann.creds, code: ann.account.code })).rejects.toThrow(/own code/);
-    await expect(call({ action: 'add-friend', auth: ann.creds, code: 'ZZZZZZ' })).rejects.toThrow(/Nobody/);
+    await expect(call({ action: 'add-friend', auth: ann.creds, code: '99999' })).rejects.toThrow(/Nobody/);
   });
 
   it('refuses a wrong key', async () => {
@@ -159,6 +160,24 @@ describe('social hub', () => {
     await call({ action: 'sign-out', auth: moved.creds });
     await expect(call({ action: 'me', auth: moved.creds })).rejects.toThrow();
     await call({ action: 'me', auth: pc.creds });
+  });
+
+  it('limits friend-code guesses', async () => {
+    const { call, register, tick } = makeHub();
+    const ann = await register('Ann');
+    for (let i = 0; i < 30; i++) await call({ action: 'add-friend', auth: ann.creds, code: String(10000 + i) }).catch(() => {});
+    await expect(call({ action: 'add-friend', auth: ann.creds, code: '10099' })).rejects.toThrow(/Too many tries/);
+    tick(3600_001);
+    await expect(call({ action: 'add-friend', auth: ann.creds, code: '10099' })).rejects.toThrow(/Nobody|own code/);
+  });
+
+  it('gives old letter codes a five-digit number', async () => {
+    const sql = nodeSql();
+    const deps = { sql, now: () => 0, random: Math.random, verifyIdToken: async () => null };
+    new SocialHub(deps);
+    sql.exec("INSERT INTO accounts (id, name, code, created, seen) VALUES ('u1', 'Old', 'K7QM2P', 0, 0)");
+    new SocialHub(deps);
+    expect(sql.exec<{ code: string }>("SELECT code FROM accounts WHERE id = 'u1'").toArray()[0].code).toMatch(/^[1-9]\d{4}$/);
   });
 
   it('rejects junk', async () => {

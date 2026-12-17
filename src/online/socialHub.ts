@@ -12,6 +12,7 @@ import {
   BoardRow,
   Credentials,
   FRIEND_ALPHABET,
+  FRIEND_CODE_RE,
   FriendInfo,
   INVITE_MS,
   InviteInfo,
@@ -75,11 +76,14 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS invites_to ON invites(to_id)`,
   `CREATE TABLE IF NOT EXISTS scores (account TEXT NOT NULL, week TEXT NOT NULL, board TEXT NOT NULL, units REAL NOT NULL, hands INTEGER NOT NULL, best REAL NOT NULL, PRIMARY KEY (account, week, board))`,
   `CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS add_tries (account TEXT NOT NULL, at INTEGER NOT NULL)`,
 ];
 
 /** Most hands one account can add to one board in a week (keeps a stuck client from flooding it). */
 const MAX_WEEKLY_HANDS = 20000;
 const MAX_PENDING_INVITES = 30;
+/** Codes are short, so tries are limited: nobody can work through them all to add strangers. */
+const MAX_ADD_TRIES_PER_HOUR = 30;
 
 export async function sha256(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -96,6 +100,18 @@ const cleanGame = (raw: unknown): string | null => (typeof raw === 'string' && r
 export class SocialHub {
   constructor(private d: HubDeps) {
     for (const q of SCHEMA) d.sql.exec(q);
+    // Friend codes used to be six letters and digits: give any old ones a five-digit number.
+    for (const a of this.rows<{ id: string; code: string }>('SELECT id, code FROM accounts')) {
+      if (!FRIEND_CODE_RE.test(a.code)) d.sql.exec('UPDATE accounts SET code = ? WHERE id = ?', this.freeFriendCode(), a.id);
+    }
+  }
+
+  private freeFriendCode(): string {
+    for (let tries = 0; tries < 200; tries++) {
+      const code = String(10000 + Math.floor(this.d.random() * 90000));
+      if (!this.one('SELECT 1 AS x FROM accounts WHERE code = ?', code)) return code;
+    }
+    throw new SocialError('No free friend codes right now. Try again.', 503);
   }
 
   private rows<T>(q: string, ...b: Value[]): T[] {
@@ -148,11 +164,7 @@ export class SocialHub {
       case 'register': {
         const name = cleanName(req.name);
         const id = 'u' + this.randomString('abcdefghijkmnpqrstuvwxyz23456789', 11);
-        let code = '';
-        for (let tries = 0; tries < 20; tries++) {
-          code = this.randomString(FRIEND_ALPHABET, 6);
-          if (!this.one('SELECT 1 AS x FROM accounts WHERE code = ?', code)) break;
-        }
+        const code = this.freeFriendCode();
         this.d.sql.exec('INSERT INTO accounts (id, name, code, created, seen) VALUES (?, ?, ?, ?, ?)', id, name, code, now, now);
         const creds = await this.newSession(id);
         return { creds, account: this.mine(this.account(id)!) } satisfies SessionResponse;
@@ -167,9 +179,13 @@ export class SocialHub {
       case 'add-friend': {
         const a = await this.auth(req.auth);
         const code = normalizeFriendCode(String(req.code ?? ''));
-        if (!code) throw new SocialError('Friend codes are 6 letters and numbers, like ABC-123.');
+        if (!code) throw new SocialError('Friend codes are 5 digits, like 12345.');
+        this.d.sql.exec('DELETE FROM add_tries WHERE at < ?', now - 3600_000);
+        const tries = this.one<{ n: number }>('SELECT COUNT(*) AS n FROM add_tries WHERE account = ?', a.id)!.n;
+        if (tries >= MAX_ADD_TRIES_PER_HOUR) throw new SocialError('Too many tries. Wait a while and try again.', 429);
+        this.d.sql.exec('INSERT INTO add_tries (account, at) VALUES (?, ?)', a.id, now);
         const them = this.one<AccountRow>('SELECT * FROM accounts WHERE code = ?', code);
-        if (!them) throw new SocialError(`Nobody has the code ${code.slice(0, 3)}-${code.slice(3)}. Check it with your friend.`, 404);
+        if (!them) throw new SocialError(`Nobody has the code ${code}. Check it with your friend.`, 404);
         if (them.id === a.id) throw new SocialError("That's your own code. Send it to a friend!");
         const count = this.one<{ n: number }>('SELECT COUNT(*) AS n FROM friends WHERE a = ?', a.id)!.n;
         if (count >= MAX_FRIENDS) throw new SocialError(`You can have up to ${MAX_FRIENDS} friends.`);

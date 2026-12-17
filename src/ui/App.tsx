@@ -42,7 +42,7 @@ export function App() {
     setChatConfig(c);
   };
   // A shared room link (?room=12345) opens straight into that room.
-  // A friend's link (?friend=ABC123) opens Friends and adds them.
+  // A friend's link (?friend=12345) opens Friends and adds them.
   const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online', code: roomFromUrl() } : friendFromUrl() ? { name: 'friends', addCode: friendFromUrl() } : { name: 'home' }));
   const social = useSocial();
   useEffect(() => startSocialPolling(), []);

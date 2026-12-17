@@ -1336,7 +1336,7 @@ html[data-anim="0"] .modal.modal-pop { animation: none; }
 .friends-card .join-row { display: flex; gap: 8px; }
 .friends-card .join-row input { flex: 1; min-width: 0; }
 .friend-code { font-size: 2rem; font-weight: 800; letter-spacing: 0.12em; font-variant-numeric: tabular-nums; text-align: center; }
-.friend-code-input { font-size: 1.2rem; letter-spacing: 0.15em; text-transform: uppercase; }
+.friend-code-input { font-size: 1.2rem; letter-spacing: 0.15em; font-variant-numeric: tabular-nums; }
 .friend-qr { display: flex; justify-content: center; }
 .friends-ok { background: rgba(76, 195, 138, 0.15); border: 1px solid rgba(76, 195, 138, 0.5); padding: 8px 12px; border-radius: 8px; }
 .friend-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, 0.05); }
