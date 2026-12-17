@@ -28,6 +28,10 @@ Texas Hold'em, Short Deck (flush beats full house), Omaha, Omaha Hi-Lo (split hi
 
 **👥 Play with friends** on the home screen. One person taps **Create a room**, picks the game and stakes, and gets a five-digit room code with a QR code and a link to send. Friends scan it, open the link, or type the code. The host taps **Start game**; bots fill any empty seats, and a friend who joins later takes a bot's seat at the next hand. Everyone sees only their own cards. If a phone drops its connection it rejoins its seat by itself; meanwhile the game checks or folds for that player after a few seconds. The room server runs on Cloudflare's free plan: see [worker/README.md](worker/README.md) to deploy it or run it on your PC (`npm run rooms`).
 
+## Friends and the weekly leaderboard
+
+**👫 Friends & leaderboard** on the home screen. You get a friend code (like `K7Q-M2P`) and a link to send; a friend who opens the link or types the code is added on both sides. Friends show as online, and when they're sitting in a room there's a **Join** button. In a room's invite box (lobby or 📲 during play), **Invite** pings a friend: an invite pops up on their screen wherever they are in the game. **🏆 This week** ranks you and your friends by big blinds won this week (all poker, each game, and blackjack in dollars), resetting every Monday 00:00 UTC, with last week's winner shown. Your account starts as a guest on each device; sign in with Google or email (once Firebase is set up, see [worker/README.md](worker/README.md)) or use a one-time code under **Account** to use it on another device.
+
 ## Playing
 
 - **Quick game** deals you in at once: 5 medium bots, $1,000, $5/$10 No Limit.

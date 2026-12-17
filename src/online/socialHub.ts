@@ -1,0 +1,368 @@
+/**
+ * The social hub: accounts, friends, room invites and weekly leaderboards,
+ * kept in one SQLite database. The worker runs it inside a single Durable
+ * Object (worker/src/index.ts); tests run it on Node's built-in SQLite.
+ *
+ * Nothing here sees cards or game state: the game reports one number per
+ * finished hand (big blinds won or lost, or dollars in blackjack).
+ */
+import {
+  ALL_POKER,
+  BLACKJACK,
+  BoardRow,
+  Credentials,
+  FRIEND_ALPHABET,
+  FriendInfo,
+  INVITE_MS,
+  InviteInfo,
+  isBoard,
+  LeaderboardResponse,
+  LINK_CODE_MS,
+  LINK_CODE_RE,
+  MAX_FRIENDS,
+  MAX_REPORT_UNITS,
+  MAX_SOCIAL_NAME,
+  MeResponse,
+  MyAccount,
+  normalizeFriendCode,
+  ONLINE_MS,
+  previousWeekKey,
+  SessionResponse,
+  SOCIAL_ACTIONS,
+  weekEnds,
+  weekKey,
+} from './social';
+import { CODE_RE } from './protocol';
+
+type Value = string | number | null;
+export interface Sql {
+  exec<T = Record<string, Value>>(query: string, ...bindings: Value[]): { toArray(): T[] };
+}
+
+export interface HubDeps {
+  sql: Sql;
+  now: () => number;
+  random: () => number;
+  /** Checks a Firebase sign-in token; null if it isn't valid (or sign-in isn't set up). */
+  verifyIdToken: (token: string) => Promise<{ uid: string; email: string | null } | null>;
+}
+
+export class SocialError extends Error {
+  constructor(message: string, readonly status = 400) {
+    super(message);
+  }
+}
+
+interface AccountRow {
+  id: string;
+  name: string;
+  code: string;
+  rating: number | null;
+  seen: number;
+  room: string | null;
+  game: string | null;
+  fb_uid: string | null;
+  email: string | null;
+}
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL, code TEXT NOT NULL UNIQUE, rating REAL, created INTEGER NOT NULL, seen INTEGER NOT NULL, room TEXT, game TEXT, fb_uid TEXT UNIQUE, email TEXT)`,
+  `CREATE TABLE IF NOT EXISTS sessions (key_hash TEXT PRIMARY KEY, account TEXT NOT NULL, created INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account)`,
+  `CREATE TABLE IF NOT EXISTS friends (a TEXT NOT NULL, b TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (a, b))`,
+  `CREATE INDEX IF NOT EXISTS friends_b ON friends(b)`,
+  `CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, from_id TEXT NOT NULL, to_id TEXT NOT NULL, room TEXT NOT NULL, game TEXT, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS invites_to ON invites(to_id)`,
+  `CREATE TABLE IF NOT EXISTS scores (account TEXT NOT NULL, week TEXT NOT NULL, board TEXT NOT NULL, units REAL NOT NULL, hands INTEGER NOT NULL, best REAL NOT NULL, PRIMARY KEY (account, week, board))`,
+  `CREATE TABLE IF NOT EXISTS links (code TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL)`,
+];
+
+/** Most hands one account can add to one board in a week (keeps a stuck client from flooding it). */
+const MAX_WEEKLY_HANDS = 20000;
+const MAX_PENDING_INVITES = 30;
+
+export async function sha256(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const cleanName = (raw: unknown): string => {
+  const n = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, MAX_SOCIAL_NAME) : '';
+  if (!n) throw new SocialError('Pick a name first.');
+  return n;
+};
+const cleanGame = (raw: unknown): string | null => (typeof raw === 'string' && raw.trim() ? raw.trim().slice(0, 40) : null);
+
+export class SocialHub {
+  constructor(private d: HubDeps) {
+    for (const q of SCHEMA) d.sql.exec(q);
+  }
+
+  private rows<T>(q: string, ...b: Value[]): T[] {
+    return this.d.sql.exec<T>(q, ...b).toArray();
+  }
+  private one<T>(q: string, ...b: Value[]): T | null {
+    return this.rows<T>(q, ...b)[0] ?? null;
+  }
+
+  private randomString(alphabet: string, n: number): string {
+    let s = '';
+    for (let i = 0; i < n; i++) s += alphabet[Math.floor(this.d.random() * alphabet.length)];
+    return s;
+  }
+
+  private mine(a: AccountRow): MyAccount {
+    return { id: a.id, name: a.name, code: a.code, email: a.email };
+  }
+
+  private async newSession(account: string): Promise<Credentials> {
+    const key = this.randomString('0123456789abcdef', 40);
+    this.d.sql.exec('INSERT INTO sessions (key_hash, account, created) VALUES (?, ?, ?)', await sha256(key), account, this.d.now());
+    return { id: account, key };
+  }
+
+  private async auth(c: unknown): Promise<AccountRow> {
+    const cred = c as Credentials | undefined;
+    if (!cred || typeof cred.id !== 'string' || typeof cred.key !== 'string' || cred.key.length > 100) throw new SocialError('Not signed in.', 401);
+    const hash = await sha256(cred.key);
+    const a = this.one<AccountRow>('SELECT accounts.* FROM sessions JOIN accounts ON accounts.id = sessions.account WHERE sessions.key_hash = ? AND accounts.id = ?', hash, cred.id);
+    if (!a) throw new SocialError('This device was signed out. Reload to start again.', 401);
+    return a;
+  }
+
+  private account(id: string): AccountRow | null {
+    return this.one<AccountRow>('SELECT * FROM accounts WHERE id = ?', id);
+  }
+
+  private isFriend(a: string, b: string): boolean {
+    return !!this.one('SELECT 1 AS x FROM friends WHERE a = ? AND b = ?', a, b);
+  }
+
+  /** Handle one request. Throws SocialError for anything the player should be told. */
+  async handle(body: unknown): Promise<unknown> {
+    const req = body as Record<string, unknown> | null;
+    const action = req?.action;
+    if (!req || typeof action !== 'string' || !(SOCIAL_ACTIONS as readonly string[]).includes(action)) throw new SocialError('Bad request');
+    const now = this.d.now();
+    switch (action) {
+      case 'register': {
+        const name = cleanName(req.name);
+        const id = 'u' + this.randomString('abcdefghijkmnpqrstuvwxyz23456789', 11);
+        let code = '';
+        for (let tries = 0; tries < 20; tries++) {
+          code = this.randomString(FRIEND_ALPHABET, 6);
+          if (!this.one('SELECT 1 AS x FROM accounts WHERE code = ?', code)) break;
+        }
+        this.d.sql.exec('INSERT INTO accounts (id, name, code, created, seen) VALUES (?, ?, ?, ?, ?)', id, name, code, now, now);
+        const creds = await this.newSession(id);
+        return { creds, account: this.mine(this.account(id)!) } satisfies SessionResponse;
+      }
+      case 'me':
+        return this.me(await this.auth(req.auth), req, now);
+      case 'rename': {
+        const a = await this.auth(req.auth);
+        this.d.sql.exec('UPDATE accounts SET name = ? WHERE id = ?', cleanName(req.name), a.id);
+        return { account: this.mine(this.account(a.id)!) };
+      }
+      case 'add-friend': {
+        const a = await this.auth(req.auth);
+        const code = normalizeFriendCode(String(req.code ?? ''));
+        if (!code) throw new SocialError('Friend codes are 6 letters and numbers, like ABC-123.');
+        const them = this.one<AccountRow>('SELECT * FROM accounts WHERE code = ?', code);
+        if (!them) throw new SocialError(`Nobody has the code ${code.slice(0, 3)}-${code.slice(3)}. Check it with your friend.`, 404);
+        if (them.id === a.id) throw new SocialError("That's your own code. Send it to a friend!");
+        const count = this.one<{ n: number }>('SELECT COUNT(*) AS n FROM friends WHERE a = ?', a.id)!.n;
+        if (count >= MAX_FRIENDS) throw new SocialError(`You can have up to ${MAX_FRIENDS} friends.`);
+        // Sharing your code is saying yes: friendship goes both ways at once.
+        this.d.sql.exec('INSERT OR IGNORE INTO friends (a, b, since) VALUES (?, ?, ?)', a.id, them.id, now);
+        this.d.sql.exec('INSERT OR IGNORE INTO friends (a, b, since) VALUES (?, ?, ?)', them.id, a.id, now);
+        return { friend: this.friendInfo(them, now) };
+      }
+      case 'remove-friend': {
+        const a = await this.auth(req.auth);
+        const f = String(req.friendId ?? '');
+        this.d.sql.exec('DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)', a.id, f, f, a.id);
+        this.d.sql.exec('DELETE FROM invites WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)', a.id, f, f, a.id);
+        return { ok: true };
+      }
+      case 'invite': {
+        const a = await this.auth(req.auth);
+        const room = String(req.room ?? '');
+        if (!CODE_RE.test(room)) throw new SocialError('Bad room code.');
+        const ids = Array.isArray(req.friendIds) ? req.friendIds.filter((x): x is string => typeof x === 'string').slice(0, 50) : [];
+        let sent = 0;
+        for (const to of ids) {
+          if (!this.isFriend(a.id, to)) continue;
+          // One invite per friend per room: inviting again just freshens it.
+          this.d.sql.exec('DELETE FROM invites WHERE from_id = ? AND to_id = ? AND room = ?', a.id, to, room);
+          const pending = this.one<{ n: number }>('SELECT COUNT(*) AS n FROM invites WHERE to_id = ?', to)!.n;
+          if (pending >= MAX_PENDING_INVITES) continue;
+          this.d.sql.exec('INSERT INTO invites (id, from_id, to_id, room, game, at) VALUES (?, ?, ?, ?, ?, ?)', 'i' + this.randomString(FRIEND_ALPHABET, 10), a.id, to, room, cleanGame(req.game), now);
+          sent++;
+        }
+        return { sent };
+      }
+      case 'answer-invite': {
+        const a = await this.auth(req.auth);
+        this.d.sql.exec('DELETE FROM invites WHERE id = ? AND to_id = ?', String(req.inviteId ?? ''), a.id);
+        return { ok: true };
+      }
+      case 'report': {
+        const a = await this.auth(req.auth);
+        const board = req.board;
+        const units = Number(req.units);
+        if (!isBoard(board) || board === ALL_POKER || !Number.isFinite(units)) throw new SocialError('Bad report.');
+        const u = Math.max(-MAX_REPORT_UNITS, Math.min(MAX_REPORT_UNITS, Math.round(units * 100) / 100));
+        const week = weekKey(now);
+        const boards = board === BLACKJACK ? [board] : [board, ALL_POKER];
+        for (const b of boards) {
+          const cur = this.one<{ hands: number }>('SELECT hands FROM scores WHERE account = ? AND week = ? AND board = ?', a.id, week, b);
+          if (cur && cur.hands >= MAX_WEEKLY_HANDS) continue;
+          this.d.sql.exec(
+            `INSERT INTO scores (account, week, board, units, hands, best) VALUES (?, ?, ?, ?, 1, ?)
+             ON CONFLICT (account, week, board) DO UPDATE SET units = units + excluded.units, hands = hands + 1, best = MAX(best, excluded.best)`,
+            a.id,
+            week,
+            b,
+            u,
+            Math.max(0, u),
+          );
+        }
+        return { ok: true };
+      }
+      case 'leaderboard':
+        return this.leaderboard(await this.auth(req.auth), req, now);
+      case 'link-code': {
+        const a = await this.auth(req.auth);
+        this.d.sql.exec('DELETE FROM links WHERE account = ? OR expires < ?', a.id, now);
+        let code = '';
+        for (let tries = 0; tries < 20; tries++) {
+          code = String(100000 + Math.floor(this.d.random() * 900000));
+          if (!this.one('SELECT 1 AS x FROM links WHERE code = ?', code)) break;
+        }
+        this.d.sql.exec('INSERT INTO links (code, account, expires) VALUES (?, ?, ?)', code, a.id, now + LINK_CODE_MS);
+        return { code, expires: now + LINK_CODE_MS };
+      }
+      case 'redeem-link': {
+        const code = String(req.code ?? '').replace(/\D/g, '');
+        if (!LINK_CODE_RE.test(code)) throw new SocialError('Link codes are 6 digits.');
+        const link = this.one<{ account: string; expires: number }>('SELECT account, expires FROM links WHERE code = ?', code);
+        if (!link || link.expires < now) throw new SocialError('That code has run out or was already used. Make a new one on your other device.', 404);
+        this.d.sql.exec('DELETE FROM links WHERE code = ?', code);
+        const current = req.auth ? await this.auth(req.auth).catch(() => null) : null;
+        return this.switchTo(current ? { row: current, key: (req.auth as Credentials).key } : null, link.account);
+      }
+      case 'firebase': {
+        const a = await this.auth(req.auth);
+        const who = typeof req.idToken === 'string' && req.idToken.length < 5000 ? await this.d.verifyIdToken(req.idToken) : null;
+        if (!who) throw new SocialError("Sign-in didn't go through. Try again.", 401);
+        const owner = this.one<AccountRow>('SELECT * FROM accounts WHERE fb_uid = ?', who.uid);
+        if (owner) {
+          if (owner.id !== a.id) return this.switchTo({ row: a, key: (req.auth as Credentials).key }, owner.id);
+          this.d.sql.exec('UPDATE accounts SET email = ? WHERE id = ?', who.email, a.id);
+          return { creds: req.auth as Credentials, account: this.mine(this.account(a.id)!) } satisfies SessionResponse;
+        }
+        if (a.fb_uid) throw new SocialError('This device is signed in to another account. Sign out first.', 409);
+        this.d.sql.exec('UPDATE accounts SET fb_uid = ?, email = ? WHERE id = ?', who.uid, who.email, a.id);
+        return { creds: req.auth as Credentials, account: this.mine(this.account(a.id)!) } satisfies SessionResponse;
+      }
+      case 'sign-out': {
+        const a = await this.auth(req.auth);
+        this.d.sql.exec('DELETE FROM sessions WHERE key_hash = ?', await sha256((req.auth as Credentials).key));
+        return { ok: true, id: a.id };
+      }
+    }
+    throw new SocialError('Bad request');
+  }
+
+  /**
+   * Move this device onto another account. A guest account left behind is
+   * folded into it (its friends and this week's results come along); one
+   * that is signed in stays as it is, for its own devices.
+   */
+  private async switchTo(current: { row: AccountRow; key: string } | null, targetId: string): Promise<SessionResponse> {
+    const target = this.account(targetId);
+    if (!target) throw new SocialError('That account no longer exists.', 404);
+    if (current && current.row.id === target.id) return { creds: { id: target.id, key: current.key }, account: this.mine(target) };
+    if (current && !current.row.fb_uid) {
+      // The guest's sessions (this device and any it linked) move over with it.
+      this.merge(current.row.id, target.id);
+      return { creds: { id: target.id, key: current.key }, account: this.mine(this.account(target.id)!) };
+    }
+    if (current) this.d.sql.exec('DELETE FROM sessions WHERE key_hash = ?', await sha256(current.key));
+    const creds = await this.newSession(target.id);
+    return { creds, account: this.mine(target) };
+  }
+
+  private merge(from: string, into: string) {
+    const now = this.d.now();
+    for (const f of this.rows<{ b: string }>('SELECT b FROM friends WHERE a = ?', from)) {
+      if (f.b === into) continue;
+      this.d.sql.exec('INSERT OR IGNORE INTO friends (a, b, since) VALUES (?, ?, ?)', into, f.b, now);
+      this.d.sql.exec('INSERT OR IGNORE INTO friends (a, b, since) VALUES (?, ?, ?)', f.b, into, now);
+    }
+    for (const s of this.rows<{ week: string; board: string; units: number; hands: number; best: number }>('SELECT * FROM scores WHERE account = ?', from)) {
+      this.d.sql.exec(
+        `INSERT INTO scores (account, week, board, units, hands, best) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (account, week, board) DO UPDATE SET units = units + excluded.units, hands = hands + excluded.hands, best = MAX(best, excluded.best)`,
+        into,
+        s.week,
+        s.board,
+        s.units,
+        s.hands,
+        s.best,
+      );
+    }
+    this.d.sql.exec('UPDATE invites SET to_id = ? WHERE to_id = ?', into, from);
+    this.d.sql.exec('DELETE FROM invites WHERE from_id = ?', from);
+    this.d.sql.exec('UPDATE sessions SET account = ? WHERE account = ?', into, from);
+    for (const q of ['DELETE FROM friends WHERE a = ? OR b = ?', 'DELETE FROM scores WHERE account = ? OR account = ?', 'DELETE FROM links WHERE account = ? OR account = ?', 'DELETE FROM accounts WHERE id = ? OR id = ?'])
+      this.d.sql.exec(q, from, from);
+  }
+
+  private friendInfo(f: AccountRow, now: number): FriendInfo {
+    const online = now - f.seen < ONLINE_MS;
+    return { id: f.id, name: f.name, code: f.code, rating: f.rating === null ? null : Math.round(f.rating), online, room: online ? f.room : null, game: online && f.room ? f.game : null };
+  }
+
+  private me(a: AccountRow, req: Record<string, unknown>, now: number): MeResponse {
+    const rating = typeof req.rating === 'number' && Number.isFinite(req.rating) ? Math.max(0, Math.min(10000, req.rating)) : a.rating;
+    const room = typeof req.room === 'string' && CODE_RE.test(req.room) ? req.room : null;
+    this.d.sql.exec('UPDATE accounts SET seen = ?, rating = ?, room = ?, game = ? WHERE id = ?', now, rating, room, room ? cleanGame(req.game) : null, a.id);
+    // Tidy old invites and link codes now and then.
+    this.d.sql.exec('DELETE FROM invites WHERE at < ?', now - INVITE_MS);
+    const friends = this.rows<AccountRow>('SELECT accounts.* FROM friends JOIN accounts ON accounts.id = friends.b WHERE friends.a = ?', a.id)
+      .map((f) => this.friendInfo(f, now))
+      .sort((x, y) => Number(y.online) - Number(x.online) || x.name.localeCompare(y.name));
+    const invites = this.rows<{ id: string; from_id: string; name: string; room: string; game: string | null; at: number }>(
+      'SELECT invites.id, invites.from_id, accounts.name, invites.room, invites.game, invites.at FROM invites JOIN accounts ON accounts.id = invites.from_id WHERE invites.to_id = ? ORDER BY invites.at DESC',
+      a.id,
+    ).map((i): InviteInfo => ({ id: i.id, from: { id: i.from_id, name: i.name }, room: i.room, game: i.game, at: i.at }));
+    return { account: this.mine(this.account(a.id)!), friends, invites, week: weekKey(now), weekEnds: weekEnds(now) };
+  }
+
+  private leaderboard(a: AccountRow, req: Record<string, unknown>, now: number): LeaderboardResponse {
+    const board = isBoard(req.board) ? req.board : ALL_POKER;
+    const week = req.last ? previousWeekKey(now) : weekKey(now);
+    const people = this.rows<{ id: string; name: string }>('SELECT id, name FROM accounts WHERE id = ? OR id IN (SELECT b FROM friends WHERE a = ?)', a.id, a.id);
+    const names = new Map(people.map((p) => [p.id, p.name]));
+    const ids = [...names.keys()];
+    const marks = ids.map(() => '?').join(',');
+    const scores = this.rows<{ account: string; units: number; hands: number; best: number }>(`SELECT account, units, hands, best FROM scores WHERE week = ? AND board = ? AND account IN (${marks})`, week, board, ...ids);
+    const rows: BoardRow[] = scores
+      .map((s) => ({ id: s.account, name: names.get(s.account) ?? '?', units: Math.round(s.units * 10) / 10, hands: s.hands, best: Math.round(s.best * 10) / 10, me: s.account === a.id }))
+      .sort((x, y) => y.units - x.units || y.hands - x.hands);
+    // You always appear, even before playing a hand this week.
+    if (!rows.some((r) => r.me)) rows.push({ id: a.id, name: a.name, units: 0, hands: 0, best: 0, me: true });
+    const last = this.one<{ account: string; units: number }>(`SELECT account, units FROM scores WHERE week = ? AND board = ? AND account IN (${marks}) ORDER BY units DESC LIMIT 1`, previousWeekKey(now), board, ...ids);
+    const boards = this.rows<{ board: string }>(`SELECT DISTINCT board FROM scores WHERE week = ? AND account IN (${marks})`, week, ...ids).map((b) => b.board);
+    return {
+      board,
+      week,
+      rows,
+      lastWinner: last && last.units > 0 ? { name: names.get(last.account) ?? '?', units: Math.round(last.units * 10) / 10 } : null,
+      boards,
+      weekEnds: weekEnds(now),
+    };
+  }
+}

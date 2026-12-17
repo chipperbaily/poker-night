@@ -11,6 +11,9 @@ import { PracticeScreen } from './screens/PracticeScreen';
 import { BlackjackScreen } from './screens/BlackjackScreen';
 import { OnlineScreen } from './online/OnlineScreen';
 import { roomFromUrl } from './online/connection';
+import { FriendsScreen } from './social/FriendsScreen';
+import { InviteToast } from './social/InviteToast';
+import { friendFromUrl, startSocialPolling, useSocial } from './social/socialClient';
 
 /** What the browser's history remembers for each screen. */
 interface NavState {
@@ -18,7 +21,7 @@ interface NavState {
   name: Screen['name'];
 }
 
-type Screen = { name: 'online'; code: string | null } | { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'blackjack' } | { name: 'game'; session: GameSession; key: number };
+type Screen = { name: 'online'; code: string | null; /** Straight to the seat (from a friend's Join or an invite). */ join?: boolean } | { name: 'friends'; addCode?: string | null } | { name: 'home' } | { name: 'setup' } | { name: 'stats' } | { name: 'practice' } | { name: 'blackjack' } | { name: 'game'; session: GameSession; key: number };
 
 const LAST_SETTINGS = 'holdem.lastSettings';
 
@@ -39,7 +42,10 @@ export function App() {
     setChatConfig(c);
   };
   // A shared room link (?room=12345) opens straight into that room.
-  const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online', code: roomFromUrl() } : { name: 'home' }));
+  // A friend's link (?friend=ABC123) opens Friends and adds them.
+  const [screen, setScreen] = useState<Screen>(() => (roomFromUrl() ? { name: 'online', code: roomFromUrl() } : friendFromUrl() ? { name: 'friends', addCode: friendFromUrl() } : { name: 'home' }));
+  const social = useSocial();
+  useEffect(() => startSocialPolling(), []);
 
   // The browser's Back button: the home screen is the bottom of the app's history and every other
   // screen sits one step above it, so Back always returns home (and never leaves for a page that isn't there).
@@ -48,10 +54,13 @@ export function App() {
     if ((history.state as NavState | null)?.depth === undefined) {
       const room = here.searchParams.get('room');
       here.searchParams.delete('room');
+      here.searchParams.delete('friend');
       history.replaceState({ depth: 0, name: 'home' } satisfies NavState, '', here.toString());
       if (room && screen.name === 'online') {
         here.searchParams.set('room', room);
         history.pushState({ depth: 1, name: 'online' } satisfies NavState, '', here.toString());
+      } else if (screen.name === 'friends') {
+        history.pushState({ depth: 1, name: 'friends' } satisfies NavState, '', here.toString());
       }
     }
     const onPop = (e: PopStateEvent) => {
@@ -63,7 +72,7 @@ export function App() {
         return setScreen(session ? { name: 'game', session, key: Date.now() } : { name: 'home' });
       }
       if (st.name === 'online') return setScreen({ name: 'online', code: roomFromUrl() });
-      if (st.name === 'setup' || st.name === 'stats' || st.name === 'practice' || st.name === 'blackjack') return setScreen({ name: st.name } as Screen);
+      if (st.name === 'setup' || st.name === 'friends' || st.name === 'stats' || st.name === 'practice' || st.name === 'blackjack') return setScreen({ name: st.name } as Screen);
       setScreen({ name: 'home' });
     };
     window.addEventListener('popstate', onPop);
@@ -80,6 +89,7 @@ export function App() {
     }
     const url = new URL(location.href);
     if (next.name !== 'online') url.searchParams.delete('room');
+    else if (next.code) url.searchParams.set('room', next.code);
     const st: NavState = { depth: 1, name: next.name };
     if (depth === 0) history.pushState(st, '', url.toString());
     else history.replaceState(st, '', url.toString());
@@ -106,73 +116,90 @@ export function App() {
     if (session) go({ name: 'game', session, key: Date.now() });
   };
 
-  if (screen.name === 'online') {
+  const joinRoom = (code: string) => go({ name: 'online', code, join: true });
+  // A friend's invite pops up on every screen except the room it's for.
+  const toast = <InviteToast currentRoom={social.room} onJoin={joinRoom} />;
+  return (
+    <>
+      {renderScreen()}
+      {toast}
+    </>
+  );
+
+  function renderScreen() {
+    if (screen.name === 'friends') return <FriendsScreen onBack={() => go({ name: 'home' })} onJoinRoom={joinRoom} addCode={screen.addCode} />;
+    if (screen.name === 'online') {
+      return (
+        <OnlineScreen
+          key={screen.code ?? 'menu'}
+          code={screen.code}
+          join={screen.join}
+          initialSettings={lastSettings()}
+          onExit={() => go({ name: 'home' })}
+          store={store}
+          chat={chat}
+          chatConfig={chatConfig}
+          onChatChange={changeChat}
+          profile={profile}
+          onProfile={updateProfile}
+        />
+      );
+    }
+    if (screen.name === 'blackjack') return <BlackjackScreen onBack={() => go({ name: 'home' })} />;
+    if (screen.name === 'practice') return <PracticeScreen onBack={() => go({ name: 'home' })} />;
+    if (screen.name === 'stats')
+      return (
+        <StatsScreen
+          profile={profile}
+          chat={chat}
+          onBack={() => go({ name: 'home' })}
+          onReset={() => {
+            updateProfile(emptyProfile());
+            localStorage.removeItem('holdem.practice');
+            localStorage.removeItem('holdem.daily');
+          }}
+        />
+      );
+    if (screen.name === 'setup') {
+      return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => go({ name: 'home' })} onBlackjack={() => go({ name: 'blackjack' })} />;
+    }
+    if (screen.name === 'game') {
+      return (
+        <GameScreen
+          key={screen.key}
+          initial={screen.session}
+          store={store}
+          chat={chat}
+          onExit={() => go({ name: 'home' })}
+          onNewGame={() => go({ name: 'setup' })}
+          chatConfig={chatConfig}
+          onChatChange={changeChat}
+          profile={profile}
+          onProfile={updateProfile}
+        />
+      );
+    }
     return (
-      <OnlineScreen
-        code={screen.code}
-        initialSettings={lastSettings()}
-        onExit={() => go({ name: 'home' })}
+      <HomeScreen
         store={store}
-        chat={chat}
-        chatConfig={chatConfig}
-        onChatChange={changeChat}
+        saves={saves}
         profile={profile}
-        onProfile={updateProfile}
-      />
-    );
-  }
-  if (screen.name === 'blackjack') return <BlackjackScreen onBack={() => go({ name: 'home' })} />;
-  if (screen.name === 'practice') return <PracticeScreen onBack={() => go({ name: 'home' })} />;
-  if (screen.name === 'stats')
-    return (
-      <StatsScreen
-        profile={profile}
-        chat={chat}
-        onBack={() => go({ name: 'home' })}
-        onReset={() => {
-          updateProfile(emptyProfile());
-          localStorage.removeItem('holdem.practice');
-          localStorage.removeItem('holdem.daily');
+        onQuickStart={() => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']) })}
+        onNewGame={() => go({ name: 'setup' })}
+        onStats={() => go({ name: 'stats' })}
+        onPractice={() => go({ name: 'practice' })}
+        onOnline={() => go({ name: 'online', code: null })}
+        onFriends={() => go({ name: 'friends' })}
+        friendsOnline={social.friends.filter((f) => f.online).length}
+        onTable={(t: TablePreset) => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']), ...t.settings })}
+        onLoad={load}
+        onDelete={(slot) => {
+          store.clear(slot);
+          setSavesVersion((v) => v + 1);
         }}
       />
     );
-  if (screen.name === 'setup') {
-    return <NewGameScreen initial={lastSettings()} onStart={start} onBack={() => go({ name: 'home' })} onBlackjack={() => go({ name: 'blackjack' })} />;
   }
-  if (screen.name === 'game') {
-    return (
-      <GameScreen
-        key={screen.key}
-        initial={screen.session}
-        store={store}
-        chat={chat}
-        onExit={() => go({ name: 'home' })}
-        onNewGame={() => go({ name: 'setup' })}
-        chatConfig={chatConfig}
-        onChatChange={changeChat}
-        profile={profile}
-        onProfile={updateProfile}
-      />
-    );
-  }
-  return (
-    <HomeScreen
-      store={store}
-      saves={saves}
-      profile={profile}
-      onQuickStart={() => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']) })}
-      onNewGame={() => go({ name: 'setup' })}
-      onStats={() => go({ name: 'stats' })}
-      onPractice={() => go({ name: 'practice' })}
-      onOnline={() => go({ name: 'online', code: null })}
-      onTable={(t: TablePreset) => start({ ...DEFAULT_SETTINGS, ...pick(lastSettings(), ['playerName', 'botDelayMs']), ...t.settings })}
-      onLoad={load}
-      onDelete={(slot) => {
-        store.clear(slot);
-        setSavesVersion((v) => v + 1);
-      }}
-    />
-  );
 }
 
 function pick<T extends object, K extends keyof T>(o: T, keys: K[]): Partial<T> {

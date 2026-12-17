@@ -50,3 +50,17 @@ To try it from a phone on the same Wi-Fi: `npm run rooms -- --ip 0.0.0.0` and
   who has lost their connection gets a few seconds, then the room checks or
   folds for them. When nobody is connected the table pauses.
 - Rooms nobody has used for 12 hours are deleted.
+
+## Friends, invites and the friends leaderboard
+
+The same worker also runs the social hub: `POST /social/<action>` (see `src/online/social.ts` for the messages and `src/online/socialHub.ts` for the logic). Everything lives in one SQLite-backed Durable Object, `SocialHubObject`, so there's no separate database to create. It holds accounts (each device starts as a guest), friends, room invites (30 minutes), one-time device link codes (10 minutes) and weekly scores (big blinds won per game, dollars in blackjack, Monday to Sunday UTC). It never sees cards.
+
+### Google and email sign-in (Firebase)
+
+Sign-in is optional; until it's set up, the Account tab offers device link codes instead. Firebase only proves who someone is: the game sends the Firebase ID token once, the worker checks its signature against Google's public keys (`src/firebase.ts`) and links the account.
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project (Analytics off).
+2. **Authentication → Sign-in method**: enable **Google** and **Email/Password**.
+3. **Authentication → Settings → Authorized domains**: add `chipperbaily.github.io` (localhost is there already).
+4. **Project settings → Your apps → Web**: register an app and copy its `firebaseConfig`.
+5. Paste that object into `FIREBASE_CONFIG` in `src/ui/social/firebase.ts`, and its `projectId` into `FIREBASE_PROJECT_ID` in `wrangler.jsonc`. These values are public (they ship in every page).
