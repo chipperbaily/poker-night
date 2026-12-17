@@ -169,7 +169,7 @@ export function OnlineScreen(props: Props) {
         </>
       )}
       <div className="setup-btns">
-        <button className="btn btn-fold" onClick={exit}>Back</button>
+        <button className="btn" onClick={exit}>Back</button>
       </div>
     </div>
   );
@@ -230,7 +230,7 @@ function OnlineRoom({ code, name, onLeave, ...props }: Props & { code: string; n
         <h2>Room {code}</h2>
         <p className="muted">{status === 'reconnecting' ? 'Trying to reach the room server…' : 'Connecting…'}</p>
         <div className="setup-btns">
-          <button className="btn btn-fold" onClick={() => { conn.current?.stop(); onLeave(); }}>Back</button>
+          <button className="btn" onClick={() => { conn.current?.stop(); onLeave(); }}>Back</button>
         </div>
       </div>
     );

@@ -38,7 +38,7 @@ export function HomeScreen({ saves, profile, onQuickStart, onNewGame, onStats, o
     </header>
     <div className="home">
       <h1 className="logo">♠ Chipper's Poker Night ♥</h1>
-      <p className="tagline">Texas Hold'em against bots that think for themselves.</p>
+      <p className="tagline">Hold'em, Omaha, Stud, Draw and more, against bots that think for themselves.</p>
       <div className="home-actions">
         {auto && (
           <button className="btn btn-raise btn-big" onClick={() => onLoad('auto')}>
@@ -147,7 +147,7 @@ function ProfileCard({ p }: { p: PlayerProfile }) {
         <div><span>{pct(p.showdownsWon, p.showdowns)}</span>showdowns won</div>
         <div><span className={p.netChips >= 0 ? 'pos' : 'neg'}>{p.netChips >= 0 ? '+' : '−'}{money(Math.abs(p.netChips))}</span>lifetime</div>
         <div><span>{money(p.biggestPotWon)}</span>biggest pot</div>
-        <div><span>{bestSession(p) >= 0 ? '' : '−'}{money(Math.abs(bestSession(p)))}</span>best game</div>
+        <div title="Your best result in one game so far"><span>{bestSession(p) > 0 ? money(bestSession(p)) : '–'}</span>best game</div>
         <div><span>{p.busts}</span>busts</div>
         {p.tournamentsPlayed > 0 && <div><span>{p.tournamentsWon}/{p.tournamentsPlayed}</span>tournaments won</div>}
       </div>

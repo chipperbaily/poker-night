@@ -30,7 +30,7 @@ function mapEvent(e: GameEvent, f: (i: number) => number): GameEvent {
     case 'showdown':
       return { ...e, reveals: e.reveals.map((r) => ({ ...r, seat: f(r.seat) })) };
     case 'award':
-      return { ...e, seats: e.seats.map(f) };
+      return { ...e, seats: e.seats.map(f), ...(e.high ? { high: e.high.map(f) } : {}), ...(e.low ? { low: { ...e.low, seats: e.low.seats.map(f) } } : {}) };
     default:
       return e;
   }

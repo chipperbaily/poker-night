@@ -76,7 +76,11 @@ export type GameEvent =
   | { kind: 'street'; street: string; newCards: Card[]; board: Card[] }
   | { kind: 'uncalled'; seat: number; amount: number }
   | { kind: 'showdown'; reveals: { seat: number; cards: Card[]; description: string }[] }
-  | { kind: 'award'; seats: number[]; amount: number; potIndex: number; description: string };
+  | {
+      kind: 'award'; seats: number[]; amount: number; potIndex: number; description: string;
+      /** Hi-Lo split pots: who won each half, and the low hand. */
+      high?: number[]; low?: { seats: number[]; amount: number; description: string };
+    };
 
 export interface PotResult {
   amount: number;
