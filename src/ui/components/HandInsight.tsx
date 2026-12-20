@@ -7,10 +7,10 @@ import { readHand } from '../../lingo';
  * A running commentary on your own hand: what you have and what you're drawing to.
  * Always takes the same space (even between hands) so the table doesn't jump around.
  */
-export function HandInsight({ hole, board, variantId, idle, drawPhase, drawsLeft = 1 }: { hole: Card[]; board: Card[]; variantId: string; idle?: string; drawPhase?: boolean; drawsLeft?: number }) {
+export function HandInsight({ hole, board, variantId, idle, drawPhase, drawsLeft = 1, opponents }: { hole: Card[]; board: Card[]; variantId: string; idle?: string; drawPhase?: boolean; drawsLeft?: number; opponents?: number }) {
   const key = hole.map((c) => c.rank + c.suit).join() + '|' + board.map((c) => c.rank + c.suit).join();
   const wild = useContext(WildContext);
-  const r = useMemo(() => (idle || hole.length < 2 ? null : readHand(hole, board, variantId, drawPhase, wild, drawsLeft)), [key, variantId, idle, drawPhase, wild, drawsLeft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const r = useMemo(() => (idle || hole.length < 2 ? null : readHand(hole, board, variantId, drawPhase, wild, drawsLeft, opponents)), [key, variantId, idle, drawPhase, wild, drawsLeft, opponents]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!r) {
     return (
       <div className="insight insight-idle">

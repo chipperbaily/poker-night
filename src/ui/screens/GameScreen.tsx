@@ -354,6 +354,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
               idle={tableReplay ? undefined : insightIdle}
               drawPhase={!tableReplay && myDrawsLeft > 0 && (hand?.phase === 'draw' || hand?.streetIndex === 0)}
               drawsLeft={Math.max(1, myDrawsLeft)}
+              opponents={(tableReplay ? tableReplay.steps[tableReplay.k].state : session.game).seats.filter((x, i) => i !== HUMAN_SEAT && (x.status === 'active' || x.status === 'allin')).length || undefined}
             />
   );
   const tableInfo = (
