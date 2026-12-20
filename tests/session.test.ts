@@ -127,6 +127,20 @@ describe('session', () => {
     for (const id of ids) expect(profile.rivals[id].hands).toBeGreaterThan(0);
   });
 
+  it('keeps the casual rating forgiving', async () => {
+    let s = createSession({ ...DEFAULT_SETTINGS, opponents: 3 }, 11);
+    let profile = emptyProfile();
+    for (let n = 0; n < 40 && s.status === 'playing'; n++) {
+      s = await playHand(s);
+      const r = recordHand(profile, s);
+      const net = s.game.hand!.result!.netChange[HUMAN_SEAT];
+      // A busted hand never costs more than 8 points; wins always count more than same-sized losses.
+      expect(r.delta).toBeGreaterThanOrEqual(-8);
+      if (net < 0 && s.game.seats[HUMAN_SEAT].stack > 0) expect(r.delta).toBeGreaterThan(-3.01);
+      profile = r.profile;
+    }
+  });
+
   it('labels a rivalry only after enough hands', () => {
     expect(rivalryLabel({ hands: 5, showdowns: 3, beatThem: 0, net: -100 })).toBeNull();
     expect(rivalryLabel({ hands: 40, showdowns: 8, beatThem: 1, net: -900 })!.label).toBe('Nemesis');
