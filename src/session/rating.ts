@@ -78,7 +78,13 @@ export interface PlayerProfile {
 
 /** A little above the Regular line, so a new player's first lost hand doesn't drop them a rank. */
 export const START_RATING = 1010;
-export const BUST_PENALTY = 20;
+/** Casual is meant to be fun: going broke stings a little, not a lot. */
+export const BUST_PENALTY = 5;
+/** Casual rating leans upward: wins count 1.5x, losses only half, so steady play climbs. */
+const WIN_BOOST = 1.5;
+const LOSS_EASE = 0.5;
+/** The most one busted hand can cost, bust penalty included. */
+const MAX_BUST_DROP = 8;
 
 export function emptyProfile(): PlayerProfile {
   return {
@@ -127,9 +133,10 @@ export function sessionNet(s: GameSession): number {
 }
 
 /**
- * Update the profile after a finished hand. The ⭐ casual rating: wins against tougher bots count
- * for more, losses to them cost less. Going broke costs an extra 20 points,
- * so shoving every hand is a losing strategy for your rating too.
+ * Update the profile after a finished hand. The ⭐ casual rating is meant to be fun, so it leans
+ * upward: wins count 1.5x and losses half, wins against tougher bots count for more and losses to
+ * them cost less (losses to easy bots never cost extra). Going broke costs a few extra points
+ * (capped), so shoving every hand still isn't free.
  */
 export function recordHand(profile: PlayerProfile, s: GameSession): { profile: PlayerProfile; delta: number; unlocked: Achievement[] } {
   const h = s.game.hand;
@@ -140,10 +147,10 @@ export function recordHand(profile: PlayerProfile, s: GameSession): { profile: P
   const bb = s.game.config.bigBlind;
   const f = tableFactor(s);
   const swing = Math.tanh(net / bb / 25) * 6;
-  let delta = swing > 0 ? swing * f : swing / f;
+  let delta = swing > 0 ? swing * WIN_BOOST * f : (swing * LOSS_EASE) / Math.max(1, f);
   const busted = s.game.seats[HUMAN_SEAT].stack === 0;
   if (busted) {
-    delta -= BUST_PENALTY;
+    delta = Math.max(-MAX_BUST_DROP, delta - BUST_PENALTY);
     p.busts++;
   }
   const won = r.pots.filter((x) => x.winners.includes(HUMAN_SEAT)).reduce((a, x) => a + x.amount / x.winners.length, 0);
@@ -267,7 +274,9 @@ export function recordTournament(profile: PlayerProfile, s: GameSession): { prof
   const left = s.game.seats.filter((x, i) => i !== HUMAN_SEAT && x.stack > 0).length;
   const place = won ? 1 : left + 1;
   const f = s.game.seats.filter((x) => x.meta).reduce((a, x) => a + (DIFF_FACTOR[(x.meta as BotMeta).difficulty] ?? 1), 0) / Math.max(1, field - 1);
-  const delta = won ? 40 * f : ((field - place) * 8 - 15) * (place <= field / 2 ? f : 1 / f);
+  // Busting out early costs a little (never more for easy fields); a deep run still pays.
+  const base = (field - place) * 8 - 6;
+  const delta = won ? 40 * f : base >= 0 ? base * f : base / Math.max(1, f);
   p.tournamentsPlayed++;
   if (won) p.tournamentsWon++;
   p.rating = Math.max(100, p.rating + delta);

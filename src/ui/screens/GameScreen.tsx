@@ -389,7 +389,7 @@ export function GameScreen({ initial, store, chat, onExit, onNewGame, chatConfig
             </button>
           )}
           {online || ranked ? null : (
-            <span className="topbar-stat" title="Your casual rating. Win steadily to climb; going broke costs points. Ranked games have their own tiers.">
+            <span className="topbar-stat" title="Your casual rating. Wins count more than losses, so steady play climbs; going broke costs a few points. Ranked games have their own tiers.">
               ⭐ {Math.round(profile.rating).toLocaleString()} <span className="muted">{ratingTitle(profile.rating)}</span>
             </span>
           )}
@@ -658,7 +658,7 @@ function EndPanel({ session, onRebuy, rebuyFee, onNewGame, onExit, online }: { s
       {session.game.hand?.result && <div className="result-summary">{session.game.hand.result.summary.join(' · ')}</div>}
       {online?.room.gameOver && !isOwner && <div className="result-why">Waiting for {owner?.name ?? 'the room owner'} (room owner) to start a rematch…</div>}
       {online && online.room.gameOver && <Standings standings={online.room.standings} games={online.room.gamesPlayed} />}
-      {session.status === 'busted' && !online && <div className="result-why">Going broke cost you {BUST_PENALTY} rating points. Pick your spots!</div>}
+      {session.status === 'busted' && !online && session.settings.play !== 'ranked' && <div className="result-why">Going broke cost you {BUST_PENALTY} extra rating points. Rebuy and get them back!</div>}
       <div className="action-buttons">
         {session.status === 'busted' && (
           <button className="btn btn-raise" onClick={onRebuy} title={session.settings.play === 'ranked' ? 'Ranked: your first rebuy each week is free; after that each costs a little more (10%, 20%... of a buy-in), taken off your week.' : undefined}>
