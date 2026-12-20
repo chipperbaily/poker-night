@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advanceAll, applyAction, createGame, GameState, getLegalActions, getPlayerView, parseCard, startHand } from '../src/engine';
 import { BotMeta, CoachAdvice, emptyModel, getCoachAdvice, reviewDecision } from '../src/bots';
+import { readHand } from '../src/lingo';
 
 const cards = (s: string) => s.split(' ').map(parseCard);
 const meta: BotMeta = { strategyId: 'heuristic', personalityId: 'professor', difficulty: 'medium' };
@@ -96,3 +97,60 @@ describe('leaks', () => {
     expect(reviewDecision({ ...base, equity: 0.001 }, 'call').tip).toContain('under 1%');
   });
 });
+
+describe('coach follows the odds and the table size', () => {
+  /** Heads-up with seat 0 on the button (small blind, first to act before the flop). */
+  function onButton(mine: string, theirs: string): GameState {
+    for (let seed = 1; seed < 20; seed++) {
+      let s = createGame(
+        { variantId: 'holdem', bettingId: 'no-limit', smallBlind: 50, bigBlind: 100, ante: 0, startingStack: 10000 },
+        [
+          { id: 'you', name: 'You', isHuman: true },
+          { id: 'bot', name: 'Bot', isHuman: false, meta },
+        ],
+        seed,
+      );
+      s = advanceAll(startHand(s));
+      if (s.hand!.dealerSeat !== 0) continue;
+      s.seats[0].holeCards = cards(mine);
+      s.seats[1].holeCards = cards(theirs);
+      return s;
+    }
+    throw new Error('no seed puts seat 0 on the button');
+  }
+
+  it('does not fold Queen-Seven heads-up on the button (54% to win, 25% needed)', () => {
+    const s = onButton('7c Qd', 'As Ad');
+    const l = getLegalActions(s)!;
+    expect(l.seat).toBe(0);
+    expect(l.callAmount).toBe(50);
+    const a = advise(s);
+    expect(a.equity).toBeGreaterThan(0.5);
+    expect(a.move).not.toBe('fold');
+    expect(['raise', 'bet']).toContain(a.move);
+    expect(a.reason).toMatch(/heads-up/);
+  });
+
+  it('still folds the very worst hands heads-up when the odds are not there', () => {
+    const a = advise(onButton('7c 2d', 'As Ad'));
+    if (a.move === 'fold') expect(a.equity).toBeLessThan(a.potOdds + 0.2);
+  });
+
+  it('never folds before the flop when the odds clearly say play', () => {
+    for (const hand of ['7c Qd', '8h 4s', 'Jd 3c', '9s 6s', 'Tc 2h', '5d 4d', 'Kc 2s']) {
+      const a = advise(onButton(hand, 'As Ad'));
+      if (a.callAmount > 0 && a.equity >= a.potOdds + 0.15) expect(a.move, `${hand}: ${a.reason}`).not.toBe('fold');
+      if (a.move === 'fold' && a.equity >= a.potOdds) expect(a.reason, hand).toMatch(/too thin/);
+    }
+  });
+
+  it('labels Queen-Seven playable heads-up but weak at a full table', () => {
+    const hole = cards('7c Qd');
+    expect(readHand(hole, [], 'holdem').draws[0]).toMatch(/usually a fold/);
+    const hu = readHand(hole, [], 'holdem', false, null, 1, 1);
+    expect(hu.draws[0]).not.toMatch(/fold/);
+    expect(hu.draws[0]).toMatch(/heads-up/);
+    expect(readHand(cards('7c 2d'), [], 'holdem', false, null, 1, 1).draws[0]).toMatch(/fold/);
+  });
+});
+

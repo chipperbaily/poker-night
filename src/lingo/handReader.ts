@@ -31,7 +31,15 @@ const NICKNAMES: Record<string, string> = {
 
 const R = (r: number) => (r === 14 ? 'A' : r === 13 ? 'K' : r === 12 ? 'Q' : r === 11 ? 'J' : r === 10 ? 'T' : String(r));
 
-export function readPreflop(hole: Card[]): HandReading {
+/**
+ * How much easier the starting-hand labels get with fewer opponents. The
+ * percentile is a full-table chart; with one or two opponents far more hands
+ * are worth playing (heads-up, Queen-Seven is better than average).
+ */
+const SHORT_HANDED_SHIFT: Record<number, number> = { 1: 0.35, 2: 0.2, 3: 0.1 };
+
+/** `opponents`: players still in the hand besides you, when known. Fewer opponents = more hands are playable. */
+export function readPreflop(hole: Card[], opponents?: number): HandReading {
   const [a, b] = [...hole].sort((x, y) => y.rank - x.rank);
   const suited = a.suit === b.suit;
   const key = R(a.rank) + R(b.rank);
@@ -45,16 +53,19 @@ export function readPreflop(hole: Card[]): HandReading {
     made = `${rankName(a.rank)}-${rankName(b.rank)} ${shape}`;
   }
   if (nick) made += ` ("${nick}")`;
-  const tier = pct >= 0.95 ? 'monster' : pct >= 0.85 ? 'strong' : pct >= 0.65 ? 'good' : pct >= 0.4 ? 'marginal' : 'weak';
+  const d = opponents ? SHORT_HANDED_SHIFT[opponents] ?? 0 : 0;
+  const tier = pct >= 0.95 ? 'monster' : pct >= 0.85 - d / 2 ? 'strong' : pct >= 0.65 - d ? 'good' : pct >= 0.4 - d ? 'marginal' : 'weak';
+  const table = d === 0 ? '' : opponents === 1 ? ' heads-up' : ` ${opponents! + 1}-handed`;
   const advice = {
     monster: 'Premium starting hand',
-    strong: 'Strong starting hand',
-    good: 'Playable hand',
-    marginal: 'Marginal: careful facing raises',
+    strong: `Strong starting hand${table}`,
+    good: `Playable hand${table}`,
+    marginal: `Marginal${table}: careful facing raises`,
     weak: 'Weak: usually a fold',
   }[tier];
   const rank = pct >= 0.5 ? `top ${Math.max(1, Math.round((1 - pct) * 100))}%` : `bottom ${Math.max(1, Math.round(pct * 100))}%`;
-  return { made, draws: [`${advice} (${rank} of hands)`], outs: 0, hitChance: null, tier };
+  // Short-handed, say where the chart rank comes from so it doesn't read as a contradiction.
+  return { made, draws: [`${advice} (${rank} of hands${d ? ' on a full-table chart' : ''})`], outs: 0, hitChance: null, tier };
 }
 
 function straightHighFromMask(mask: number): number {
@@ -95,12 +106,13 @@ function straightOutRanks(hole: Card[], board: Card[]): number[] {
  * Reading for any variant. Texas Hold'em gets the detailed reader below;
  * other games use a general one built on the variant's own hand rules.
  */
-export function readHand(hole: Card[], board: Card[], variantId = 'holdem', drawPhase = false, wild?: WildRule | null, drawsLeft = 1): HandReading {
-  if (variantId === 'holdem' && !wild) return readHoldem(hole, board);
+/** `opponents`: players still in the hand besides you (changes how starting hands are labelled). */
+export function readHand(hole: Card[], board: Card[], variantId = 'holdem', drawPhase = false, wild?: WildRule | null, drawsLeft = 1, opponents?: number): HandReading {
+  if (variantId === 'holdem' && !wild) return readHoldem(hole, board, opponents);
   const v = getVariant(variantId);
   if (v.lowball) return readLowball(hole, v, drawPhase, drawsLeft);
   if ((variantId === 'pineapple' || variantId === 'crazy-pineapple') && hole.length === 3) return readPineapple(hole, board, variantId);
-  const r = readGeneric(hole, board, v, drawPhase, wild);
+  const r = readGeneric(hole, board, v, drawPhase, wild, opponents);
   // Before any shared cards, a wild card in hand changes everything.
   const w = wild ? hole.filter((c) => isWild(c, wild)).length : 0;
   if (w && board.length < 3 && hole.length + board.length < 5) {
@@ -134,13 +146,13 @@ function readOmahaStart(hole: Card[]): HandReading {
 }
 
 /** Works for any variant: describes the made hand, then counts outs by trying every unseen card. */
-function readGeneric(hole: Card[], board: Card[], v: PokerVariant, drawPhase = false, wild?: WildRule | null): HandReading {
+function readGeneric(hole: Card[], board: Card[], v: PokerVariant, drawPhase = false, wild?: WildRule | null, opponents?: number): HandReading {
   if (v.usesExactlyTwoHoleCards && board.length < 3) return hole.length === 5 ? readBigOStart(hole) : readOmahaStart(hole);
   if (v.id === 'pineapple' || v.id === 'crazy-pineapple') {
-    if (board.length < 3) return readPreflop(hole);
+    if (board.length < 3) return readPreflop(hole, opponents);
     return readHoldem(hole, board);
   }
-  if ((v.id === 'short-deck' || (v.id === 'holdem' && wild)) && board.length < 3) return readPreflop(hole);
+  if ((v.id === 'short-deck' || (v.id === 'holdem' && wild)) && board.length < 3) return readPreflop(hole, opponents);
   if (hole.length + board.length < 5) return readPartial(hole, v);
   const best = v.bestHand(hole, board, wild);
   let made = best.description + (best.category >= HandCategory.Straight ? '!' : '');
@@ -294,9 +306,9 @@ function readDraw(hole: Card[], made: string, tier: HandReading['tier'], drawPha
   return { made, draws, outs: 0, hitChance: null, tier };
 }
 
-function readHoldem(hole: Card[], board: Card[]): HandReading {
+function readHoldem(hole: Card[], board: Card[], opponents?: number): HandReading {
   if (hole.length < 2) return { made: '', draws: [], outs: 0, hitChance: null, tier: 'weak' };
-  if (board.length < 3) return readPreflop(hole);
+  if (board.length < 3) return readPreflop(hole, opponents);
 
   const best = bestHand([...hole, ...board]);
   const boardBest = board.length >= 5 ? bestHand(board) : null;

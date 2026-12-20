@@ -44,6 +44,17 @@ function seeded(seed: number): () => number {
   };
 }
 
+/** How much looser than a full-table chart to play, by number of opponents still in. */
+const SHORT_HANDED: Record<number, number> = { 1: 0.4, 2: 0.25, 3: 0.15, 4: 0.07 };
+
+/** True when `seat` acts after every live opponent once the first betting round is over. */
+function actsLastLater(view: GameState, seat: number, opponents: number[]): boolean {
+  const total = view.seats.length;
+  const dealer = view.hand!.dealerSeat;
+  const order = (i: number) => (i - dealer - 1 + total) % total; // left of the dealer acts first
+  return opponents.every((i) => order(i) < order(seat));
+}
+
 /** A chance as a percent. A simulation never proves a hand can't win, so tiny chances read "under 1%". */
 const pct = (x: number) => (x >= 0.995 ? 'over 99%' : x < 0.005 ? 'under 1%' : `${Math.round(x * 100)}%`);
 
@@ -82,57 +93,81 @@ export function getCoachAdvice(view: GameState, seat: number, legal: LegalAction
   if (isFirstStreet && !isStudGame(variant)) {
     const rank = startPercentile(variantId, hole, wildRuleFor(view.config, view.hand));
     const top = rank >= 0.5 ? `top ${Math.max(1, Math.round((1 - rank) * 100))}% of starting hands` : `bottom ${Math.max(1, Math.round(rank * 100))}% of starting hands`;
-    const { raised } = preflopActions(view);
+    const { raised, vpip } = preflopActions(view);
     const facingRaise = [...raised].some((s) => s !== seat);
-    // Play more hands with fewer opponents.
-    const shortHanded = (5 - n) * 0.05;
+    // Starting-hand charts are for full tables. With fewer opponents far more
+    // hands are worth playing, and acting last after the first round helps too.
+    const lastToAct = actsLastLater(view, seat, opponents.map((o) => o.i));
+    const loosen = (SHORT_HANDED[n] ?? 0) + (lastToAct ? 0.05 : 0);
+    const where = n === 1 ? (lastToAct ? 'heads-up, acting last' : 'heads-up') : `against ${n} players${lastToAct ? ', acting last' : ''}`;
+    const fair = 1 / (n + 1);
+    // Playing a hand only pays if you win more than the price, with room to spare:
+    // weak hands get pushed off later and don't always collect their share.
+    const margin = 0.08 + 0.03 * (n - 1) + (lastToAct ? 0 : 0.03);
+    const oddsLine = `${pct(equity)} to win ${where}, ${pct(potOdds)} needed`;
     if (!facingRaise) {
-      if (rank >= 0.85 - shortHanded && legal.canRaise) {
-        return { ...base, startRank: rank, move: legal.isOpeningBet ? 'bet' : 'raise', raiseTo: sized(Math.max(legal.currentBet, bb) * 3), reason: `Strong start (${top}). Raise to build the pot.` };
+      const raiseRank = 0.85 - loosen;
+      const playRank = 0.6 - loosen;
+      const raiseTo = sized(Math.max(legal.currentBet, bb) * (n === 1 ? 2.5 : 3));
+      const open = legal.isOpeningBet ? 'bet' : 'raise';
+      const nobodyIn = [...vpip].every((s) => s === seat);
+      if (rank >= raiseRank && legal.canRaise) {
+        return { ...base, startRank: rank, move: open, raiseTo, reason: `Strong start (${top}${loosen ? `; even better ${where}` : ''}). Raise to build the pot.` };
       }
-      if (rank >= 0.6 - shortHanded) {
-        if (legal.canCheck) return { ...base, startRank: rank, move: 'check', reason: `Playable hand (${top}). See the next cards for free.` };
-        if (toCall <= bb) return { ...base, startRank: rank, move: 'call', reason: `Playable hand (${top}), and it's cheap to see more.` };
+      // Short-handed, a playable hand that beats its fair share is worth a raise when nobody has come in yet.
+      if (rank >= playRank && legal.canRaise && nobodyIn && n <= 2 && equity >= fair && (lastToAct || legal.canCheck)) {
+        return { ...base, startRank: rank, move: open, raiseTo, close: equity < fair + 0.04, reason: `Better than average ${where}: ${oddsLine}. Raise and take the lead.` };
+      }
+      if (rank >= playRank || equity >= potOdds + margin) {
+        const chart = rank >= playRank ? `Playable ${where} (${top})` : `Only ${top}, but ${oddsLine}`;
+        if (legal.canCheck) return { ...base, startRank: rank, move: 'check', reason: `${chart}. See the next cards for free.` };
+        if (toCall <= bb || equity >= potOdds + margin) return { ...base, startRank: rank, move: 'call', close: rank < playRank, reason: `${chart}. Worth seeing more.` };
       }
       if (legal.canCheck) return { ...base, startRank: rank, move: 'check', reason: `Weak start (${top}), but checking is free.` };
-      if (toCall <= bb / 2 && rank >= 0.45) return { ...base, startRank: rank, move: 'call', close: true, reason: `Only ${toCall} more to see the next cards. A cheap look.` };
-      return { ...base, startRank: rank, move: 'fold', reason: `Weak start (${top}). Most players fold these.` };
+      if (toCall <= bb / 2 && rank >= playRank - 0.15) return { ...base, startRank: rank, move: 'call', close: true, reason: `Only ${toCall} more to see the next cards. A cheap look.` };
+      const thin = equity >= potOdds ? ` You win ${pct(equity)} and need ${pct(potOdds)}, but that edge is too thin for a hand this weak against ${n === 1 ? 'one player' : `${n} players`}.` : ` You'd win about ${pct(equity)} and need ${pct(potOdds)}.`;
+      return { ...base, startRank: rank, move: 'fold', close: equity >= potOdds, reason: `Weak start (${top}).${thin}` };
     }
     if (rank >= 0.96 && legal.canRaise) {
       return { ...base, startRank: rank, move: 'raise', raiseTo: sized(legal.currentBet * 3), reason: `Premium hand (${top}). Re-raise.` };
     }
-    const callLine = toCall > me.stack * 0.3 ? 0.93 : 0.8 - shortHanded;
-    if (rank >= callLine || (rank >= callLine - 0.1 && equity >= potOdds + 0.1)) {
-      return { ...base, startRank: rank, move: legal.canCheck ? 'check' : 'call', close: rank < callLine + 0.04, reason: `Good enough (${top}) to call a raise.` };
+    // Calling most of your stack: plain odds decide, since you'll see all five cards.
+    const committing = toCall > me.stack * 0.3;
+    const callLine = committing ? 0.93 : 0.8 - loosen;
+    const need = committing ? potOdds + 0.03 : potOdds + margin;
+    if (rank >= callLine || equity >= need) {
+      const why = rank >= callLine ? `Good enough (${top}) to call a raise ${where}.` : `The price is right: ${oddsLine}.`;
+      return { ...base, startRank: rank, move: legal.canCheck ? 'check' : 'call', close: rank < callLine + 0.04 && equity < need + 0.05, reason: why };
     }
-    return { ...base, startRank: rank, move: passive(), reason: `Someone raised, and this hand (${top}) isn't strong enough to call.` };
+    const tooThin = equity >= potOdds ? ` You win ${pct(equity)} and need ${pct(potOdds)}: too thin a margin for a hand that's hard to play after the flop.` : ` You'd win about ${pct(equity)} but need ${pct(potOdds)}.`;
+    return { ...base, startRank: rank, move: passive(), close: equity >= potOdds, reason: `Someone raised, and this hand (${top}) isn't strong enough to call.${tooThin}` };
   }
 
   // ------------- Later rounds (and Stud): equity vs. the price.
   // Judged against your fair share of the pot: with 3 players left, 33% is already average.
-  const fair = 1 / (n + 1);
+  const fairShare = 1 / (n + 1);
   const vs = n === 1 ? 'heads-up' : `against ${n} players`;
-  const share = n === 1 ? '' : `; an even share is ${pct(fair)}`;
-  const valueLine = fair + (1 - fair) * 0.25;
+  const share = n === 1 ? '' : `; an even share is ${pct(fairShare)}`;
+  const valueLine = fairShare + (1 - fairShare) * 0.25;
   if (toCall === 0) {
     if (equity >= valueLine && legal.canRaise) {
       const frac = equity > 0.8 ? 0.75 : 0.6;
       return { ...base, move: 'bet', raiseTo: potBet(frac), reason: `You're ahead: ${pct(equity)} to win ${vs}${share}. Bet for value so worse hands pay you.` };
     }
-    if (!isLast && equity >= fair * 0.8 && n === 1 && legal.canRaise) {
+    if (!isLast && equity >= fairShare * 0.8 && n === 1 && legal.canRaise) {
       return { ...base, move: 'check', close: true, reason: `Decent chances (${pct(equity)} heads-up). Check, or bet small as a semi-bluff.` };
     }
     return {
       ...base,
       move: 'check',
       reason:
-        equity < fair * 0.85
+        equity < fairShare * 0.85
           ? `Weak hand: ${pct(equity)} to win ${vs}${share}. Take the free card.`
           : `About an even share: ${pct(equity)} to win ${vs}${share}. Check and keep the pot small.`,
     };
   }
 
-  const raiseLine = fair + (1 - fair) * 0.38;
+  const raiseLine = fairShare + (1 - fairShare) * 0.38;
   if (equity >= raiseLine && legal.canRaise) {
     return { ...base, move: 'raise', raiseTo: potBet(0.75), reason: `You're a big favourite: ${pct(equity)} to win ${vs}${share}. Raise.` };
   }
